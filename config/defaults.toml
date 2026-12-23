@@ -20,7 +20,7 @@ russell1000 = ["russell1000"]
 
 # A stock is rated only on days on which it passes all of these.
 [universe.filters]
-min_price = 5.0                 # the close must be above this
+min_price = 5.0                 # the price really traded that day must be above this
 min_traded_value = 20000000     # average daily close x volume must be above this
 traded_value_sessions = 20      # length of that average
 min_history_sessions = 250      # bars up to and including the day

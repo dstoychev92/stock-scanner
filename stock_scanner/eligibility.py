@@ -15,14 +15,13 @@ def filter_results(bars: pd.DataFrame, filters: UniverseFilterSettings) -> pd.Da
     """Return for every day of one ticker which filters it passes.
 
     Args:
-        bars: Adjusted bars; the filters use the close before dividend adjustment.
+        bars: Adjusted bars; the filters use the price and the value really traded.
         filters: The thresholds.
 
     Returns:
         A boolean frame with the columns `FILTER_NAMES`.
     """
-    traded_value = bars["raw_close"] * bars["volume"]
-    average = simple_moving_average(traded_value, filters.traded_value_sessions)
+    average = simple_moving_average(bars["traded_value"], filters.traded_value_sessions)
     return pd.DataFrame(
         {
             "price": bars["raw_close"] > filters.min_price,

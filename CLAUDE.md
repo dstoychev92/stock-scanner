@@ -111,8 +111,11 @@ uv run python -m stock_scanner.cli signals show       # current signals and valu
   than the cached one, aborts when the provider is down.
 - `stock_scanner/prices/coverage.py`: what the cache holds, and which tickers
   look stale or thin.
-- `stock_scanner/prices/adjust.py`: the dividend adjustment of open, high, low
-  and close. Everything after the cache works on its output.
+- `stock_scanner/prices/adjust.py`: the split and dividend adjustment.
+  Everything after the cache works on its output. Signals use the adjusted
+  columns; `raw_close` (the price really traded that day, later splits undone)
+  is only for the price filter and display. Give it the history up to the newest
+  cached bar, not a part cut off at an earlier date.
 - `stock_scanner/indicators.py`: moving averages, RSI, MACD, on-balance volume,
   swing points, weekly averages. Pure functions; periods are arguments.
 - `stock_scanner/eligibility.py`: the universe filters per day, and which of

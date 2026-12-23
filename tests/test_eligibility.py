@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from stock_scanner.config import Settings
-from stock_scanner.eligibility import failed_filters, is_eligible
+from stock_scanner.eligibility import failed_filters, filter_results, is_eligible
 from stock_scanner.prices.adjust import adjusted_bars
 from tests.helpers import bars_from_closes
 
@@ -55,3 +55,44 @@ def test_a_day_without_a_bar_is_an_error(settings: Settings) -> None:
     with pytest.raises(KeyError):
         failed_filters(bars, settings.universe.filters, date(1999, 1, 4))
     assert isinstance(bars.index, pd.DatetimeIndex)
+
+
+@pytest.mark.parametrize(
+    ("ratio", "price_before", "price_after"), [(10.0, 40.0, 4.0), (0.1, 4.0, 40.0)]
+)
+def test_price_filter_on_both_sides_of_a_split(
+    settings: Settings, ratio: float, price_before: float, price_after: float
+) -> None:
+    # In the cache the price is the same all the time: the one after the split.
+    raw = bars_from_closes([price_after] * 300).assign(volume=9_000_000.0)
+    raw.iloc[280, raw.columns.get_loc("split_ratio")] = ratio
+    bars = adjusted_bars(raw)
+    assert bars["raw_close"].iloc[[279, 280]].to_list() == [price_before, price_after]
+    results = filter_results(bars, settings.universe.filters)
+    assert (results["price"].iloc[:280] == (price_before > 5)).all()
+    assert (results["price"].iloc[280:] == (price_after > 5)).all()
+    assert results["traded_value"].iloc[19:].all()
+
+
+def downloaded_on(raw: pd.DataFrame, end: int) -> pd.DataFrame:
+    """Return the first `end` bars as Yahoo sent them then: without the later splits."""
+    past = raw.iloc[:end].copy()
+    for ratio in raw["split_ratio"].iloc[end:]:
+        if ratio:
+            past[["open", "high", "low", "close", "adj_close"]] *= ratio
+            past["volume"] /= ratio
+    return past
+
+
+def test_no_look_ahead_through_later_splits(settings: Settings) -> None:
+    # Traded at about 40, at 4 after a 10-for-1 split, at 40 after a 1-for-10 reverse split.
+    closes = [40.0 + day % 3 for day in range(400)]
+    raw = bars_from_closes(closes).assign(volume=9_000_000.0)
+    raw.iloc[300, raw.columns.get_loc("split_ratio")] = 10.0
+    raw.iloc[350, raw.columns.get_loc("split_ratio")] = 0.1
+    filters = settings.universe.filters
+    full = is_eligible(adjusted_bars(raw), filters)
+    assert list(full.to_numpy().nonzero()[0]) == [*range(249, 300), *range(350, 400)]
+    for end in range(1, 401):
+        past = is_eligible(adjusted_bars(downloaded_on(raw, end)), filters)
+        assert past.to_list() == full.iloc[:end].to_list()
