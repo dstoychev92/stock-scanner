@@ -111,6 +111,20 @@ def test_losses_count_for_the_group_but_not_for_the_median(settings: Settings) -
     assert rated["A"].sector_pe is None
 
 
+def test_the_cash_flow_sign_is_compared_within_the_sector(settings: Settings) -> None:
+    signs = {"B1": -1.0, "B2": -1.0, "B3": -1.0, "B4": 1.0}  # banks
+    signs |= {"I1": 1.0, "I2": 1.0, "I3": 1.0, "I4": -1.0}  # industry
+    signs |= {"S1": 1.0, "S2": -1.0}  # a sector that is too small
+    ranked = rate(rules(settings, 4), "free_cash_flow", signs, "BBBBIIIISS")
+    # Two of the three other banks are equal; two of the three others in industry too.
+    assert [ranked[t].score for t in ("B1", "B4")] == pytest.approx([100 / 3, 100])
+    assert [ranked[t].score for t in ("I1", "I4")] == pytest.approx([200 / 3, 0])
+    assert (ranked["B1"].scope, ranked["B1"].group_size) == (FigureScope.SECTOR, 4)
+    # In the whole preset five are positive and five negative: (5 + 4 / 2) / 9 and (4 / 2) / 9.
+    assert [ranked[t].score for t in ("S1", "S2")] == pytest.approx([700 / 9, 200 / 9])
+    assert (ranked["S1"].scope, ranked["S1"].group_size) == (FigureScope.PRESET, 10)
+
+
 COMPANIES = {
     "A": {"revenue_growth": 10.0, "debt": 0.1, "pe": 10.0},
     "B": {"revenue_growth": 20.0, "debt": 0.2, "pe": None},

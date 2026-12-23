@@ -34,7 +34,7 @@ def test_registry_weights_and_values_have_the_same_figures(settings: Settings) -
     assert list(QualityWeights.model_fields) == ids
     assert list(extract_figures(SOUND, settings.company.figures)) == ids
     by_sector = [entry.id for entry in FIGURES.values() if entry.scope == FigureScope.SECTOR]
-    assert by_sector == ["operating_margin", "debt", "pe"]
+    assert by_sector == ["operating_margin", "free_cash_flow", "debt", "pe"]
     lower = [entry.id for entry in FIGURES.values() if not entry.higher_is_better]
     assert lower == ["debt", "pe", "valuation_history"]
 

@@ -109,7 +109,7 @@ _DEFINITIONS = [
         "Whether the business brought in more cash than it spent over the last four quarters.",
         FigureUnit.SIGN,
         True,
-        FigureScope.PRESET,
+        FigureScope.SECTOR,
     ),
     FigureDefinition(
         "debt",
