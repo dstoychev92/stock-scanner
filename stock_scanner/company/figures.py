@@ -17,6 +17,7 @@ REVENUE_GROWTH = "revenueGrowthTTMYoy"
 EARNINGS_GROWTH = "epsGrowthTTMYoy"
 OPERATING_MARGIN = "operatingMarginTTM"
 PE = "peTTM"
+EARNINGS = "epsTTM"
 FREE_CASH_FLOW = "fcfPerShareTTM"
 DEBT = "totalDebtToTotalAsset"
 ANNUAL_PE = "pe"
@@ -30,6 +31,7 @@ STORED_METRICS = (
     EARNINGS_GROWTH,
     OPERATING_MARGIN,
     PE,
+    EARNINGS,
     "revenueGrowth5Y",
     "epsGrowth5Y",
     "marketCapitalization",
@@ -72,6 +74,9 @@ class FigureDefinition:
     higher_is_better: bool
     scope: FigureScope
 
+
+# The figure that a company with a loss is ranked in without a value.
+PE_FIGURE = "pe"
 
 _DEFINITIONS = [
     FigureDefinition(
@@ -117,8 +122,8 @@ _DEFINITIONS = [
     FigureDefinition(
         "pe",
         "Price to earnings",
-        "The price divided by the earnings per share of the last four quarters. Companies "
-        "without a profit have none.",
+        "The price divided by the earnings per share of the last four quarters. A company "
+        "with a loss has no such number and ranks behind all companies with a profit.",
         FigureUnit.MULTIPLE,
         False,
         FigureScope.SECTOR,
@@ -195,6 +200,17 @@ def extract_figures(
 ) -> dict[str, float | None]:
     """Return the value of every figure by id; None where it cannot be computed."""
     return {figure: read(fundamentals, settings) for figure, read in _READERS.items()}
+
+
+def has_loss(fundamentals: Fundamentals) -> bool:
+    """Return whether the price to earnings is missing because the company makes a loss.
+
+    Finnhub sends no `peTTM` then, only negative earnings per share.
+    """
+    pe, earnings = fundamentals.metrics.get(PE), fundamentals.metrics.get(EARNINGS)
+    if pe is not None and pe > 0:
+        return False
+    return (earnings is not None and earnings < 0) or (pe is not None and pe < 0)
 
 
 Reader = Callable[[Fundamentals, FigureSettings], float | None]

@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from stock_scanner.company.figures import FIGURES
+from stock_scanner.company.figures import FIGURES, PE_FIGURE, has_loss
 from stock_scanner.config import Settings
 from stock_scanner.quality import CompanyQuality, rate_quality
 from stock_scanner.storage.company_store import CompanySnapshot, CompanyStore, FetchFailure
@@ -35,7 +35,8 @@ class FiguresCoverage:
         due: Those that the next update would download, the ones without figures included.
         oldest: When the oldest of the newest snapshots was downloaded; None without any.
         newest: The same for the newest one.
-        values: Per figure the number of usable snapshots with a value.
+        values: Per figure the number of usable snapshots that can be ranked by it: with a
+            value or, for the price to earnings, with a loss.
         failures: Members whose last download failed.
         failure_reasons: How often each reason occurs among them, the most frequent first.
     """
@@ -72,7 +73,8 @@ def preset_quality(
     figures = {
         ticker: snapshots[ticker].figures if ticker in snapshots else {} for ticker in sectors
     }
-    return PresetQuality(snapshots, rate_quality(figures, sectors, settings.quality))
+    losses = {ticker for ticker, entry in snapshots.items() if has_loss(entry.fundamentals)}
+    return PresetQuality(snapshots, rate_quality(figures, sectors, settings.quality, losses))
 
 
 def figures_coverage(
@@ -94,7 +96,11 @@ def figures_coverage(
         oldest=min(fetched, default=None),
         newest=max(fetched, default=None),
         values={
-            figure: sum(entry.figures.get(figure) is not None for entry in usable)
+            figure: sum(
+                entry.figures.get(figure) is not None
+                or (figure == PE_FIGURE and has_loss(entry.fundamentals))
+                for entry in usable
+            )
             for figure in FIGURES
         },
         failures=sorted(failures, key=lambda failure: failure.ticker),

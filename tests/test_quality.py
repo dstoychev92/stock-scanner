@@ -85,6 +85,32 @@ def test_the_sign_of_the_cash_flow_scores_on_its_side_of_the_middle(settings: Se
     assert [entry.score for entry in ranked.values()] == [75, 75, 75, 25, 0]
 
 
+def test_a_loss_ranks_behind_every_profit(settings: Settings) -> None:
+    pes = {"A": 10.0, "B": 20.0, "C": 60.0, "L1": None, "L2": None, "NONE": None}
+    figures = {ticker: {"pe": pe} for ticker, pe in pes.items()}
+    sectors = dict.fromkeys(pes, "Tech")
+    rated = rate_quality(figures, sectors, rules(settings, 3), losses={"L1", "L2"})
+    ranked = {ticker: quality.figures["pe"] for ticker, quality in rated.items()}
+    # L1: all three profits are lower and one other is equal, of four: 100 - 100 x 3.5 / 4.
+    assert [ranked[t].score for t in pes] == [100, 75, 50, 12.5, 12.5, None]
+    assert ranked["L1"] == FigureScore(None, 12.5, FigureScope.SECTOR, 5, loss=True)
+    assert ranked["A"].loss is False
+    # With neither a price to earnings nor a loss it is simply missing.
+    assert ranked["NONE"] == FigureScore(None)
+    assert [rated[t].available for t in ("A", "L1", "NONE")] == [1, 1, 0]
+    # The median is that of the profits alone.
+    assert {quality.sector_pe for quality in rated.values()} == {20}
+    assert (rated["C"].pe_to_sector, rated["L1"].pe_to_sector) == (3, None)
+
+
+def test_losses_count_for_the_group_but_not_for_the_median(settings: Settings) -> None:
+    figures = {"A": {"pe": 10.0}, "B": {"pe": 20.0}, "L": {"pe": None}}
+    rated = rate_quality(figures, dict.fromkeys(figures, "Tech"), rules(settings, 3), {"L"})
+    assert rated["A"].figures["pe"].scope == FigureScope.SECTOR
+    assert rated["L"].figures["pe"].score == 0
+    assert rated["A"].sector_pe is None
+
+
 COMPANIES = {
     "A": {"revenue_growth": 10.0, "debt": 0.1, "pe": 10.0},
     "B": {"revenue_growth": 20.0, "debt": 0.2, "pe": None},

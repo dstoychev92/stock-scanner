@@ -4,38 +4,39 @@
 others on the same day.
 """
 
-from collections.abc import Mapping
+import math
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 import pandas as pd
 
-from stock_scanner.company.figures import FIGURES, FigureDefinition, FigureScope
+from stock_scanner.company.figures import FIGURES, PE_FIGURE, FigureDefinition, FigureScope
 from stock_scanner.config import QualitySettings
 from stock_scanner.numeric import weighted_average
 
 BEST_SCORE = 100.0
 MEDIAN_SCORE = 50.0
 
-# The figure that the sector median for display is taken of.
-_PE = "pe"
-
 
 @dataclass(frozen=True)
 class FigureScore:
-    """One figure of one company. Without a value the other attributes are None.
+    """One figure of one company. A missing figure has neither a value nor a score.
 
     Attributes:
-        value: The figure itself.
+        value: The figure itself; None if it is missing or if `loss` is set.
         score: 0 for the worst value in the group, 100 for the best.
         scope: The companies it was ranked with. A figure that is ranked by sector shows
             the whole preset here if the sector has too few values.
-        group_size: Number of companies in the group with a value, this one included.
+        group_size: Number of companies in the group that were ranked, this one included.
+        loss: Whether a price to earnings has no value because the company makes a loss. It
+            is ranked all the same, behind every company with a profit.
     """
 
     value: float | None
     score: float | None = None
     scope: FigureScope | None = None
     group_size: int | None = None
+    loss: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,9 +46,9 @@ class CompanyQuality:
     Attributes:
         rating: 0 to 100; None without any figure that counts.
         figures: Every figure by id, the missing ones included.
-        available: Number of figures with a value.
-        sector_pe: Median price to earnings of the sector, for display; None if the sector
-            has too few values to rank by.
+        available: Number of figures that were ranked, a loss included.
+        sector_pe: Median price to earnings of the sector's companies with a profit, for
+            display; None if there are fewer of them than a sector needs to be ranked.
         pe_to_sector: The company's price to earnings divided by that median.
     """
 
@@ -67,6 +68,7 @@ def rate_quality(
     figures: Mapping[str, Mapping[str, float | None]],
     sectors: Mapping[str, str],
     settings: QualitySettings,
+    losses: Collection[str] = (),
 ) -> dict[str, CompanyQuality]:
     """Rate every company against the others.
 
@@ -75,6 +77,7 @@ def rate_quality(
             out. These companies are the preset that figures are ranked in.
         sectors: The sector of every ticker in `figures`.
         settings: Weights, and how many values a sector needs.
+        losses: Tickers whose price to earnings is missing because of a loss (`has_loss`).
     """
     # Every ticker is a row, also one without any figure.
     table = pd.DataFrame(
@@ -84,13 +87,15 @@ def rate_quality(
         dtype=float,
     )
     sector = pd.Series({ticker: sectors[ticker] for ticker in figures}, dtype=object)
+    comparable = table.copy()
+    comparable.loc[table.index.isin(losses), PE_FIGURE] = math.inf
     ranked = {
-        definition.id: _rank(table[definition.id], sector, definition, settings.min_group_size)
+        definition.id: _rank(comparable[definition.id], sector, definition, settings.min_group_size)
         for definition in FIGURES.values()
     }
     medians = {
         name: float(values.median())
-        for name, values in table[_PE].dropna().groupby(sector)
+        for name, values in table[PE_FIGURE].dropna().groupby(sector)
         if len(values) >= settings.min_group_size
     }
     return {
@@ -120,7 +125,10 @@ def scores(values: pd.Series, *, higher_is_better: bool) -> pd.Series:
 def _rank(
     values: pd.Series, sector: pd.Series, definition: FigureDefinition, min_group_size: int
 ) -> dict[str, FigureScore]:
-    """Score one figure of all companies, each in the group that its scope says."""
+    """Score one figure of all companies, each in the group that its scope says.
+
+    An infinite value stands for a loss.
+    """
     better = definition.higher_is_better
     overall, total = scores(values, higher_is_better=better), int(values.count())
     result = {}
@@ -131,10 +139,12 @@ def _rank(
         else:
             group, scope, size = overall[members.index], FigureScope.PRESET, total
         for ticker, value in members.items():
-            result[ticker] = (
-                FigureScore(None)
-                if pd.isna(value)
-                else FigureScore(float(value), float(group[ticker]), scope, size)
+            if pd.isna(value):
+                result[ticker] = FigureScore(None)
+                continue
+            loss = math.isinf(value)
+            result[ticker] = FigureScore(
+                None if loss else float(value), float(group[ticker]), scope, size, loss
             )
     return result
 
@@ -144,7 +154,7 @@ def _company(
 ) -> CompanyQuality:
     available = {name: entry.score for name, entry in figures.items() if entry.score is not None}
     counting = {name: score for name, score in available.items() if weights[name] > 0}
-    pe = figures[_PE].value
+    pe = figures[PE_FIGURE].value
     return CompanyQuality(
         rating=weighted_average(counting, weights) if counting else None,
         figures=figures,

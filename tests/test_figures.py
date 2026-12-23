@@ -6,6 +6,7 @@ from stock_scanner.company.figures import (
     FIGURES,
     FigureScope,
     extract_figures,
+    has_loss,
     reporting_periods,
     trimmed,
 )
@@ -95,6 +96,27 @@ def test_debt_is_that_of_the_newest_quarter(settings: Settings) -> None:
 def test_without_a_positive_pe_there_is_no_valuation(settings: Settings, pe: float | None) -> None:
     assert figure(settings, "pe", with_metrics(peTTM=pe)) is None
     assert figure(settings, "valuation_history", with_metrics(peTTM=pe)) is None
+
+
+@pytest.mark.parametrize(
+    ("pe", "earnings", "loss"),
+    [
+        (None, -7.1, True),  # what Finnhub sends for a loss
+        (-8.0, None, True),
+        (12.0, 2.0, False),
+        (12.0, -0.1, False),  # a positive P/E goes first
+        (None, 2.0, False),
+        (None, 0.0, False),
+        (None, None, False),
+    ],
+)
+def test_a_loss_is_negative_earnings_without_a_pe(
+    settings: Settings, pe: float | None, earnings: float | None, loss: bool
+) -> None:
+    company = with_metrics(peTTM=pe, epsTTM=earnings)
+    assert has_loss(company) is loss
+    # It can still be told from what is stored.
+    assert has_loss(trimmed(company, settings.company.figures)) is loss
 
 
 def test_the_surprise_is_the_newest_one(settings: Settings) -> None:

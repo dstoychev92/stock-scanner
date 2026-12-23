@@ -42,7 +42,7 @@ from stock_scanner.backtest.weight_study import (
     WeightStudy,
 )
 from stock_scanner.company.enrich import EnrichReport, enrich_stocks, select_top_stocks
-from stock_scanner.company.figures import FIGURES, SCOPE_NAMES, FigureScope, FigureUnit
+from stock_scanner.company.figures import FIGURES, PE_FIGURE, SCOPE_NAMES, FigureScope, FigureUnit
 from stock_scanner.company.finnhub_provider import KEY_NAME, FinnhubProvider
 from stock_scanner.company.overview import PresetQuality, figures_coverage, preset_quality
 from stock_scanner.company.provider import CompanyDataProvider, NewsItem
@@ -856,6 +856,8 @@ def _print_quality(ticker: str, quality: PresetQuality, sector: str) -> None:
 
 def _figure_text(entry: FigureScore, unit: FigureUnit) -> str:
     value = entry.value
+    if entry.loss:
+        return "loss"
     if value is None:
         return "-"
     if unit == FigureUnit.SIGN:
@@ -880,7 +882,11 @@ def _print_sector_pe(rating: CompanyQuality, sector: str) -> None:
     ratio = rating.pe_to_sector
     print(
         f"  Median price to earnings of {sector}: {rounded(rating.sector_pe, 2):.2f}, this stock "
-        + ("has none" if ratio is None else f"at {rounded(ratio, 2):.2f} times that")
+        + (
+            ("makes a loss" if rating.figures[PE_FIGURE].loss else "has none")
+            if ratio is None
+            else f"at {rounded(ratio, 2):.2f} times that"
+        )
     )
 
 

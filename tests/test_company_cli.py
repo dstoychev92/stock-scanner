@@ -55,7 +55,7 @@ def test_update_status_and_show(
         FakeCompanyProvider(
             fundamentals={
                 "AAA": SOUND,
-                "BBB": with_metrics(revenueGrowthTTMYoy=-3.25, peTTM=None),
+                "BBB": with_metrics(revenueGrowthTTMYoy=-3.25, peTTM=None, epsTTM=-1.0),
                 "CCC": with_metrics(revenueGrowthTTMYoy=None),
             },
             calendar=[earnings_on("AAA", day)],
@@ -93,16 +93,17 @@ def test_update_status_and_show(
     first, second, last = output.split("AAA: ")[1].replace("DDD: ", "BBB: ").split("BBB: ")
     lines = [" ".join(line.split()) for line in first.splitlines()]
     assert lines[0] == "Alpha (Tech)"
-    # Growth 100, and 50 for what is equal: 550 / 9. The lower-is-better figures are equal too.
-    assert "Quality rating: 55.6 of 100, 9 of 9 figures available" in lines
+    # Growth 100, P/E 75 (one equal, one with a loss) and 50 for the other seven: 525 / 9.
+    assert "Quality rating: 58.3 of 100, 9 of 9 figures available" in lines
     assert "Revenue growth 12.50% 100.0 Whole preset, 2 stocks" in lines
     assert "Free cash flow sign positive 50.0 Whole preset, 3 stocks" in lines
-    assert "Price to earnings 25.00 50.0 Whole preset, 2 stocks" in lines
+    assert "Price to earnings 25.00 75.0 Whole preset, 3 stocks" in lines
     assert f"Next earnings: {day}" in lines
     assert "Headline 2 (Wire)" in first
     assert "https://news/2" in first
     assert "Headline 1" not in first
-    assert "7 of 9 figures available" in second
+    assert "8 of 9 figures available" in second
+    assert "loss" in second
     assert "-3.25%" in second
     assert "Next earnings: not known" in second
     assert "News: none stored" in second

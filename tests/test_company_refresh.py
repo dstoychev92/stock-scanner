@@ -193,6 +193,18 @@ def test_preset_quality_uses_recent_snapshots_of_members(
     assert sorted(earlier.snapshots) == ["A", "OLD"]
 
 
+def test_a_stored_loss_is_ranked_and_counted(companies: CompanyStore, settings: Settings) -> None:
+    loss, unknown = with_metrics(peTTM=None, epsTTM=-2.0), with_metrics(peTTM=None)
+    provider = FakeCompanyProvider(fundamentals={"A": SOUND, "B": loss, "C": unknown})
+    refresh("ABC", provider, companies, settings)
+    quality = preset_quality(companies, dict.fromkeys("ABC", "Tech"), settings, NOW)
+    pe = {ticker: rating.figures["pe"] for ticker, rating in quality.ratings.items()}
+    assert (pe["B"].value, pe["B"].loss, pe["B"].score) == (None, True, 0)
+    assert (pe["C"].loss, pe["C"].score) == (False, None)
+    assert quality.ratings["B"].figures["valuation_history"].score is None
+    assert figures_coverage(companies, list("ABC"), settings, NOW).values["pe"] == 2
+
+
 def test_coverage(companies: CompanyStore, settings: Settings) -> None:
     loss = with_metrics(peTTM=None)
     provider = FakeCompanyProvider(fundamentals={"A": SOUND, "B": loss, "OLD": SOUND, "X": SOUND})
