@@ -50,6 +50,10 @@ class FigureUnit(StrEnum):
     MULTIPLE = "multiple"
 
 
+# What the value of a `SIGN` figure means.
+SIGN_NAMES: dict[float, str] = {1.0: "positive", 0.0: "zero", -1.0: "negative"}
+
+
 class FigureScope(StrEnum):
     """Which companies a figure is compared with."""
 
