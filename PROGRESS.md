@@ -12,11 +12,12 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 9b | Alerts for held stocks (added by the user, see below) | Not started |
 | 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
-| 5 | Explanation step with the Claude API, including the scoreable outlook | Done (2026-12-24) in pull requests 12 to 14, with sample explanations only; waiting for the user's approval. The real Claude API has not been called |
-| 6 to 14 | See "Build stages" in the brief | Not started |
+| 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
+| 6 | History log, outcome filling and the track record page | In progress (started 2026-12-24) |
+| 7 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: wait for the user's approval of stage 5, then stage 6 (history log,
-outcome filling and the track record page).
+Next step: stage 6 in two pull requests: 6a the history log, the outcomes and the
+track record figures, 6b the track record page and the history of a stock.
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -77,6 +78,22 @@ Answers from the user for stage 5 (2026-12-23 and 2026-12-24):
   Refined by the lead in pull request 14 (told to the user, who may reverse it):
   the swing-low candidate is the lowest low since the latest swing low, because
   the swing low itself was already closed below for 182 of 835 stocks.
+
+Design decisions taken by the lead for stage 6 (2026-12-24):
+
+- The log is its own append-only table with a self-contained snapshot per row;
+  the database refuses updates and deletes of it. Outcomes live in a second
+  append-only table, so filling one in never touches a log row.
+- A pipeline run adds a row for each top stock and each tracked stock (in a top
+  group during the last 60 sessions), unless the newest row of that stock and
+  scan date says the same. When a day has several outlooks of one stock by one
+  model, the track record counts the earliest.
+- An outcome is the return from the close of the log date to the close N sessions
+  later, on prices adjusted for splits and dividends as in the backtest.
+- Sample explanations never count as outlooks of the AI model. The base rate
+  alone is scored for every logged top stock and horizon, whoever wrote the text.
+- Figures from fewer than 30 cases are shown with their number of cases and
+  marked as too few to conclude from, as the brief says for this page.
 
 Design decisions taken by the lead:
 
