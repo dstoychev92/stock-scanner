@@ -730,10 +730,6 @@
       },
       "MetaResponse": {
         "properties": {
-          "app_name": {
-            "type": "string",
-            "title": "App Name"
-          },
           "disclaimer": {
             "type": "string",
             "title": "Disclaimer"
@@ -796,7 +792,6 @@
         },
         "type": "object",
         "required": [
-          "app_name",
           "disclaimer",
           "variants",
           "default_variant",

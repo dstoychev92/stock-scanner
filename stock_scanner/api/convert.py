@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 
-from stock_scanner.about import APP_NAME, DISCLAIMER
+from stock_scanner.about import DISCLAIMER
 from stock_scanner.api.schemas import (
     BarOut,
     ChartRangeInfo,
@@ -41,7 +41,6 @@ def meta_response(settings: Settings) -> MetaResponse:
     """Return the labels of everything that the data refers to by id."""
     figures = figure_descriptions(settings.signals)
     return MetaResponse(
-        app_name=APP_NAME,
         disclaimer=DISCLAIMER,
         variants=[VariantInfo(id=variant, **asdict(info)) for variant, info in VARIANTS.items()],
         default_variant=DEFAULT_VARIANT,

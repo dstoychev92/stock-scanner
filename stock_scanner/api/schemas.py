@@ -88,7 +88,6 @@ class ChartRangeInfo(BaseModel):
 class MetaResponse(BaseModel):
     """Names and descriptions for everything the other endpoints refer to by id."""
 
-    app_name: str
     disclaimer: str
     variants: list[VariantInfo]
     default_variant: TimingVariant
