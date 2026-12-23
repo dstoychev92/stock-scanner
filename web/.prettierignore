@@ -1,0 +1,6 @@
+dist/
+node_modules/
+pnpm-lock.yaml
+# Generated files
+openapi.json
+src/api/schema.d.ts

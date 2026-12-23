@@ -4,6 +4,7 @@ from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 from pydantic import BaseModel
@@ -134,3 +135,32 @@ def tune(settings: Settings, section: str, **values: object) -> Settings:
     changed = change(settings, section.split("."))
     assert isinstance(changed, Settings)
     return changed
+
+
+SMALL_UNIVERSE = {"AAA": "Alpha", "BBB": "Beta", "CCC": "Gamma", "DDD": "Delta"}
+
+
+def scan_bars() -> dict[str, pd.DataFrame]:
+    """300 sessions up to the target session. DDD is too thinly traded to be rated."""
+    steady = [100.0 + day for day in range(300)]
+    dates = {"start": "2023-04-24"}
+    flat = bars_from_closes([50.0] * 300, **dates)
+    bars = {
+        "AAA": bars_from_closes(steady, **dates),
+        "BBB": flat,
+        "CCC": flat,
+        "DDD": flat.assign(volume=1.0),
+        "SPY": bars_from_closes(steady, **dates),
+        "^VIX": bars_from_closes([15.0 + day % 10 for day in range(300)], **dates),
+    }
+    return {
+        ticker: raw if ticker == "DDD" else raw.assign(volume=1_000_000.0)
+        for ticker, raw in bars.items()
+    }
+
+
+def with_small_universe(settings: Settings, directory: Path) -> Settings:
+    """Write the member list of `SMALL_UNIVERSE` and return settings that scan it."""
+    members = pd.DataFrame({"ticker": SMALL_UNIVERSE.keys(), "name": SMALL_UNIVERSE.values()})
+    members.assign(sector="Tech").to_csv(directory / "small.csv", index=False)
+    return tune(settings, "universe", preset="small", presets={"small": ["small"]})

@@ -8,7 +8,13 @@ import pandas as pd
 from stock_scanner.config import UniverseFilterSettings
 from stock_scanner.indicators import simple_moving_average
 
-FILTER_NAMES = ["price", "traded_value", "history"]
+# The filters by name, and how a stock that fails one is described to the user.
+FILTER_TEXTS = {
+    "price": "Price too low",
+    "traded_value": "Too little money traded per day",
+    "history": "Price history too short",
+}
+FILTER_NAMES = list(FILTER_TEXTS)
 
 
 def filter_results(bars: pd.DataFrame, filters: UniverseFilterSettings) -> pd.DataFrame:

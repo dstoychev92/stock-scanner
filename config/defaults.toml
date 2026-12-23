@@ -196,3 +196,17 @@ backup_count = 5
 status_detail_limit = 25     # tickers are listed one by one only up to this many
 thin_history_rows = 250      # "prices status" reports tickers with fewer bars
 scan_top = 20                # stocks listed by "scan run" and "scan show"
+
+[app]                        # the local web app
+host = "127.0.0.1"           # this computer only: the app has no login
+port = 8321                  # the web app's dev server expects it too (web/vite.config.ts)
+
+[app.charts]
+weekly_averages = [10, 40]   # weeks; daily charts show the three averages of [signals]
+
+# The range counts back from the newest bar. "interval" is "day" or "week" per bar.
+[app.charts.ranges]
+3m = { name = "3 months", months = 3, interval = "day" }
+1y = { name = "1 year", months = 12, interval = "day" }
+5y = { name = "5 years", months = 60, interval = "week" }
+10y = { name = "10 years", months = 120, interval = "week" }

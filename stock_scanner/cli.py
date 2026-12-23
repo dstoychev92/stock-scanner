@@ -4,21 +4,27 @@ import argparse
 import sys
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 
+from stock_scanner.api.app import create_app, openapi_document
+from stock_scanner.api.server import serve
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.logging_setup import setup_logging
-from stock_scanner.market_calendar import MarketCalendar
+from stock_scanner.pipeline import (
+    make_price_provider,
+    preset_tickers,
+    run_pipeline,
+    update_price_cache,
+)
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
-from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
-from stock_scanner.prices.updater import UpdateReport, update_prices
-from stock_scanner.prices.yfinance_provider import YFinanceProvider
-from stock_scanner.rating import VARIANTS, TimingVariant
-from stock_scanner.scan import ScanError, ScanResult, StockRating, run_scan, sort_rows
+from stock_scanner.prices.updater import UpdateReport
+from stock_scanner.rating import DEFAULT_VARIANT, VARIANTS, TimingVariant
+from stock_scanner.scan import ScanError, ScanResult, StockRating, sort_rows
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
@@ -34,11 +40,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
     return options.command(settings, options)
 
 
-def make_price_provider(settings: Settings) -> PriceProvider:
-    """Create the price source; tests replace this function."""
-    return YFinanceProvider(settings.prices.yfinance)
-
-
 def make_member_list_source(settings: Settings) -> MemberListSource:
     """Create the source of index member lists; tests replace this function."""
     return WikipediaSource(settings.universe.refresh)
@@ -46,7 +47,7 @@ def make_member_list_source(settings: Settings) -> MemberListSource:
 
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
-    groups = parser.add_subparsers(required=True, metavar="{prices,universe,signals,scan}")
+    groups = parser.add_subparsers(required=True, metavar="{prices,universe,signals,scan,app,api}")
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
     update = prices.add_parser("update", help="download missing sessions")
@@ -79,13 +80,23 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         "--sort",
         type=TimingVariant,
         choices=list(TimingVariant),
-        default=TimingVariant.ALL_GROUPS,
+        default=DEFAULT_VARIANT,
         help="the rating to sort by",
     )
     stored.add_argument(
         "--date", type=date.fromisoformat, help="scan date, YYYY-MM-DD; the latest scan if omitted"
     )
     stored.set_defaults(command=_scan_show)
+
+    app = groups.add_parser("app", help="start the app and open it in the browser")
+    app.add_argument("--port", type=int, default=settings.app.port)
+    app.add_argument("--no-browser", action="store_true", help="only start the server")
+    app.set_defaults(command=_app)
+
+    api = groups.add_parser("api", help="web API").add_subparsers(required=True)
+    schema = api.add_parser("schema", help="write the OpenAPI document for the web app's types")
+    schema.add_argument("--out", type=Path, required=True, help="file to write")
+    schema.set_defaults(command=_api_schema)
     return parser
 
 
@@ -93,34 +104,19 @@ def _prices_update(settings: Settings, options: argparse.Namespace) -> int:
     if options.tickers:
         tickers = unique_tickers(options.tickers.split(","))
     else:
-        tickers = _preset_tickers(settings, options.preset, options.limit)
+        tickers = preset_tickers(settings, options.preset, options.limit, UNIVERSE_DIR)
     return _update(settings, tickers)
-
-
-def _preset_tickers(settings: Settings, preset: str | None, limit: int | None = None) -> list[str]:
-    members = preset_members(settings.universe, preset, UNIVERSE_DIR)["ticker"][:limit]
-    return unique_tickers([*settings.universe.reference_tickers, *members])
 
 
 def _update(settings: Settings, tickers: Sequence[str]) -> int:
     """Download what is missing for the tickers, print the report, return the exit code."""
-    calendar = MarketCalendar(settings.market)
-    store = PriceStore(settings.storage.price_db)
-    try:
-        report = update_prices(
-            tickers,
-            make_price_provider(settings),
-            store,
-            settings.prices,
-            calendar.latest_closed_session(),
-            sessions_between=calendar.sessions_between,
-            on_progress=lambda done, total: print(f"  {done}/{total} tickers", flush=True),
-        )
-    finally:
-        store.close()
+    report = update_price_cache(settings, make_price_provider(settings), tickers, _print_progress)
     _print_report(report, settings.cli.status_detail_limit)
-    all_failed = bool(report.failed) and len(report.failed) == report.requested
-    return 1 if report.aborted or all_failed else 0
+    return 1 if report.unsuccessful else 0
+
+
+def _print_progress(done: int, total: int) -> None:
+    print(f"  {done}/{total} tickers", flush=True)
 
 
 def _print_report(report: UpdateReport, detail_limit: int) -> None:
@@ -248,33 +244,32 @@ def _print_signals(ticker: str, signals: UniverseSignals, failed: Sequence[str])
 
 
 def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
-    # After a failed update the cached prices are still worth a scan; its date says how
-    # old they are, and the exit code tells a scheduler to try again.
-    exit_code = 0
-    if not options.no_update:
-        exit_code = _update(settings, _preset_tickers(settings, options.preset))
+    def print_update(report: UpdateReport) -> None:
+        _print_report(report, settings.cli.status_detail_limit)
         print()
-    prices = PriceStore(settings.storage.price_db)
+
     try:
-        result = run_scan(prices, settings, options.preset, UNIVERSE_DIR)
+        outcome = run_pipeline(
+            settings,
+            None if options.no_update else make_price_provider(settings),
+            preset=options.preset,
+            directory=UNIVERSE_DIR,
+            on_progress=_print_progress,
+            on_updated=print_update,
+        )
     except ScanError as error:
         print(f"No scan: {error}. Run 'prices update' first.")
         return 1
-    finally:
-        prices.close()
-    store = AppStore(settings.storage.app_db)
-    try:
-        run_id = store.save_scan(result)
-    finally:
-        store.close()
-    print(f"Stored as run {run_id}.")
+    result = outcome.scan
+    print(f"Stored as run {outcome.run_id}.")
     _print_scan_header(result)
     counts = result.counts
     print(f"Stocks: {counts.members}, rated: {counts.eligible}, excluded: {counts.excluded}")
     for reason, count in counts.excluded_by_reason.items():
         print(f"  {reason:<13} {count:>5}")
-    _print_scan_table(result, TimingVariant.ALL_GROUPS, settings.cli.scan_top)
-    return exit_code
+    _print_scan_table(result, DEFAULT_VARIANT, settings.cli.scan_top)
+    # After an unsuccessful update the exit code tells a scheduler to try again.
+    return 1 if outcome.update is not None and outcome.update.unsuccessful else 0
 
 
 def _scan_show(settings: Settings, options: argparse.Namespace) -> int:
@@ -298,7 +293,7 @@ def _print_scan_header(result: ScanResult) -> None:
     print(f"Scan date: {result.scan_date} (preset {result.preset})")
     print(f"Market conditions: {score}. {market.text}")
     print(f"MKT flag (index above its long-term average): {flag}")
-    if any(rating.timing_only for row in result.rows for rating in row.ratings.values()):
+    if result.timing_only:
         print("Ratings are timing-only: no fundamentals are loaded yet.")
 
 
@@ -319,6 +314,18 @@ def _rating_text(rating: StockRating) -> str:
     # Adding zero turns a rounded -0.0 into 0.0.
     change = "-" if rating.buy_change is None else f"{round(rating.buy_change, 1) + 0.0:+.1f}"
     return f"{rating.buy:.1f} ({change})"
+
+
+def _app(settings: Settings, options: argparse.Namespace) -> int:
+    app = create_app(settings, make_provider=make_price_provider)
+    serve(app, settings.app.host, options.port, open_browser=not options.no_browser)
+    return 0
+
+
+def _api_schema(settings: Settings, options: argparse.Namespace) -> int:
+    options.out.write_text(openapi_document(settings), encoding="utf-8")
+    print(f"Wrote {options.out}")
+    return 0
 
 
 if __name__ == "__main__":

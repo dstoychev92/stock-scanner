@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "stock-scanner-app",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "python", "-m", "stock_scanner.cli", "app", "--no-browser"],
+      "port": 8321
+    }
+  ]
+}

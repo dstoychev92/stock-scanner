@@ -12,7 +12,7 @@ not connect to a broker and places no orders.
 
 In development, built in stages, one pull request per stage.
 [PROGRESS.md](PROGRESS.md) records what is done and what comes next. Stage 1
-(price download and cache) is done.
+(price download and cache) is done; stage 2 (signals, ratings, first screen) is in progress.
 
 ## Quick start
 
@@ -31,9 +31,23 @@ only the new sessions. More commands are listed in [CLAUDE.md](CLAUDE.md).
 - [stock-scanner-brief.md](stock-scanner-brief.md): the specification.
 - [CLAUDE.md](CLAUDE.md): working rules and code standards.
 
-## Planned stack
+## Stack
 
-Python 3.11+, pandas, numpy, SQLite or Parquet for the local cache, Streamlit
-with Plotly for the UI, pytest and ruff. Daily prices from yfinance; news,
-earnings dates and fundamentals from Finnhub; explanations from the Anthropic
-API. API keys go in a local `.env` file that is never committed.
+Python 3.11+ with pandas and numpy for all calculation, SQLite for the local
+cache and the app's records, and a thin local FastAPI layer. The screens are a
+React + TypeScript app in `web/` (Vite, Tailwind, shadcn/ui). pytest and ruff
+on the Python side, Vitest, ESLint and Prettier on the web side. Daily prices
+from yfinance; news, earnings dates and fundamentals from Finnhub; explanations
+from the Anthropic API. API keys go in a local `.env` file that is never
+committed.
+
+## Running the app
+
+```
+uv sync
+cd web && pnpm install && pnpm build && cd ..
+uv run python -m stock_scanner.cli scan run
+uv run python -m stock_scanner.cli app
+```
+
+The app listens on this computer only (http://127.0.0.1:8321).
