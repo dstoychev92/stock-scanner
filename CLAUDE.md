@@ -121,11 +121,25 @@ uv run python -m stock_scanner.cli backtest show      # the latest stored backte
 uv run python -m stock_scanner.cli backtest weights   # test other group weights on later years; changes and stores nothing
     --preset NAME               # another preset than the configured one
 
+uv run python -m stock_scanner.cli company update     # download missing and old company figures
+    --preset NAME               # another preset than the configured one
+    --limit N                   # only the first N stocks of the preset
+    --tickers "AAPL,BRK.B"      # exactly these
+uv run python -m stock_scanner.cli company status     # how complete and how old they are
+    --preset NAME               # another preset than the configured one
+uv run python -m stock_scanner.cli company show       # quality rating, next earnings, news
+    --tickers "AAPL,JPM"        # required; uses only what is stored
+uv run python -m stock_scanner.cli company enrich     # earnings dates and news
+    --tickers "AAPL,JPM"        # instead of the top stocks of the latest scan
+
 uv run python -m stock_scanner.cli app                # start the app and open the browser
     --port N                    # another port than the configured one (8321)
     --no-browser                # only start the server
 uv run python -m stock_scanner.cli api schema --out PATH   # write the OpenAPI document
 ```
+
+`company update` and `company enrich` need `FINNHUB_API_KEY` in `.env`. The first
+`company update` takes about an hour; it can be interrupted and started again.
 
 The web app, from the folder `web/` (Node 24, pnpm):
 
@@ -145,6 +159,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `config/defaults.toml`: every setting. `config/settings.local.toml` (not
   committed) overrides single values.
 - `stock_scanner/config.py`: loads and validates the settings.
+- `stock_scanner/api_keys.py`: the only reader of `.env`. A key never appears in a
+  log, an address or an error message.
 - `stock_scanner/market_calendar.py`: trading sessions; the only user of
   `exchange_calendars`.
 - `stock_scanner/universe.py`: presets, member lists, canonical ticker form
@@ -178,6 +194,22 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   only bars up to that day; `tests/test_universe_signals.py` checks it.
 - `stock_scanner/rating.py`: group scores, both timing ratings and what each part
   adds to them, the buy rating and its colour.
+- `stock_scanner/company/provider.py`: the interface of the company data source, its
+  data types and its kinds of errors.
+- `stock_scanner/company/finnhub_provider.py`: the only code that talks to Finnhub.
+  Its calendar is cut off at 1,500 entries, the earliest dates first, and lists a
+  company under one share class; both are handled here. `rate_limit.py` spreads
+  the calls.
+- `stock_scanner/company/figures.py`: the registry of company figures and how each is
+  computed from the provider's fundamentals.
+- `stock_scanner/company/refresh.py`: decides which figures are old, downloads and
+  stores them; when a run gives up.
+- `stock_scanner/company/enrich.py`: the top stocks of both ratings, and their earnings
+  dates and news.
+- `stock_scanner/company/overview.py`: quality ratings and coverage of a preset from
+  what is stored.
+- `stock_scanner/quality.py`: figures as ranks among companies, and the quality
+  rating. Not part of the buy rating yet.
 - `stock_scanner/market_conditions.py`: the market conditions number, and the
   names of its components and figures.
 - `stock_scanner/analysis.py`: loads a preset once and computes signals, group
@@ -209,6 +241,9 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/storage/app_store.py`: stored scans and backtests,
   `data/app.sqlite`. A change to its tables is a new step at the end of the
   migration list.
+- `stock_scanner/storage/company_store.py`: company snapshots, failed downloads,
+  earnings dates and news, in the same file and with the same migration list.
+  Append-only: the provider has no history of its figures, so this is the record.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes, `routes.py` the endpoints, `app.py` puts the app together
