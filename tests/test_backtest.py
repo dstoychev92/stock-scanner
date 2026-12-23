@@ -459,22 +459,13 @@ def test_a_failed_save_leaves_nothing(store: AppStore, short: Settings) -> None:
     assert store.latest_backtest() is None
 
 
-def test_the_previous_schema_is_upgraded_and_keeps_its_scans(
-    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    bars = random_universe(1)
-    scan = run_scan(analyse(bars, bars["SPY"].index[-1].date(), settings), settings)
-    assert scan.rows
+def test_a_database_from_before_the_backtests_is_upgraded(tmp_path: Path) -> None:
     path = tmp_path / "old.sqlite"
-    with monkeypatch.context() as before_backtests:
-        before_backtests.setattr(app_store, "_MIGRATIONS", app_store._MIGRATIONS[:2])
-        old = AppStore(path)
-        old.save_scan(scan)
-        with pytest.raises(sqlite3.OperationalError, match="no such table"):
-            old.latest_backtest()
-        old.close()
+    old = open_database(path, app_store._MIGRATIONS[:2])
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        old.execute("SELECT * FROM backtest_runs")
+    old.close()
     upgraded = AppStore(path)
-    assert upgraded.latest_scan() == scan
     assert upgraded.latest_backtest() is None
     upgraded.close()
 

@@ -31,6 +31,8 @@ from stock_scanner.config import FinnhubSettings
 from stock_scanner.universe import canonical_ticker
 
 KEY_NAME = "FINNHUB_API_KEY"
+# How many requests `fetch_fundamentals` sends for one stock.
+CALLS_PER_STOCK = 2
 
 _KEY_HEADER = "X-Finnhub-Token"
 _REMAINING_HEADER = "X-Ratelimit-Remaining"

@@ -4,8 +4,17 @@ from pathlib import Path
 
 import pytest
 
+from stock_scanner import api_keys
+from stock_scanner.company.finnhub_provider import KEY_NAME
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.prices.store import PriceStore
+
+
+@pytest.fixture(autouse=True)
+def no_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the developer's own key out of the tests, so that none can call the network."""
+    monkeypatch.setattr(api_keys, "ENV_FILE", tmp_path / "no-key.env")
+    monkeypatch.delenv(KEY_NAME, raising=False)
 
 
 @pytest.fixture

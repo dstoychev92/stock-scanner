@@ -37,6 +37,11 @@ class MarketCalendar:
         sessions = self._calendar.sessions_in_range(pd.Timestamp(start), pd.Timestamp(end))
         return [session.date() for session in sessions]
 
+    def next_session(self, day: date) -> date:
+        """Return the first session after `day`."""
+        following = pd.Timestamp(day) + timedelta(days=1)
+        return self._calendar.date_to_session(following, direction="next").date()
+
     def is_session(self, day: date) -> bool:
         """Return whether the exchange trades on `day`."""
         return self._calendar.is_session(pd.Timestamp(day))

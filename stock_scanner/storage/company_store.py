@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass, fields
 from datetime import UTC, date, datetime
 from pathlib import Path
 from sqlite3 import Row
+from typing import Literal
 
 from stock_scanner.company.figures import ReportingPeriods
 from stock_scanner.company.provider import (
@@ -111,9 +112,18 @@ class CompanyStore:
         Args:
             as_of: Ignore what was downloaded after this day (UTC).
         """
-        # Beside MAX, SQLite takes the other columns from the row that has the maximum.
+        return self._snapshots("MAX", as_of)
+
+    def earliest_snapshots(self, as_of: date | None = None) -> dict[str, CompanySnapshot]:
+        """Return the first snapshot of every ticker; `as_of` as in `newest_snapshots`."""
+        return self._snapshots("MIN", as_of)
+
+    def _snapshots(
+        self, choice: Literal["MIN", "MAX"], as_of: date | None
+    ) -> dict[str, CompanySnapshot]:
+        # Beside MIN or MAX, SQLite takes the other columns from the row that has it.
         rows = self._connection.execute(
-            "SELECT *, MAX(fetched_at) FROM company_snapshots"
+            f"SELECT *, {choice}(fetched_at) FROM company_snapshots"
             " WHERE :day IS NULL OR substr(fetched_at, 1, 10) <= :day GROUP BY ticker",
             {"day": _day(as_of)},
         )
@@ -208,6 +218,12 @@ class CompanyStore:
         with self._connection as connection:
             insert_rows(connection, "company_news", rows, ignore_existing=True)
         return self._connection.total_changes - before
+
+    def news_count(self, ticker: str) -> int:
+        """Return how many news items of a ticker are stored."""
+        return self._connection.execute(
+            "SELECT COUNT(*) FROM company_news WHERE ticker = ?", (ticker,)
+        ).fetchone()[0]
 
     def news(self, ticker: str, limit: int) -> list[NewsItem]:
         """Return the newest stored news items of a ticker, newest first."""

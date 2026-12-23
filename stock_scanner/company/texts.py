@@ -1,0 +1,105 @@
+"""What the user is told about the company data: what is missing, and why a download failed."""
+
+import math
+
+from stock_scanner.company.enrich import EnrichReport
+from stock_scanner.company.finnhub_provider import CALLS_PER_STOCK
+from stock_scanner.company.overview import FiguresCoverage
+from stock_scanner.company.refresh import RefreshReport
+from stock_scanner.config import CompanySettings
+
+_HOUR = 60
+# Durations are estimates, so they are given in steps of this many minutes.
+_STEP = 5
+
+
+def figures_notice(
+    coverage: FiguresCoverage, key_problem: str | None, settings: CompanySettings
+) -> str | None:
+    """Return what is missing among the company figures and what a scan will do about it.
+
+    None if nothing is. Stocks whose last download failed do not count: for some the
+    provider never has figures, and a notice that never goes away is not read.
+
+    Args:
+        coverage: What is stored about the preset.
+        key_problem: Why there is no key; None if there is one.
+        settings: The limits of the download.
+    """
+    if key_problem is not None:
+        return (
+            f"Company figures, earnings dates and news cannot be downloaded. {key_problem}. "
+            "Until then, Run scan updates the prices and the timing ratings, and uses the "
+            "company figures that are stored already."
+        )
+    waiting = coverage.due - len(coverage.failures)
+    if waiting <= 0:
+        return None
+    if coverage.with_figures == 0:
+        missing = (
+            "There are no company figures yet, so all buy ratings are timing-only. Run scan "
+            f"stores the new ratings first and then downloads the figures of {waiting:,} stocks"
+        )
+    else:
+        missing = (
+            f"Company figures are missing or at least {settings.refresh_after_days} days old for "
+            f"{waiting:,} of {coverage.members:,} stocks. Run scan stores the new ratings first "
+            "and then downloads these figures"
+        )
+    return (
+        f"{missing}, which takes {_duration(waiting, settings)}. The first download of all "
+        f"stocks takes {_duration(coverage.members, settings)}."
+    )
+
+
+def no_key_text(problem: str) -> str:
+    """Return the notice of a run that could not download any company data."""
+    return f"Company figures, earnings dates and news were not downloaded. {problem}."
+
+
+def enrich_notice(report: EnrichReport) -> str | None:
+    """Return what went wrong when earnings dates and news were downloaded; None if nothing."""
+    if report.abort_reason is not None:
+        return (
+            "The download of earnings dates and news stopped early, and company figures were not "
+            f"asked for. Reason: {report.abort_reason}."
+        )
+    parts = []
+    if report.calendar_error is not None:
+        parts.append(
+            "The earnings calendar could not be downloaded, so earnings dates may be missing or "
+            f"out of date. Reason: {report.calendar_error}."
+        )
+    if report.failed:
+        parts.append(
+            f"Earnings dates or news could not be downloaded for {len(report.failed)} of the "
+            f"{len(report.tickers)} top stocks."
+        )
+    return " ".join(parts) or None
+
+
+def refresh_notice(report: RefreshReport) -> str | None:
+    """Return why a download of company figures did not finish; None if it did.
+
+    Single stocks without figures are no reason: their ratings are marked as timing-only.
+    """
+    if report.abort_reason is not None:
+        return (
+            f"The download of company figures stopped early, after {report.fetched:,} stocks. "
+            f"Reason: {report.abort_reason}. The next scan goes on from there."
+        )
+    if report.unsuccessful:
+        return f"No company figures could be downloaded for any of the {report.requested:,} stocks."
+    return None
+
+
+def _duration(stocks: int, settings: CompanySettings) -> str:
+    """Return how long the download of some stocks takes at the provider's rate limit."""
+    minutes = stocks * CALLS_PER_STOCK / settings.finnhub.calls_per_minute
+    if minutes <= _STEP:
+        return f"less than {_STEP} minutes"
+    steps = _STEP * math.ceil(minutes / _STEP)
+    if steps < _HOUR - _STEP:
+        return f"about {steps} minutes"
+    hours = round(steps / _HOUR)
+    return "about an hour" if hours == 1 else f"about {hours} hours"

@@ -7,10 +7,17 @@ others on the same day.
 import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 import pandas as pd
 
-from stock_scanner.company.figures import FIGURES, PE_FIGURE, FigureDefinition, FigureScope
+from stock_scanner.company.figures import (
+    FIGURES,
+    PE_FIGURE,
+    FigureDefinition,
+    FigureScope,
+    ReportingPeriods,
+)
 from stock_scanner.config import QualitySettings
 from stock_scanner.numeric import weighted_average
 
@@ -62,6 +69,35 @@ class CompanyQuality:
     def total(self) -> int:
         """Number of figures that there are."""
         return len(self.figures)
+
+
+@dataclass(frozen=True)
+class DatedQuality:
+    """A quality rating and the age of the figures behind it.
+
+    Attributes:
+        quality: The rating.
+        fetched_at: When the figures were downloaded.
+        periods: The newest reporting periods in them.
+    """
+
+    quality: CompanyQuality
+    fetched_at: datetime
+    periods: ReportingPeriods
+
+
+@dataclass(frozen=True)
+class QualityForScan:
+    """What a scan needs to know about company quality.
+
+    Attributes:
+        current: The quality of every stock that has figures recent enough to be used.
+        earlier: The quality ratings, 0 to 100, on the date that changes are measured from.
+            Stocks without one are left out.
+    """
+
+    current: Mapping[str, DatedQuality]
+    earlier: Mapping[str, float]
 
 
 def rate_quality(

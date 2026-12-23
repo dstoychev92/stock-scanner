@@ -377,6 +377,7 @@ class ScanSettings(_Section):
 
     min_date_coverage: float = Field(gt=0, le=1)
     change_sessions: int = Field(ge=1)
+    earnings_sessions: int = Field(ge=1)
 
 
 class WeightStudySettings(_Section):
@@ -464,12 +465,20 @@ class ChartSettings(_Section):
         return self
 
 
+class NewsSettings(_Section):
+    """The news of a stock on the screen."""
+
+    shown: int = Field(ge=1)
+    max_items: int = Field(ge=1)
+
+
 class AppSettings(_Section):
     """The local web app. It has no login, so only this computer may reach it."""
 
     host: Literal["127.0.0.1", "localhost"]
     port: int = Field(ge=1, le=65535)
     charts: ChartSettings
+    news: NewsSettings
 
 
 class CliSettings(_Section):
