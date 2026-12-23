@@ -12,16 +12,19 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 9b | Alerts for held stocks (added by the user, see below) | Not started |
 | 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
-| 5 | Explanation step with the Claude API, including the scoreable outlook | In progress (started 2026-12-24) |
+| 5 | Explanation step with the Claude API, including the scoreable outlook | Done (2026-12-24) in pull requests 12 to 14, with sample explanations only; waiting for the user's approval. The real Claude API has not been called |
 | 6 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 5 in two pull requests: 5a the explanation engine (input,
-prompt, checks of the answer, storage, pipeline phase, commands), 5b the screens.
+Next step: wait for the user's approval of stage 5, then stage 6 (history log,
+outcome filling and the track record page).
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
 `[explain] provider` stays `"sample"` and nobody, lead or subagent, runs the real
-Anthropic client, not even to try it. Everything is tested against fakes.
+Anthropic client, not even to try it. Everything is tested against fakes. When
+the user allows it: set `provider = "anthropic"` in `config/settings.local.toml`,
+run `explain run --tickers` for one stock first, and check the points listed
+under "Stage 5", "Not verified".
 
 ## Decisions
 
@@ -71,6 +74,9 @@ Answers from the user for stage 5 (2026-12-23 and 2026-12-24):
 - The invalidation level is the nearest support: the highest of the latest swing
   low, the breakout level (when a breakout signal is active) and the average the
   stock bounced from (when a pullback signal is active) that lies below the close.
+  Refined by the lead in pull request 14 (told to the user, who may reverse it):
+  the swing-low candidate is the lowest low since the latest swing low, because
+  the swing low itself was already closed below for 182 of 835 stocks.
 
 Design decisions taken by the lead:
 
@@ -486,6 +492,81 @@ Known weaknesses:
 - The refresh inside a real "Run scan" from the app has run only with fake
   sources; the real download ran through `company update`.
 
+## Stage 5: written explanations (done, sample explanations only)
+
+Pull requests 12 (engine), 13 (screens) and 14 (invalidation level fix).
+
+What exists:
+
+- `stock_scanner/invalidation.py`: the invalidation level of every rated stock,
+  from the values a scan row already holds. Candidates: the lowest low since the
+  latest swing low (always), the breakout level (B1 or B3 active), the 50-day
+  average (P1 active), the 20-day average (P2 active). The highest one strictly
+  below the close wins. On the scan of 2026-12-21: 1,252 stocks from the lowest
+  low, 41 and 20 from the averages, 7 from a breakout level, none without a
+  level. Median distance 5.5% below the close, 16.6% at the 90th percentile.
+- `stock_scanner/explain/`: one input document per stock (about 28,000
+  characters; deterministic, its SHA-256 is the fingerprint), the base rate (same
+  active signal groups, regime "all"; all stock-days when there are too few), the
+  instructions (`PROMPT_VERSION` "1", a test pins the text), the answer schema,
+  the checks in code, the sample model (default), the Claude adapter, the cost
+  and the run. The model cites news by id; code turns ids into links.
+- Backtest figures in the document are given for all days and for today's market
+  regime only. Figures with too few cases are left out.
+- `storage/explanation_store.py`: append-only table with input, answer or
+  failure, effort, tokens and cost. Database version 8.
+- A stored explanation is reused when ticker, scan date, provider, model, effort,
+  prompt version and fingerprint are equal. New news or new figures give a new
+  fingerprint and so a new explanation.
+- Daily limit `[explain] max_cost_per_day_usd = 2.0` (UTC day; failed answers
+  count; checked before each stock, so a day can go over by one stock).
+- Models in the settings: Claude Sonnet 5.6 (default), Claude Haiku 5.5, Claude
+  Opus 5.6, with prices per million tokens from the list of 2026-12-10. Opus 5.6
+  needs a Console organization with the standard 30-day data retention.
+- Pipeline: last phase "Writing explanations", for the top stocks of each rating
+  (`[company.enrich] top`, the brief's one number for news and explanations).
+- Commands: `explain run`, `explain show`, `explain status`, `scan run
+  --no-explain`. No command-line switch selects the real provider.
+- API: `/api/stocks/{ticker}/explanation` (states written, failed, none),
+  `invalidation` and an `explanation` summary on scan rows, a sentence about the
+  explanations on the run status, names in `/api/meta`.
+- Screens: under the buy ratings the invalidation level of every stock and the
+  block "Why this rating" and "Outlook" (outlook beside its base rate); the texts
+  on company quality, what to expect and the news stand in the sections with
+  their data; a tag `AI` or `SAMPLE` in the table and the filter "With
+  explanation".
+
+Verified:
+
+- 893 Python tests and 141 web tests pass; ruff, ESLint, Prettier, the type
+  check and the build are clean.
+- On the real database: `scan run --no-update` ran the whole pipeline with the
+  new phase in about 50 seconds (22 sample explanations, cost 0; a second
+  `explain run` reused all 22). The lead looked at the app at 1600x900 (LTC with
+  a sample explanation, the tags, the texts in their sections; no console
+  errors); the implementing agent also at 1280x800, light and dark.
+- The new indicator adds about 0.6 s to a run; the look-ahead proof covers it.
+- `/api/scan/latest`: median 253 ms before and after.
+
+Not verified (needs a real answer from the model, which the user has not allowed
+yet):
+
+- Whether the API accepts the request and the JSON schema (`$ref`, `anyOf` with
+  null), the stop reasons, the request id, whether 16,000 output tokens are
+  enough with thinking, the model ids and prices.
+- Token counts and the real cost. Estimated before the build at about 1 USD a
+  day on Sonnet 5.6; the documents turned out somewhat larger than assumed, so
+  expect 1.00 to 1.30 USD until measured.
+- The quality of the texts and the resistance to instructions hidden in news.
+- An explanation by the real model, a non-zero news adjustment, news claims and
+  the failed state on the screens (seen in tests with fake data only).
+
+Left out on purpose: prompt caching and the server-side fallback to another
+model after a refusal (neither can be tried without a real call; a refusal is
+stored as a failed explanation), the history of earlier entries in the input
+(stage 6 fills `history`), on-demand explanations and the "More" button (stages
+7 and 8), the long-term context (not built yet).
+
 ## Added by the user after the brief
 
 ### Alerts for held stocks (requested 2026-12-23; build as stage 9b, right after Portfolio)
@@ -558,3 +639,19 @@ Planned shape (to confirm with the user when the stage starts):
 - No continuous integration yet. The GitHub token on this machine lacks the
   `workflow` scope, which is needed to push a workflow file.
 - The GitHub repository is public.
+- Explanations (stage 5): the base rate is measured from the next open, the
+  outlook from today's close; the screens say so. Stage 6 scores outlooks from
+  the close.
+- A stored explanation keeps the base ratings it was written for. If a date is
+  scanned again with new company figures and the stock has left the top group,
+  its older explanation stays, and its "base" can differ from the row's rating.
+- Scans stored before pull request 14 have no "lowest low since the swing low",
+  so their invalidation level comes from the other candidates or is missing.
+- The chart still draws the plain swing low; the invalidation level is not drawn
+  on it. Decide in stage 8 or 14 whether to mark it.
+- Very distant invalidation levels (more than 16% below the close for one stock
+  in ten) say little; a limit would be a new rule to ask the user about.
+- News is matched by ticker only (a Litecoin headline under LTC Properties). The
+  instructions tell the model to ignore such items; untested without real calls.
+- The details panel reserves 440 px for the explanation while it loads; a longer
+  real text can still move the chart a little.

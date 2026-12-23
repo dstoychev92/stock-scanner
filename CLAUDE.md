@@ -197,7 +197,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   is only for the price filter and display. Give it the history up to the newest
   cached bar, not a part cut off at an earlier date.
 - `stock_scanner/indicators.py`: moving averages, RSI, MACD, on-balance volume,
-  swing points, weekly averages. Pure functions; periods are arguments.
+  swing points, the lowest low since a swing low, weekly averages. Pure functions;
+  periods are arguments.
 - `stock_scanner/eligibility.py`: the universe filters per day, and which of
   them a ticker fails.
 - `stock_scanner/signals/definitions.py`: the registry of signals: id, group,
@@ -234,6 +235,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/market_conditions.py`: the market conditions number, and the
   names of its components and figures.
 - `stock_scanner/invalidation.py`: the invalidation level, the nearest support below the close.
+  It uses the lowest low since the swing low, not the swing low, which can be broken already.
 - `stock_scanner/explain/`: the written explanations, the last step and the only one with an AI
   model. `provider.py` the model interface and its errors, `schema.py` the answer of a model,
   `explanation.py` the checked explanation as stored, `base_rate.py`, `inputs.py` the input
