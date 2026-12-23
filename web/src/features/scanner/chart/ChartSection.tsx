@@ -103,7 +103,7 @@ function Note({ children, isError = false }: NoteProps) {
   return (
     <div
       role={isError ? "alert" : "status"}
-      className="flex h-120 flex-col items-center justify-center gap-2 border text-center text-muted-foreground"
+      className="flex h-135 flex-col items-center justify-center gap-2 border text-center text-muted-foreground"
     >
       {children}
     </div>

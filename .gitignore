@@ -67,3 +67,6 @@ web/dist/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Worktrees of parallel sessions
+.claude/worktrees/

@@ -54,7 +54,8 @@ function excludedColumns(
       cell: ({ row }) => (
         <StockName ticker={row.original.ticker} name={row.original.name} />
       ),
-      meta: { className: "" },
+      // See the same column of `RatedTable`.
+      meta: { className: "@6xl:w-80" },
     },
     {
       id: "sector",
@@ -64,7 +65,7 @@ function excludedColumns(
           {row.original.sector}
         </div>
       ),
-      meta: { className: "hidden w-48 @xl:table-cell" },
+      meta: { className: "w-42" },
     },
     {
       id: "close",
@@ -85,7 +86,7 @@ function excludedColumns(
           </div>
         )
       },
-      meta: { className: "w-[45%]" },
+      meta: { className: "w-100" },
     },
   ]
 }
