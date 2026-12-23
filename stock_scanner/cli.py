@@ -42,12 +42,37 @@ from stock_scanner.backtest.weight_study import (
     WeightStudy,
 )
 from stock_scanner.company.enrich import EnrichReport, enrich_stocks, select_top_stocks
-from stock_scanner.company.figures import FIGURES, PE_FIGURE, SCOPE_NAMES, FigureScope, FigureUnit
+from stock_scanner.company.figures import (
+    FIGURES,
+    PE_FIGURE,
+    SCOPE_NAMES,
+    SIGN_NAMES,
+    FigureScope,
+    FigureUnit,
+)
 from stock_scanner.company.overview import PresetQuality, figures_coverage, preset_quality
 from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.refresh import RefreshReport, refresh_figures, utc_now
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
+from stock_scanner.explain.explanation import Explanation, NewsSource
+from stock_scanner.explain.report import ExplainReport
+from stock_scanner.explain.selection import (
+    ANTHROPIC_PROVIDER,
+    SAMPLE_PROVIDER,
+    make_explanation_model,
+)
+from stock_scanner.explain.texts import (
+    NO_BACKTEST_TEXT,
+    SAMPLE_MARKER,
+    SWITCHED_OFF_TEXT,
+    adjustment_text,
+    base_rate_text,
+    explain_notice,
+    no_model_key_text,
+    outlook_text,
+    usd,
+)
 from stock_scanner.logging_setup import setup_logging
 from stock_scanner.numeric import rounded
 from stock_scanner.pipeline import (
@@ -55,6 +80,7 @@ from stock_scanner.pipeline import (
     JobPhase,
     PipelineObserver,
     backtest_cached_prices,
+    explain_scan,
     make_company_provider,
     make_price_provider,
     preset_tickers,
@@ -80,7 +106,8 @@ from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
-from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, EARNINGS_FLAG, QUALITY_NAME
+from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
+from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, BUY_RATING_NAME, EARNINGS_FLAG, QUALITY_NAME
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
@@ -101,7 +128,7 @@ def make_member_list_source(settings: Settings) -> MemberListSource:
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
     groups = parser.add_subparsers(
-        required=True, metavar="{prices,universe,signals,scan,backtest,company,app,api}"
+        required=True, metavar="{prices,universe,signals,scan,backtest,company,explain,app,api}"
     )
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
@@ -126,13 +153,16 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
 
     scan = groups.add_parser("scan", help="daily scan").add_subparsers(required=True)
     run = scan.add_parser(
-        "run", help="update prices, rate all stocks, store the result, update company data"
+        "run",
+        help="update prices, rate all stocks, store the result, update company data, "
+        "write explanations",
     )
     run.add_argument("--preset", choices=sorted(settings.universe.presets))
     run.add_argument("--no-update", action="store_true", help="use the cached prices as they are")
     run.add_argument(
         "--no-company", action="store_true", help="download no company figures, dates or news"
     )
+    run.add_argument("--no-explain", action="store_true", help="write no explanations")
     run.set_defaults(command=_scan_run)
     stored = scan.add_parser("show", help="show a stored scan")
     stored.add_argument("--top", type=int, default=settings.cli.scan_top, help="stocks to list")
@@ -200,6 +230,17 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         "--tickers", help="these tickers instead of the top stocks of the latest scan: A,B,C"
     )
     enrich.set_defaults(command=_company_enrich)
+
+    explain = groups.add_parser("explain", help="written explanations of the top stocks")
+    explains = explain.add_subparsers(required=True)
+    write = explains.add_parser("run", help="write those of the latest scan that are missing")
+    write.add_argument("--tickers", help="these tickers instead of the top stocks: A,B,C")
+    write.set_defaults(command=_explain_run)
+    read = explains.add_parser("show", help="show stored explanations of the latest scan")
+    read.add_argument("--tickers", required=True, help="tickers to show: A,B,C")
+    read.set_defaults(command=_explain_show)
+    spent = explains.add_parser("status", help="show who writes them and what they cost")
+    spent.set_defaults(command=_explain_status)
 
     app = groups.add_parser("app", help="start the app and open it in the browser")
     app.add_argument("--port", type=int, default=settings.app.port)
@@ -362,6 +403,7 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
             settings,
             None if options.no_update else make_price_provider(settings),
             company=None if options.no_company else make_company_provider,
+            explain=None if options.no_explain else make_explanation_model,
             preset=options.preset,
             directory=UNIVERSE_DIR,
             observer=_PipelinePrinter(settings),
@@ -371,6 +413,10 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
         return 1
     if options.no_company:
         print("Company figures, earnings dates and news were not downloaded (--no-company).")
+    if options.no_explain:
+        print("No explanations were written (--no-explain).")
+    elif outcome.explanations is not None:
+        _print_explain_report(outcome.explanations)
     # After an unsuccessful update the exit code tells a scheduler to try again.
     return 1 if outcome.update is not None and outcome.update.unsuccessful else 0
 
@@ -384,9 +430,9 @@ class _PipelinePrinter(PipelineObserver):
 
     def phase_started(self, phase: JobPhase) -> None:
         print(f"{PHASE_NAMES[phase]} ...", flush=True)
-        company = phase in (JobPhase.ENRICHING, JobPhase.REFRESHING_FIGURES)
+        one_by_one = (JobPhase.ENRICHING, JobPhase.REFRESHING_FIGURES, JobPhase.EXPLAINING)
         step = self._settings.cli.company_progress_step
-        self._print_progress = _progress_every(step) if company else _print_progress
+        self._print_progress = _progress_every(step) if phase in one_by_one else _print_progress
 
     def progress(self, done: int, total: int) -> None:
         self._print_progress(done, total)
@@ -926,7 +972,7 @@ def _figure_text(entry: FigureScore, unit: FigureUnit) -> str:
     if value is None:
         return "-"
     if unit == FigureUnit.SIGN:
-        return {1.0: "positive", 0.0: "zero", -1.0: "negative"}[value]
+        return SIGN_NAMES[value]
     if unit == FigureUnit.MULTIPLE:
         return f"{rounded(value, 2):,.2f}"
     return _percent(value if unit == FigureUnit.SHARE else value / 100)
@@ -1002,6 +1048,153 @@ def _print_enrich_report(report: EnrichReport, settings: Settings) -> None:
     print(f"News items added: {report.new_items}")
     for ticker, reason in sorted(report.failed.items()):
         print(f"Failed: {ticker}, {reason}")
+
+
+def _explain_run(settings: Settings, options: argparse.Namespace) -> int:
+    try:
+        model = make_explanation_model(settings)
+    except ApiKeyError as error:
+        print(no_model_key_text(str(error)))
+        return 1
+    if model is None:
+        print(SWITCHED_OFF_TEXT)
+        return 0
+    with closing(AppStore(settings.storage.app_db)) as store:
+        scan = store.latest_scan()
+        # That of the scan's own date, if there is one: later days are not its past.
+        backtest = scan and (store.backtest_for_date(scan.scan_date) or store.latest_backtest())
+    if scan is None:
+        print("No stored scan to explain. Run 'scan run'.")
+        return 1
+    if backtest is None:
+        print(NO_BACKTEST_TEXT)
+        return 1
+    if options.tickers:
+        tickers = unique_tickers(options.tickers.split(","))
+    else:
+        tickers = select_top_stocks(scan, settings.company.enrich.top)
+        print(f"Top {settings.company.enrich.top} of each rating on {scan.scan_date}")
+    report = explain_scan(
+        settings,
+        tickers,
+        scan,
+        backtest,
+        model,
+        on_progress=_progress_every(settings.cli.company_progress_step),
+    )
+    _print_explain_report(report)
+    notice = explain_notice(report)
+    if notice is not None:
+        print(f"NOTE: {notice}")
+    return 0 if report.stop_reason is None and not report.failed else 1
+
+
+def _print_explain_report(report: ExplainReport) -> None:
+    print(f"Explanations: {len(report.tickers)} stocks")
+    print(f"  written:         {len(report.written)}")
+    print(f"  stored already:  {len(report.reused)}")
+    print(f"  failed:          {len(report.failed)}")
+    print(f"  not attempted:   {len(report.not_attempted)}")
+    usage = report.usage
+    print(
+        f"Cost of this run:  {usd(report.cost_usd)}, {usage.input_tokens:,} tokens in, "
+        f"{usage.output_tokens:,} out"
+    )
+    for ticker, reason in report.failed.items():
+        print(f"Failed: {ticker}, {reason}")
+
+
+def _explain_show(settings: Settings, options: argparse.Namespace) -> int:
+    with closing(AppStore(settings.storage.app_db)) as scans:
+        scan = scans.latest_scan()
+    if scan is None:
+        print("No stored scan. Run 'scan run'.")
+        return 1
+    shown = 0
+    with closing(ExplanationStore(settings.storage.app_db)) as store:
+        for ticker in unique_tickers(options.tickers.split(",")):
+            newest = store.newest_record(ticker, scan.scan_date)
+            if newest is not None and newest.failure is not None:
+                print(
+                    f"{ticker}: the last try on {newest.created_at:%Y-%m-%d %H:%M} UTC failed, "
+                    f"{newest.failure}"
+                )
+            record = store.newest_explanation(ticker, scan.scan_date)
+            if record is None or record.explanation is None:
+                print(f"{ticker}: no explanation is stored for the scan of {scan.scan_date}")
+                continue
+            shown += 1
+            _print_explanation(record, record.explanation)
+    return 0 if shown else 1
+
+
+def _print_explanation(record: ExplanationRecord, explanation: Explanation) -> None:
+    key = record.key
+    print(f"{key.ticker}: explanation for the scan of {key.scan_date}")
+    if key.provider == SAMPLE_PROVIDER:
+        print(f"*** SAMPLE. {SAMPLE_MARKER} ***")
+    print(
+        f"Written by {record.answered_by} (provider {key.provider}) on "
+        f"{record.created_at:%Y-%m-%d %H:%M} UTC"
+    )
+    for variant, rating in explanation.ratings.items():
+        name = VARIANTS[TimingVariant(variant)].name
+        print(f"{BUY_RATING_NAME}, {name}: {adjustment_text(rating, explanation)}")
+    adjustment = explanation.news_adjustment
+    if adjustment.source is not None:
+        _print_source(adjustment.source)
+    _print_section("Why now", explanation.why_now)
+    _print_section("Company quality", explanation.company_quality)
+    _print_section("What to expect", explanation.what_to_expect)
+    outlook = explanation.outlook
+    _print_section("Outlook", outlook_text(outlook))
+    print(f"  {base_rate_text(outlook)}")
+    print(f"  {outlook.difference_from_base_rate}")
+    _print_section("Risks", *(f"- {risk}" for risk in explanation.risks))
+    level = explanation.invalidation
+    _print_section("Invalidation", level.text)
+    if level.price is not None:
+        print(f"  Level: {rounded(level.price, 2):,.2f} ({level.name})")
+    _print_section("News", explanation.news.summary)
+    for claim in explanation.news.claims:
+        print(f"  - {claim.text}")
+        for source in claim.sources:
+            _print_source(source)
+
+
+def _print_section(title: str, *lines: str) -> None:
+    print(f"\n{title}")
+    for line in lines:
+        print(f"  {line}")
+
+
+def _print_source(source: NewsSource) -> None:
+    print(f"      {source.date}  {source.headline} ({source.source})")
+    print(f"      {source.link or 'no link'}")
+
+
+def _explain_status(settings: Settings, options: argparse.Namespace) -> int:
+    explain = settings.explain
+    chosen = explain.models[explain.model]
+    print(f"Provider:      {explain.provider}")
+    print(
+        f"Claude model:  {chosen.name} ({explain.model}), {chosen.input_price:.2f} USD in and "
+        f"{chosen.output_price:.2f} USD out per million tokens"
+    )
+    if explain.provider != ANTHROPIC_PROVIDER:
+        print("               not used with this provider")
+    with closing(ExplanationStore(settings.storage.app_db)) as store:
+        spent = store.cost_of_day(utc_now().date())
+        totals = store.day_totals()
+    print(f"Cost today:    {usd(spent)} of at most {usd(explain.max_cost_per_day_usd)} (UTC day)")
+    print("Explanations per day:" if totals else "Explanations per day: none stored")
+    for total in totals:
+        print(
+            f"  {total.day}  {total.provider:<10} {total.model:<18} written {total.written:>4}, "
+            f"failed {total.failed:>3}, {total.usage.input_tokens:>9,} tokens in, "
+            f"{total.usage.output_tokens:>7,} out, {usd(total.cost_usd)}"
+        )
+    return 0
 
 
 def _app(settings: Settings, options: argparse.Namespace) -> int:

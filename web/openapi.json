@@ -1185,7 +1185,8 @@
           "enriching",
           "backtesting",
           "refreshing_figures",
-          "rating_again"
+          "rating_again",
+          "explaining"
         ],
         "title": "JobPhase",
         "description": "What a running pipeline is doing, in this order."
