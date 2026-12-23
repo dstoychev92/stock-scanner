@@ -196,7 +196,7 @@ In `web/src/`:
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
   selection) and the form of it in the URL, `useScannerView.ts` keeps the two in
   step, `filterStocks.ts` applies the filters. `StockBrowser.tsx` puts the page
-  together: `Toolbar.tsx`, `StockTable.tsx` (the virtualised table under
+  together: `Toolbar.tsx`, `ExclusionCounts.tsx`, `StockTable.tsx` (the virtualised table under
   `RatedTable.tsx` and `ExcludedTable.tsx`), `DetailsPanel.tsx` (the frame) and
   `StockDetails.tsx` (its content).
 - `features/scanner/chart/`: the price chart. `drawChart.ts` is the only user of
@@ -204,5 +204,6 @@ In `web/src/`:
   colours are in `chartColors.ts`.
 - `components/`: shared pieces; `components/ui/` comes from shadcn/ui, without its
   shadows and with the colours of `index.css`.
-- `lib/`: `format.ts` is how numbers, dates and times are written; small hooks.
+- `lib/`: `format.ts` is how numbers, dates and times are written, with the same
+  rounding as `rounded` in `stock_scanner/numeric.py`; small hooks.
 - `test/`: the fake API and the stocks of the tests.

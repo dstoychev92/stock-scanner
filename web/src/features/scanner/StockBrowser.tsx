@@ -2,10 +2,11 @@ import { useCallback, useMemo, useRef, useState } from "react"
 
 import type { Meta, Scan } from "@/api/types"
 import { Button } from "@/components/ui/button"
-import { useMediaQuery } from "@/lib/useMediaQuery"
+import { useMediaQuery, WIDE_WINDOW } from "@/lib/useMediaQuery"
 
 import { DetailsPanel } from "./DetailsPanel"
 import { ExcludedTable } from "./ExcludedTable"
+import { ExclusionCounts } from "./ExclusionCounts"
 import { filterExcluded, filterRated } from "./filterStocks"
 import { RatedTable } from "./RatedTable"
 import { StockDetails } from "./StockDetails"
@@ -13,12 +14,10 @@ import { Toolbar } from "./Toolbar"
 import { useScannerView } from "./useScannerView"
 import { NO_FILTERS } from "./view"
 
-const ROOM_FOR_PANEL = "(min-width: 1100px)"
-
 /** The list of stocks with its filters, and the details of the selected one. */
 export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
   const [view, onChange] = useScannerView(meta)
-  const hasRoom = useMediaQuery(ROOM_FOR_PANEL)
+  const hasRoom = useMediaQuery(WIDE_WINDOW)
   const tableRef = useRef<HTMLTableElement>(null)
 
   // Remembered so that the arrow keys go on from there after closing the details.
@@ -79,55 +78,59 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
     : scan.rows.find(({ ticker }) => ticker === view.selected)
 
   return (
-    <div className="flex min-h-80 flex-1 gap-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <Toolbar
-          meta={meta}
-          view={view}
-          onChange={onChange}
-          sectors={sectors}
-          ratedCount={scan.rows.length}
-          excludedCount={scan.excluded.length}
-          shownCount={view.showExcluded ? excluded.length : rated.length}
-          isFiltered={isFiltered}
-          onClear={clear}
-        />
-        {view.showExcluded ? (
-          <ExcludedTable
-            meta={meta}
-            rows={excluded}
-            scrollKey={`${view.search}|${view.sector ?? ""}`}
-            empty={empty}
-          />
-        ) : (
-          <RatedTable
-            scan={scan}
-            meta={meta}
-            rows={rated}
-            view={view}
-            onChange={onChange}
-            lastSelected={lastSelected}
-            tableRef={tableRef}
-            empty={empty}
-          />
+    <div className="flex h-full min-h-80 flex-col gap-2">
+      <Toolbar
+        meta={meta}
+        view={view}
+        onChange={onChange}
+        sectors={sectors}
+        ratedCount={scan.rows.length}
+        excludedCount={scan.excluded.length}
+        shownCount={view.showExcluded ? excluded.length : rated.length}
+        timingOnly={scan.timing_only}
+        isFiltered={isFiltered}
+        onClear={clear}
+      />
+      {view.showExcluded && <ExclusionCounts scan={scan} meta={meta} />}
+      <div className="flex min-h-0 flex-1 gap-3">
+        <div className="flex min-w-0 flex-1 flex-col">
+          {view.showExcluded ? (
+            <ExcludedTable
+              meta={meta}
+              rows={excluded}
+              scrollKey={`${view.search}|${view.sector ?? ""}`}
+              empty={empty}
+            />
+          ) : (
+            <RatedTable
+              scan={scan}
+              meta={meta}
+              rows={rated}
+              view={view}
+              onChange={onChange}
+              lastSelected={lastSelected}
+              tableRef={tableRef}
+              empty={empty}
+            />
+          )}
+        </div>
+        {selectedRow && (
+          <DetailsPanel
+            title={`Details of ${selectedRow.ticker}`}
+            coversTable={!hasRoom}
+            onClose={close}
+            onClosed={focusTable}
+          >
+            <StockDetails
+              row={selectedRow}
+              scan={scan}
+              meta={meta}
+              onClose={close}
+              coversTable={!hasRoom}
+            />
+          </DetailsPanel>
         )}
       </div>
-      {selectedRow && (
-        <DetailsPanel
-          title={`Details of ${selectedRow.ticker}`}
-          coversTable={!hasRoom}
-          onClose={close}
-          onClosed={focusTable}
-        >
-          <StockDetails
-            row={selectedRow}
-            scan={scan}
-            meta={meta}
-            onClose={close}
-            coversTable={!hasRoom}
-          />
-        </DetailsPanel>
-      )}
     </div>
   )
 }

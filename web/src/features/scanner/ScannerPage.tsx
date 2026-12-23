@@ -4,7 +4,6 @@ import { Message } from "@/components/Message"
 import { RunScanButton } from "@/components/RunScanButton"
 import { Button } from "@/components/ui/button"
 
-import { ScanSummary } from "./ScanSummary"
 import { StockBrowser } from "./StockBrowser"
 
 /** The main page: the latest scan, or why there is none to show. */
@@ -14,12 +13,7 @@ export function ScannerPage() {
   const reload = useReloadFailed()
 
   if (scan.data && meta.data) {
-    return (
-      <div className="flex h-full flex-col gap-3">
-        <ScanSummary scan={scan.data} />
-        <StockBrowser scan={scan.data} meta={meta.data} />
-      </div>
-    )
+    return <StockBrowser scan={scan.data} meta={meta.data} />
   }
   if (scan.error instanceof ApiError && scan.error.status === 404) {
     return (

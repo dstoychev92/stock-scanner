@@ -2,6 +2,7 @@ import { Search } from "lucide-react"
 
 import type { Meta } from "@/api/types"
 import { Choice } from "@/components/Choice"
+import { Hint } from "@/components/Hint"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -28,6 +29,8 @@ interface ToolbarProps {
   excludedCount: number
   /** How many stocks of the current list match the filters. */
   shownCount: number
+  /** Whether the ratings leave out company quality. */
+  timingOnly: boolean
   /** Whether any filter that applies to the current list is set. */
   isFiltered: boolean
   onClear: () => void
@@ -42,6 +45,7 @@ export function Toolbar({
   ratedCount,
   excludedCount,
   shownCount,
+  timingOnly,
   isFiltered,
   onClear,
 }: ToolbarProps) {
@@ -75,7 +79,8 @@ export function Toolbar({
           />
         </div>
       )}
-      <div className="relative w-52">
+      {/* The first to give way when the row gets tight. */}
+      <div className="relative max-w-52 min-w-32 flex-[1_1_8rem]">
         <Search
           aria-hidden
           className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -107,33 +112,42 @@ export function Toolbar({
         }}
       />
       {!view.showExcluded && (
-        <>
-          <FilterSelect
-            label="Signal group"
-            all="Any signals"
-            options={meta.signal_groups}
-            value={view.group}
-            onChange={(group) => {
-              onChange({ group })
-            }}
-          />
+        <FilterSelect
+          label="Signal group"
+          all="Any signals"
+          options={meta.signal_groups}
+          value={view.group}
+          onChange={(group) => {
+            onChange({ group })
+          }}
+        />
+      )}
+      {/* Together, so that the count never wraps to a line of its own. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {!view.showExcluded && (
           <MinRatingInput
             value={view.minRating}
             onChange={(minRating) => {
               onChange({ minRating })
             }}
           />
-        </>
-      )}
-      <div className="ml-auto flex items-center gap-3">
+        )}
+        <p role="status" className="text-muted-foreground tabular-nums">
+          {formatCount(shownCount)} of {formatCount(total)}
+        </p>
+        {timingOnly && (
+          <Hint
+            text="Ratings are timing-only: company quality is not part of them yet."
+            className="text-xs text-muted-foreground"
+          >
+            Timing only
+          </Hint>
+        )}
         {isFiltered && (
           <Button size="sm" variant="ghost" onClick={onClear}>
             Clear filters
           </Button>
         )}
-        <p role="status" className="text-muted-foreground tabular-nums">
-          {formatCount(shownCount)} of {formatCount(total)}
-        </p>
       </div>
     </section>
   )

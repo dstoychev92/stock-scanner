@@ -1,10 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { Scan } from "@/api/types"
-import { CHART, fakeApi, ok, renderApp } from "@/test/fakeApi"
+import type { Meta, Scan } from "@/api/types"
+import { CHART, fakeApi, META, ok, renderApp } from "@/test/fakeApi"
 import { STOCKS } from "@/test/fakeStocks"
 
 // The chart has its own tests.
@@ -30,8 +30,9 @@ function Address() {
   return <output data-testid="address">{useLocation().search}</output>
 }
 
-async function open(search = "", scan: Scan = STOCKS) {
+async function open(search = "", scan: Scan = STOCKS, meta: Meta = META) {
   fakeApi({
+    "GET /api/meta": ok(meta),
     "GET /api/scan/latest": ok(scan),
     ...Object.fromEntries(
       scan.rows.map(({ ticker }) => [
@@ -118,6 +119,44 @@ describe("the table", () => {
     await open()
     await user.hover(within(row("AAA")).getByText("P1"))
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Dip. Dipped.")
+  })
+
+  it("puts the tags that do not fit behind +n", async () => {
+    const [first, ...others] = STOCKS.rows
+    if (!first) throw new Error("no stocks")
+    const extra = ["B1", "B2", "B3", "M1", "M2"].map((id) => ({
+      id,
+      group: "momentum" as const,
+      name: `Name of ${id}`,
+      description: "",
+    }))
+    const signals = [...META.signals, ...extra]
+    const all = { ...first, signals: signals.map(({ id }) => id) }
+    await open("", { ...STOCKS, rows: [all, ...others] }, { ...META, signals })
+    const more = within(row("AAA")).getByRole("button", {
+      name: "+4 more signals",
+    })
+    // The rows are not tab stops, except the selected one.
+    expect(more).toHaveAttribute("tabindex", "-1")
+    await user.click(row("AAA"))
+    expect(more).toHaveAttribute("tabindex", "0")
+    act(() => {
+      more.focus()
+    })
+    const list = await screen.findByRole("tooltip")
+    for (const { id, name } of signals) {
+      expect(list).toHaveTextContent(`${id} ${name}`)
+    }
+  })
+
+  it("always says that the ratings are timing-only", async () => {
+    await open("?view=excluded")
+    act(() => {
+      screen.getByRole("button", { name: "Timing only" }).focus()
+    })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Ratings are timing-only: company quality is not part of them yet."
+    )
   })
 
   it("ranks by the other rating", async () => {
@@ -331,6 +370,9 @@ describe("the excluded stocks", () => {
   it("are listed with the names of the reasons", async () => {
     await open()
     await user.click(screen.getByRole("radio", { name: "Excluded (2)" }))
+    expect(
+      screen.getByRole("region", { name: "Reasons for exclusion" })
+    ).toHaveTextContent(/No price data\d+Price too low\d+/)
     const list = screen.getByRole("table", { name: "Excluded stocks" })
     const [, first, second] = within(list).getAllByRole("row")
     expect(first).toHaveTextContent(
@@ -370,6 +412,16 @@ describe("the details", () => {
     }
     expect(ratings.getByText(/Timing only/)).toBeVisible()
 
+    expect(
+      panel
+        .getAllByRole("region")
+        .map((region) => region.getAttribute("aria-label"))
+    ).toEqual([
+      "Ratings",
+      "Price chart",
+      "Rating breakdown",
+      "Indicator values",
+    ])
     const breakdown = panel.getByRole("region", { name: "Rating breakdown" })
     expect(breakdown).toHaveTextContent(
       "All groups 59.7 = Trend 12.5 + Breakout 0 + Pullback 16.7 + Momentum 5.6 + Volume 16.7 + Relative strength 8.3"
