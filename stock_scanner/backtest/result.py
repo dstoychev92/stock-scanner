@@ -1,0 +1,95 @@
+"""The outcome of a backtest: statistics by subject, horizon and market regime."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime
+from enum import StrEnum
+
+from stock_scanner.backtest.stats import Summary, rank_correlation
+from stock_scanner.backtest.subjects import BASELINE, Subject, band_subjects
+from stock_scanner.rating import TimingVariant
+
+
+class Regime(StrEnum):
+    """Which days count, by the market conditions number of the day."""
+
+    ALL = "all"
+    MARKET_HIGH = "market_high"
+    MARKET_LOW = "market_low"
+
+
+@dataclass(frozen=True)
+class BacktestDefinition:
+    """The settings that a backtest was made with.
+
+    Attributes:
+        horizons: Sessions from the case day to the exit.
+        band_width: Points per rating band.
+        min_cases: Figures based on fewer cases are not to be shown.
+        market_threshold: Market conditions from which a day counts as `MARKET_HIGH`.
+        benchmark: Ticker of the benchmark.
+    """
+
+    horizons: tuple[int, ...]
+    band_width: int
+    min_cases: int
+    market_threshold: float
+    benchmark: str
+
+
+@dataclass(frozen=True)
+class Statistic:
+    """The figures of one subject for one horizon and regime.
+
+    `enough_cases` is False if there are too few cases to show anything but their number.
+    """
+
+    subject: Subject
+    horizon: int
+    regime: Regime
+    summary: Summary
+    enough_cases: bool
+
+
+@dataclass(frozen=True)
+class BacktestResult:
+    """Everything a backtest computed, from data up to and including `as_of`."""
+
+    as_of: date
+    created_at: datetime
+    preset: str
+    definition: BacktestDefinition
+    statistics: list[Statistic]
+
+    def statistic(self, subject: Subject, horizon: int, regime: Regime) -> Statistic | None:
+        """Return the figures of one subject; None if the backtest does not have them."""
+        return next(iter(self.select([subject], horizon, regime)), None)
+
+    def select(self, subjects: Iterable[Subject], horizon: int, regime: Regime) -> list[Statistic]:
+        """Return the figures of some subjects in their order, without unknown ones."""
+        found = {
+            statistic.subject: statistic
+            for statistic in self.statistics
+            if (statistic.horizon, statistic.regime) == (horizon, regime)
+        }
+        return [found[subject] for subject in subjects if subject in found]
+
+    def mean_over_baseline(self, statistic: Statistic) -> float | None:
+        """Return by how much a mean return is above that of the baseline.
+
+        The baseline has the same horizon and regime. None if one of the two has too few
+        cases.
+        """
+        baseline = self.statistic(BASELINE, statistic.horizon, statistic.regime)
+        if baseline is None or not (baseline.enough_cases and statistic.enough_cases):
+            return None
+        return statistic.summary.mean_return - baseline.summary.mean_return
+
+    def band_validation(self, variant: TimingVariant, horizon: int, regime: Regime) -> float | None:
+        """Return whether higher rating bands had higher mean returns, from -1 to 1.
+
+        It is the rank correlation of the bands that have enough cases; None if they are
+        fewer than three.
+        """
+        bands = self.select(band_subjects(variant, self.definition.band_width), horizon, regime)
+        return rank_correlation([band.summary.mean_return for band in bands if band.enough_cases])
