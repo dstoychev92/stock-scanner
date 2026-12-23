@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from stock_scanner.analysis import ScanError
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.server import serve
 from stock_scanner.config import Settings, load_settings
@@ -25,7 +26,7 @@ from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport
 from stock_scanner.rating import DEFAULT_VARIANT, VARIANTS, TimingVariant
-from stock_scanner.scan import ScanError, ScanResult, StockRating, rating_ranks, sort_rows
+from stock_scanner.scan import ScanResult, StockRating, rating_ranks, sort_rows
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore

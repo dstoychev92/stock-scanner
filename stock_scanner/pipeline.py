@@ -8,6 +8,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from stock_scanner.analysis import analyse_universe
 from stock_scanner.config import Settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProvider
@@ -68,7 +69,8 @@ def run_pipeline(
         if on_updated is not None:
             on_updated(update)
     with closing(PriceStore(settings.storage.price_db)) as prices:
-        scan = run_scan(prices, settings, preset, directory)
+        analysis = analyse_universe(prices, settings, preset, directory)
+    scan = run_scan(analysis, settings)
     with closing(AppStore(settings.storage.app_db)) as store:
         run_id = store.save_scan(scan)
     return PipelineResult(run_id, scan, update)

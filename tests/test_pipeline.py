@@ -8,13 +8,13 @@ from threading import Event
 
 import pytest
 
+from stock_scanner.analysis import ScanError
 from stock_scanner.config import REPO_ROOT, Settings, load_settings
 from stock_scanner.jobs import JobPhase, JobRunningError, JobState, PipelineJob
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import preset_tickers, run_pipeline
 from stock_scanner.prices.provider import PriceBatch, PriceProvider, PriceProviderError
 from stock_scanner.prices.updater import UpdateReport
-from stock_scanner.scan import ScanError
 from stock_scanner.storage.app_store import AppStore
 from tests.helpers import FakeProvider, scan_bars, tune, with_small_universe
 
