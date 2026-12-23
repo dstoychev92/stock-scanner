@@ -7,7 +7,9 @@ from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
 
 SURVIVORSHIP_NOTE = (
     "These statistics use today's index members. Companies that failed or left the index "
-    "are missing, which makes past results look better than they were."
+    "are missing, which makes past results look better than they were. Results after low ratings "
+    "and recovery signals are probably flattered most, because stocks that fell a lot and never "
+    "recovered are missing."
 )
 OVERLAP_NOTE = (
     "Cases on consecutive days of the same stock overlap, so the number of cases overstates "
