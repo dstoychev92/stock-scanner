@@ -5,6 +5,8 @@ from dataclasses import asdict
 
 from stock_scanner.about import DISCLAIMER
 from stock_scanner.api.schemas import (
+    BacktestDefinitionOut,
+    BacktestResponse,
     BarOut,
     ChartRangeInfo,
     ChartResponse,
@@ -14,11 +16,14 @@ from stock_scanner.api.schemas import (
     FigureInfo,
     LevelsOut,
     MarketOut,
+    MeasureInfo,
     MetaResponse,
     MovingAverageOut,
     NamedItem,
+    RatingCheckOut,
     RatingOut,
     RatingsOut,
+    RegimeInfo,
     ScanCountsOut,
     ScanResponse,
     ScanRowOut,
@@ -26,8 +31,38 @@ from stock_scanner.api.schemas import (
     ScanStatusResponse,
     SignalGroupInfo,
     SignalInfo,
+    StatisticOut,
+    SubjectInfo,
+    SubjectRef,
+    ValidationOut,
     VariantInfo,
 )
+from stock_scanner.backtest.regimes import regime_of_day
+from stock_scanner.backtest.result import (
+    BacktestDefinition,
+    BacktestResult,
+    BandMeasure,
+    Regime,
+    Statistic,
+)
+from stock_scanner.backtest.subjects import (
+    Subject,
+    SubjectKind,
+    band_variant,
+    stock_subjects,
+)
+from stock_scanner.backtest.texts import (
+    BACKTEST_NOTES,
+    CHECK_TEXTS,
+    check_text,
+    measure_name,
+    regime_name,
+    subject_name,
+    todays_regime_name,
+    too_few_cases_text,
+    validation_text,
+)
+from stock_scanner.backtest.validation import RatingCheck, check_rating
 from stock_scanner.charts import PriceChart
 from stock_scanner.config import ChartRangeId, RatingColorSettings, Settings
 from stock_scanner.jobs import JobStatus
@@ -81,8 +116,9 @@ def _named(names: dict[str, str]) -> list[NamedItem]:
     return [NamedItem(id=item, name=name) for item, name in names.items()]
 
 
-def scan_response(scan: ScanResult, colors: RatingColorSettings) -> ScanResponse:
-    """Return a scan with the colours and ranks of its ratings."""
+def scan_response(scan: ScanResult, settings: Settings) -> ScanResponse:
+    """Return a scan with the colours and ranks of its ratings and its backtest subjects."""
+    colors = settings.rating.color
     ranks = {str(variant): rating_ranks(scan.rows, variant) for variant in TimingVariant}
     return ScanResponse(
         scan_date=scan.scan_date,
@@ -92,7 +128,8 @@ def scan_response(scan: ScanResult, colors: RatingColorSettings) -> ScanResponse
         change_sessions=scan.change_sessions,
         timing_only=scan.timing_only,
         market=_market(scan.market, colors),
-        rows=[_row(row, colors, ranks) for row in scan.rows],
+        market_regime=regime_of_day(scan.market.score, settings.backtest.market_threshold),
+        rows=[_row(row, colors, ranks, settings.backtest.band_width) for row in scan.rows],
         excluded=[ExcludedStockOut(**asdict(stock)) for stock in scan.excluded],
     )
 
@@ -122,12 +159,17 @@ def _market(market: MarketDay, colors: RatingColorSettings) -> MarketOut:
 
 
 def _row(
-    row: ScanRow, colors: RatingColorSettings, ranks: Mapping[str, Mapping[str, int]]
+    row: ScanRow,
+    colors: RatingColorSettings,
+    ranks: Mapping[str, Mapping[str, int]],
+    band_width: int,
 ) -> ScanRowOut:
     ratings = {
         variant: _rating(rating, colors, ranks[variant][row.ticker])
         for variant, rating in row.ratings.items()
     }
+    timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
+    subjects = stock_subjects(row.group_scores, timing, row.signals, band_width)
     return ScanRowOut(
         ticker=row.ticker,
         name=row.name,
@@ -137,11 +179,103 @@ def _row(
         group_scores=row.group_scores,
         signals=row.signals,
         details=row.details,
+        backtest_subjects=[_subject_ref(subject) for subject in subjects],
     )
 
 
 def _rating(rating: StockRating, colors: RatingColorSettings, rank: int) -> RatingOut:
     return RatingOut(rank=rank, color=rating_color(rating.buy, colors), **asdict(rating))
+
+
+def backtest_response(result: BacktestResult, settings: Settings) -> BacktestResponse:
+    """Return a backtest with the names of its parts and the checks of the ratings.
+
+    Figures that are based on too few cases are left out.
+    """
+    definition = result.definition
+    default = settings.backtest.default_horizon
+    subjects = dict.fromkeys(statistic.subject for statistic in result.statistics)
+    threshold = settings.backtest.validation_threshold
+    return BacktestResponse(
+        as_of=result.as_of,
+        created_at=result.created_at,
+        preset=result.preset,
+        definition=BacktestDefinitionOut(
+            **asdict(definition),
+            # The settings may have changed since it was stored.
+            default_horizon=default if default in definition.horizons else definition.horizons[0],
+        ),
+        notes=BACKTEST_NOTES,
+        too_few_cases=too_few_cases_text(definition),
+        regimes=[
+            RegimeInfo(
+                id=regime,
+                name=regime_name(regime, definition),
+                today_name=todays_regime_name(regime, definition),
+            )
+            for regime in Regime
+        ],
+        measures=[
+            MeasureInfo(id=measure, name=measure_name(measure, definition))
+            for measure in BandMeasure
+        ],
+        subjects=[_subject_info(subject, definition) for subject in subjects],
+        statistics=[_statistic(statistic, result) for statistic in result.statistics],
+        checks=[
+            _rating_check(check_rating(result, variant, horizon, regime, threshold), definition)
+            for variant in TimingVariant
+            for horizon in definition.horizons
+            for regime in Regime
+        ],
+    )
+
+
+def _subject_ref(subject: Subject) -> SubjectRef:
+    return SubjectRef(kind=subject.kind, key=subject.key)
+
+
+def _subject_info(subject: Subject, definition: BacktestDefinition) -> SubjectInfo:
+    return SubjectInfo(
+        kind=subject.kind,
+        key=subject.key,
+        name=subject_name(subject, definition),
+        signal=subject.key if subject.kind == SubjectKind.SIGNAL else None,
+        variant=band_variant(subject.key) if subject.kind == SubjectKind.BAND else None,
+    )
+
+
+def _statistic(statistic: Statistic, result: BacktestResult) -> StatisticOut:
+    summary = asdict(statistic.summary)
+    counts = {name: summary.pop(name) for name in ("cases", "stocks")}
+    figures = {**summary, "mean_over_baseline": result.mean_over_baseline(statistic)}
+    if not statistic.enough_cases:
+        figures = dict.fromkeys(figures)
+    return StatisticOut(
+        subject=_subject_ref(statistic.subject),
+        horizon=statistic.horizon,
+        regime=statistic.regime,
+        enough_cases=statistic.enough_cases,
+        **counts,
+        **figures,
+    )
+
+
+def _rating_check(check: RatingCheck, definition: BacktestDefinition) -> RatingCheckOut:
+    return RatingCheckOut(
+        variant=check.variant,
+        horizon=check.horizon,
+        regime=check.regime,
+        outcome=check.outcome,
+        label=CHECK_TEXTS[check.outcome],
+        sentence=check_text(check, definition),
+        validations=[
+            ValidationOut(
+                **asdict(validation),
+                sentence=validation_text(validation, check, definition),
+            )
+            for validation in check.validations
+        ],
+    )
 
 
 def status_response(status: JobStatus) -> ScanStatusResponse:

@@ -1,14 +1,17 @@
 import { ArrowLeft, X } from "lucide-react"
+import { useState } from "react"
 
 import type { Meta, Scan, ScanRow } from "@/api/types"
 import { DefinitionRows } from "@/components/DefinitionRows"
 import { Hint } from "@/components/Hint"
 import { Button } from "@/components/ui/button"
+import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
 import { formatDetail, formatPrice, formatSessionDate } from "@/lib/format"
 
 import { ChartSection } from "./chart/ChartSection"
 import { RatingBreakdown } from "./RatingBreakdown"
 import { RatingWithChange } from "./RatingWithChange"
+import { type CasesView, SimilarCases } from "./SimilarCases"
 
 interface StockDetailsProps {
   row: ScanRow
@@ -27,6 +30,10 @@ export function StockDetails({
   onClose,
   coversTable,
 }: StockDetailsProps) {
+  const [cases, setCases] = useState<CasesView>({
+    horizon: null,
+    likeToday: false,
+  })
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-start gap-3 border-b px-3 py-2">
@@ -73,7 +80,10 @@ export function StockDetails({
         <section aria-label="Ratings" className="flex flex-col gap-1">
           <dl className="flex flex-wrap gap-x-8 gap-y-1">
             {meta.variants.map(({ id, name, description }) => (
-              <div key={id} className="flex items-center gap-2">
+              <div
+                key={id}
+                className="grid grid-cols-[auto_auto] items-center gap-x-2"
+              >
                 <dt>
                   <Hint text={description}>{name}</Hint>
                 </dt>
@@ -83,6 +93,9 @@ export function StockDetails({
                     rating={row.ratings[id]}
                     sessions={scan.change_sessions}
                   />
+                </dd>
+                <dd className="col-span-2">
+                  <RatingCheckMark variant={id} />
                 </dd>
               </div>
             ))}
@@ -95,6 +108,13 @@ export function StockDetails({
         </section>
         <ChartSection ticker={row.ticker} meta={meta} />
         <RatingBreakdown row={row} meta={meta} />
+        <SimilarCases
+          row={row}
+          scan={scan}
+          meta={meta}
+          view={cases}
+          onChange={setCases}
+        />
         <section aria-label="Indicator values">
           <h3 className="font-semibold">Indicator values</h3>
           <DefinitionRows

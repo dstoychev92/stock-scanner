@@ -2,14 +2,17 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   formatChange,
+  formatCorrelation,
   formatCount,
   formatDetail,
   formatFigure,
   formatLocalTime,
   formatPoints,
   formatPrice,
+  formatReturn,
   formatScore,
   formatSessionDate,
+  formatShare,
   formatVolume,
 } from "./format"
 
@@ -62,6 +65,29 @@ describe("format", () => {
   ])("rounds halves up: %d", (value, whole, oneDecimal) => {
     expect(formatScore(value)).toBe(whole)
     expect(formatChange(value)).toBe(oneDecimal)
+  })
+
+  // The same values are in `tests/test_numeric.py`.
+  it.each([
+    [0.03125, "+3.13%", "3.1%"],
+    [-0.00125, "-0.13%", "-0.1%"],
+    [0.010049999999999998, "+1.01%", "1.0%"],
+    [0.5425, "+54.25%", "54.3%"],
+    [-0.00001, "0.00%", "0.0%"],
+    [-0.073, "-7.30%", "-7.3%"],
+    [0, "0.00%", "0.0%"],
+  ])("writes fractions as percentages: %d", (value, asReturn, asShare) => {
+    expect(formatReturn(value)).toBe(asReturn)
+    expect(formatShare(value)).toBe(asShare)
+  })
+
+  it("writes unknown percentages and correlations", () => {
+    expect(formatReturn(null)).toBe("–")
+    expect(formatShare(null)).toBe("–")
+    expect(formatCorrelation(0.5714285)).toBe("+0.57")
+    expect(formatCorrelation(-0.857142)).toBe("-0.86")
+    expect(formatCorrelation(1)).toBe("+1.00")
+    expect(formatCorrelation(null)).toBe("unknown")
   })
 
   it("writes details by their kind", () => {

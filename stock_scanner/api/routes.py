@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 from stock_scanner.about import app_version
 from stock_scanner.api import convert
 from stock_scanner.api.schemas import (
+    BacktestResponse,
     ChartResponse,
     ErrorResponse,
     HealthResponse,
@@ -54,7 +55,7 @@ def api_router(settings: Settings, job: PipelineJob) -> APIRouter:
             scan = store.latest_scan()
         if scan is None:
             raise HTTPException(404, "No scan is stored yet.")
-        return convert.scan_response(scan, settings.rating.color)
+        return convert.scan_response(scan, settings)
 
     @router.get("/scan/by-date/{scan_date}", responses=_NOT_FOUND)
     def scan_by_date(scan_date: date) -> ScanResponse:
@@ -63,7 +64,7 @@ def api_router(settings: Settings, job: PipelineJob) -> APIRouter:
             scan = store.scan_for_date(scan_date)
         if scan is None:
             raise HTTPException(404, f"No scan is stored for {scan_date}.")
-        return convert.scan_response(scan, settings.rating.color)
+        return convert.scan_response(scan, settings)
 
     @router.get("/scan/runs")
     def scan_runs() -> list[ScanRunOut]:
@@ -71,6 +72,15 @@ def api_router(settings: Settings, job: PipelineJob) -> APIRouter:
         with closing(AppStore(settings.storage.app_db)) as store:
             runs = store.scan_runs()
         return [convert.run_response(run) for run in reversed(runs)]
+
+    @router.get("/backtest/latest", responses=_NOT_FOUND)
+    def latest_backtest() -> BacktestResponse:
+        """Return the statistics of past signals and ratings that were stored last."""
+        with closing(AppStore(settings.storage.app_db)) as store:
+            result = store.latest_backtest()
+        if result is None:
+            raise HTTPException(404, "No backtest is stored yet.")
+        return convert.backtest_response(result, settings)
 
     @router.post("/scan/run", status_code=202, responses={409: {"model": ErrorResponse}})
     def run_scan(request: ScanRunRequest) -> ScanStatusResponse:

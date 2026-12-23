@@ -294,6 +294,7 @@ class BacktestSettings(_Section):
     band_width: int = Field(ge=1, le=100)
     min_cases: int = Field(ge=1)
     market_threshold: float = Field(ge=0, le=100)
+    validation_threshold: float = Field(gt=0, le=1)
 
     @model_validator(mode="after")
     def _horizons_increase(self) -> "BacktestSettings":

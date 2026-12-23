@@ -146,6 +146,35 @@
         }
       }
     },
+    "/api/backtest/latest": {
+      "get": {
+        "summary": "Latest Backtest",
+        "description": "Return the statistics of past signals and ratings that were stored last.",
+        "operationId": "latest_backtest",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BacktestResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/scan/run": {
       "post": {
         "summary": "Run Scan",
@@ -282,6 +311,140 @@
   },
   "components": {
     "schemas": {
+      "BacktestDefinitionOut": {
+        "properties": {
+          "horizons": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Horizons"
+          },
+          "default_horizon": {
+            "type": "integer",
+            "title": "Default Horizon"
+          },
+          "band_width": {
+            "type": "integer",
+            "title": "Band Width"
+          },
+          "min_cases": {
+            "type": "integer",
+            "title": "Min Cases"
+          },
+          "market_threshold": {
+            "type": "number",
+            "title": "Market Threshold"
+          },
+          "benchmark": {
+            "type": "string",
+            "title": "Benchmark"
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizons",
+          "default_horizon",
+          "band_width",
+          "min_cases",
+          "market_threshold",
+          "benchmark"
+        ],
+        "title": "BacktestDefinitionOut",
+        "description": "What a backtest was made with. Horizons are in sessions, `band_width` in points."
+      },
+      "BacktestResponse": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "preset": {
+            "type": "string",
+            "title": "Preset"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/BacktestDefinitionOut"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "too_few_cases": {
+            "type": "string",
+            "title": "Too Few Cases"
+          },
+          "regimes": {
+            "items": {
+              "$ref": "#/components/schemas/RegimeInfo"
+            },
+            "type": "array",
+            "title": "Regimes"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/MeasureInfo"
+            },
+            "type": "array",
+            "title": "Measures"
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectInfo"
+            },
+            "type": "array",
+            "title": "Subjects"
+          },
+          "statistics": {
+            "items": {
+              "$ref": "#/components/schemas/StatisticOut"
+            },
+            "type": "array",
+            "title": "Statistics"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RatingCheckOut"
+            },
+            "type": "array",
+            "title": "Checks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "created_at",
+          "preset",
+          "definition",
+          "notes",
+          "too_few_cases",
+          "regimes",
+          "measures",
+          "subjects",
+          "statistics",
+          "checks"
+        ],
+        "title": "BacktestResponse",
+        "description": "A stored backtest. `too_few_cases` is shown in place of missing figures.\n\n`checks` holds every variant, horizon and regime; `notes` belong to every display."
+      },
+      "BandMeasure": {
+        "type": "string",
+        "enum": [
+          "mean_return",
+          "mean_excess_return"
+        ],
+        "title": "BandMeasure",
+        "description": "What rating bands can be ranked by: the name of a field of `Summary`."
+      },
       "BarOut": {
         "properties": {
           "date": {
@@ -432,6 +595,16 @@
         ],
         "title": "ChartResponse",
         "description": "A price chart. A weekly bar has the date of the last session of its week."
+      },
+      "CheckOutcome": {
+        "type": "string",
+        "enum": [
+          "confirmed",
+          "not_confirmed",
+          "unknown"
+        ],
+        "title": "CheckOutcome",
+        "description": "What all measures together say about a rating."
       },
       "DetailInfo": {
         "properties": {
@@ -766,6 +939,24 @@
         "title": "MarketOut",
         "description": "The market conditions on the scan date.\n\n`components` and `figures` are keyed by the ids in `MetaResponse`. `mkt` tells\nwhether the index closed above its long-term average."
       },
+      "MeasureInfo": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/BandMeasure"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "MeasureInfo",
+        "description": "What rating bands are ranked by."
+      },
       "MetaResponse": {
         "properties": {
           "disclaimer": {
@@ -900,6 +1091,50 @@
         "title": "NamedItem",
         "description": "Something with an id used in the data and a name for the screen."
       },
+      "RatingCheckOut": {
+        "properties": {
+          "variant": {
+            "$ref": "#/components/schemas/TimingVariant"
+          },
+          "horizon": {
+            "type": "integer",
+            "title": "Horizon"
+          },
+          "regime": {
+            "$ref": "#/components/schemas/Regime"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CheckOutcome"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          },
+          "validations": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationOut"
+            },
+            "type": "array",
+            "title": "Validations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "variant",
+          "horizon",
+          "regime",
+          "outcome",
+          "label",
+          "sentence",
+          "validations"
+        ],
+        "title": "RatingCheckOut",
+        "description": "Whether the backtest confirms a rating, by all measures together."
+      },
       "RatingOut": {
         "properties": {
           "rank": {
@@ -1001,6 +1236,39 @@
         "title": "RatingsOut",
         "description": "Both ratings of a stock, by the id of the variant."
       },
+      "Regime": {
+        "type": "string",
+        "enum": [
+          "all",
+          "market_high",
+          "market_low"
+        ],
+        "title": "Regime",
+        "description": "Which days count, by the market conditions number of the day."
+      },
+      "RegimeInfo": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Regime"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "today_name": {
+            "type": "string",
+            "title": "Today Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "today_name"
+        ],
+        "title": "RegimeInfo",
+        "description": "Which days count. `today_name` is for the regime that today's market belongs to."
+      },
       "ScanCountsOut": {
         "properties": {
           "members": {
@@ -1063,6 +1331,16 @@
           "market": {
             "$ref": "#/components/schemas/MarketOut"
           },
+          "market_regime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Regime"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/ScanRowOut"
@@ -1087,11 +1365,12 @@
           "change_sessions",
           "timing_only",
           "market",
+          "market_regime",
           "rows",
           "excluded"
         ],
         "title": "ScanResponse",
-        "description": "A stored scan. `rows` are sorted by the default rating, highest first."
+        "description": "A stored scan. `rows` are sorted by the default rating, highest first.\n\n`market_regime` is the backtest's regime that the scan date belongs to; null if the\nmarket conditions are unknown."
       },
       "ScanRowOut": {
         "properties": {
@@ -1151,6 +1430,13 @@
             },
             "type": "object",
             "title": "Details"
+          },
+          "backtest_subjects": {
+            "items": {
+              "$ref": "#/components/schemas/SubjectRef"
+            },
+            "type": "array",
+            "title": "Backtest Subjects"
           }
         },
         "type": "object",
@@ -1162,10 +1448,11 @@
           "ratings",
           "group_scores",
           "signals",
-          "details"
+          "details",
+          "backtest_subjects"
         ],
         "title": "ScanRowOut",
-        "description": "A rated stock. `close` is the price at which it really traded."
+        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each rating, then its active signals."
       },
       "ScanRunOut": {
         "properties": {
@@ -1398,6 +1685,215 @@
         "title": "SignalInfo",
         "description": "A buy signal."
       },
+      "StatisticOut": {
+        "properties": {
+          "subject": {
+            "$ref": "#/components/schemas/SubjectRef"
+          },
+          "horizon": {
+            "type": "integer",
+            "title": "Horizon"
+          },
+          "regime": {
+            "$ref": "#/components/schemas/Regime"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "stocks": {
+            "type": "integer",
+            "title": "Stocks"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
+          },
+          "mean_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Return"
+          },
+          "mean_over_baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Over Baseline"
+          },
+          "mean_excess_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Excess Return"
+          },
+          "median_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Return"
+          },
+          "positive_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Positive Share"
+          },
+          "beat_benchmark_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beat Benchmark Share"
+          },
+          "mean_drop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Drop"
+          },
+          "benchmark_mean_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark Mean Return"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "horizon",
+          "regime",
+          "cases",
+          "stocks",
+          "enough_cases",
+          "mean_return",
+          "mean_over_baseline",
+          "mean_excess_return",
+          "median_return",
+          "positive_share",
+          "beat_benchmark_share",
+          "mean_drop",
+          "benchmark_mean_return"
+        ],
+        "title": "StatisticOut",
+        "description": "The figures of one subject; returns, drops and shares are fractions.\n\nAll figures are null without enough cases. `mean_over_baseline` is against the\nbaseline of the same horizon and regime. The comparisons with the benchmark are null\nfor the benchmark itself, and in backtests stored before they were recorded."
+      },
+      "SubjectInfo": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SubjectKind"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimingVariant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "key",
+          "name",
+          "signal",
+          "variant"
+        ],
+        "title": "SubjectInfo",
+        "description": "Something the backtest has statistics for.\n\n`signal` is the id of the signal and `variant` the rating of a band; null for others."
+      },
+      "SubjectKind": {
+        "type": "string",
+        "enum": [
+          "baseline",
+          "benchmark",
+          "signal",
+          "groups",
+          "band"
+        ],
+        "title": "SubjectKind",
+        "description": "The sorts of subjects."
+      },
+      "SubjectRef": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SubjectKind"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "key"
+        ],
+        "title": "SubjectRef",
+        "description": "Names one subject of the backtest, in the statistics and in a scan's stocks."
+      },
       "TimingVariant": {
         "type": "string",
         "enum": [
@@ -1447,6 +1943,40 @@
         ],
         "title": "ValidationError"
       },
+      "ValidationOut": {
+        "properties": {
+          "measure": {
+            "$ref": "#/components/schemas/BandMeasure"
+          },
+          "correlation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correlation"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/Verdict"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "measure",
+          "correlation",
+          "verdict",
+          "sentence"
+        ],
+        "title": "ValidationOut",
+        "description": "The rank correlation of the rating bands with one measure, from -1 to 1."
+      },
       "VariantInfo": {
         "properties": {
           "id": {
@@ -1469,6 +1999,17 @@
         ],
         "title": "VariantInfo",
         "description": "One of the two ratings."
+      },
+      "Verdict": {
+        "type": "string",
+        "enum": [
+          "better",
+          "worse",
+          "unclear",
+          "unknown"
+        ],
+        "title": "Verdict",
+        "description": "What the rank correlation of the rating bands with one measure says."
       }
     }
   }

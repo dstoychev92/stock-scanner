@@ -1,6 +1,7 @@
 import { useContext } from "react"
 
 import type { SignalInfo } from "@/api/types"
+import { SIGNAL_TAG } from "@/components/signalTag"
 import {
   Tooltip,
   TooltipContent,
@@ -12,9 +13,6 @@ import { SelectedRowContext } from "./selectedRow"
 
 // How many tags fit in the column, whose width is in `RatedTable`.
 const FIT = 9
-
-const TAG =
-  "block w-5 rounded-xs bg-muted text-center text-[11px] leading-4 text-muted-foreground tabular-nums"
 
 interface SignalTagsProps {
   /** All signals, ordered by group. */
@@ -34,7 +32,7 @@ export function SignalTags({ signals, active }: SignalTagsProps) {
         <li key={id}>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className={TAG}>{id}</span>
+              <span className={SIGNAL_TAG}>{id}</span>
             </TooltipTrigger>
             <TooltipContent>
               <span>
@@ -69,7 +67,7 @@ function Rest({ count, signals }: RestProps) {
         aria-label={`+${count} more signals`}
         // Tab stops at the selected row only, not at every row in view.
         tabIndex={isInSelectedRow ? 0 : -1}
-        className={cn(TAG, "cursor-pointer font-medium text-foreground")}
+        className={cn(SIGNAL_TAG, "cursor-pointer font-medium text-foreground")}
       >
         +{count}
       </TooltipTrigger>

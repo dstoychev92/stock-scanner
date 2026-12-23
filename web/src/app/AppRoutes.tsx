@@ -1,17 +1,19 @@
 import { Link, Navigate, Route, Routes } from "react-router"
 
 import { Message } from "@/components/Message"
+import { BacktestPage } from "@/features/backtest/BacktestPage"
 import { ScannerPage } from "@/features/scanner/ScannerPage"
 
 import { AppShell } from "./AppShell"
-import { SECTIONS } from "./sections"
+import { BACKTEST, SCANNER } from "./sections"
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route element={<AppShell />}>
-        <Route index element={<Navigate to={SECTIONS[0].path} replace />} />
-        <Route path={SECTIONS[0].path} element={<ScannerPage />} />
+        <Route index element={<Navigate to={SCANNER.path} replace />} />
+        <Route path={SCANNER.path} element={<ScannerPage />} />
+        <Route path={BACKTEST.path} element={<BacktestPage />} />
         <Route
           path="*"
           element={

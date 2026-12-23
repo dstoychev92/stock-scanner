@@ -43,7 +43,8 @@ class Summary:
         benchmark_mean_return: Mean return of the benchmark over the same windows. This
             and what follows leave out cases for which the benchmark's return is unknown.
         mean_excess_return: Mean of each return minus the benchmark's over its window.
-            None also in backtests stored before it was recorded, like the next.
+            None also for the benchmark itself, and in backtests stored before it was
+            recorded, like the next.
         beat_benchmark_share: Share of the cases with a higher return than the benchmark.
     """
 

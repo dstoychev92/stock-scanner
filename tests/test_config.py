@@ -50,6 +50,7 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "[backtest]\ndefault_horizon = 21\n",
         "[backtest]\nband_width = 15\n",
         "[backtest]\nmin_cases = 0\n",
+        "[backtest]\nvalidation_threshold = 0\n",
         '[app]\nhost = "0.0.0.0"\n',
         "[app.charts.ranges.2y]\nname = 'x'\nmonths = 24\ninterval = 'day'\n",
     ],

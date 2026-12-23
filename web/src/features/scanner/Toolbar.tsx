@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
 import { formatCount } from "@/lib/format"
 
 import { MinRatingInput } from "./MinRatingInput"
@@ -143,6 +144,7 @@ export function Toolbar({
             Timing only
           </Hint>
         )}
+        {!view.showExcluded && <RatingCheckMark variant={view.rankBy} />}
         {isFiltered && (
           <Button size="sm" variant="ghost" onClick={onClear}>
             Clear filters

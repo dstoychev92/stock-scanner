@@ -1,8 +1,8 @@
-import { ApiError } from "@/api/client"
-import { useLatestScan, useMeta, useReloadFailed } from "@/api/queries"
+import { isNotFound } from "@/api/client"
+import { useLatestScan, useMeta } from "@/api/queries"
+import { LoadState } from "@/components/LoadState"
 import { Message } from "@/components/Message"
 import { RunScanButton } from "@/components/RunScanButton"
-import { Button } from "@/components/ui/button"
 
 import { StockBrowser } from "./StockBrowser"
 
@@ -10,12 +10,11 @@ import { StockBrowser } from "./StockBrowser"
 export function ScannerPage() {
   const scan = useLatestScan()
   const meta = useMeta()
-  const reload = useReloadFailed()
 
   if (scan.data && meta.data) {
     return <StockBrowser scan={scan.data} meta={meta.data} />
   }
-  if (scan.error instanceof ApiError && scan.error.status === 404) {
+  if (isNotFound(scan.error)) {
     return (
       <Message title="No scan yet">
         <p className="text-muted-foreground">
@@ -26,31 +25,11 @@ export function ScannerPage() {
       </Message>
     )
   }
-  const error = scan.error ?? meta.error
-  if (error === null) return <Message title="Loading the latest scan" />
-  const unreachable = error instanceof ApiError && error.status === null
   return (
-    <Message
-      isError
-      title={
-        unreachable
-          ? "The app's server does not answer"
-          : "The scan could not be loaded"
-      }
-    >
-      <p className="text-muted-foreground">
-        {unreachable ? (
-          <>
-            Start it in the project folder with{" "}
-            <code>uv run python -m stock_scanner.cli app</code>, then try again.
-          </>
-        ) : (
-          error.message
-        )}
-      </p>
-      <Button size="sm" variant="outline" onClick={reload}>
-        Try again
-      </Button>
-    </Message>
+    <LoadState
+      error={scan.error ?? meta.error}
+      loadingTitle="Loading the latest scan"
+      failedTitle="The scan could not be loaded"
+    />
   )
 }

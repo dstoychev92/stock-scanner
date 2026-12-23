@@ -2,7 +2,7 @@
 
 import json
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -12,6 +12,10 @@ from fastapi.testclient import TestClient
 from stock_scanner.about import DISCLAIMER, app_version
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.schemas import RatingsOut
+from stock_scanner.backtest.result import BandMeasure, Regime, Statistic
+from stock_scanner.backtest.stats import Summary
+from stock_scanner.backtest.subjects import band_subjects, stock_subjects
+from stock_scanner.backtest.texts import BACKTEST_NOTES
 from stock_scanner.config import REPO_ROOT, Settings, load_settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.market_conditions import COMPONENTS, FIGURES
@@ -130,6 +134,8 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
     assert market["color"].startswith("hsl(")
     assert market["components"] == scan.market.components
     assert market["figures"] == scan.market.figures
+    regime = "market_high" if scan.market.score >= 50 else "market_low"
+    assert body["market_regime"] == regime
     assert (market["mkt"], market["text"]) == (True, scan.market.text)
 
     assert [row["ticker"] for row in body["rows"]] == [row.ticker for row in scan.rows]
@@ -153,6 +159,12 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
                 "contributions": rating.contributions,
                 "entry_group": rating.entry_group,
             }
+        timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
+        subjects = stock_subjects(row.group_scores, timing, row.signals, 10)
+        assert sent["backtest_subjects"] == [
+            {"kind": subject.kind, "key": subject.key} for subject in subjects
+        ]
+        assert len(subjects) == 3 + len(row.signals)
     assert body["excluded"] == [
         {
             "ticker": "DDD",
@@ -172,8 +184,103 @@ def test_unknown_values_are_null(client: TestClient, scan: ScanResult, small: Se
     market = replace(scan.market, score=None, mkt=None)
     with closing(AppStore(small.storage.app_db)) as store:
         store.save_scan(replace(scan, market=market))
-    sent = client.get("/api/scan/latest").json()["market"]
+    body = client.get("/api/scan/latest").json()
+    assert body["market_regime"] is None
+    sent = body["market"]
     assert sent["score"] is sent["color"] is sent["mkt"] is None
+
+
+def test_no_backtest_is_stored(client: TestClient) -> None:
+    response = client.get("/api/backtest/latest")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "No backtest is stored yet."}
+
+
+@pytest.mark.usefixtures("scan")
+def test_backtest(client: TestClient, small: Settings) -> None:
+    with closing(AppStore(small.storage.app_db)) as store:
+        stored = store.latest_backtest()
+    assert stored is not None
+    body = client.get("/api/backtest/latest").json()
+    assert (body["as_of"], body["preset"]) == ("2024-06-14", "small")
+    assert body["created_at"].endswith("Z")
+    assert body["definition"] == {
+        "horizons": [5, 20, 60],
+        "default_horizon": 20,
+        "band_width": 10,
+        "min_cases": 30,
+        "market_threshold": 50,
+        "benchmark": "SPY",
+    }
+    assert body["notes"] == BACKTEST_NOTES
+    assert body["too_few_cases"] == "fewer than 30 cases"
+    assert [regime["id"] for regime in body["regimes"]] == list(Regime)
+    assert body["regimes"][2]["name"] == "Days with market conditions below 50"
+    assert body["regimes"][2]["today_name"] == "Markets like today's (below 50)"
+    assert [measure["id"] for measure in body["measures"]] == list(BandMeasure)
+
+    subjects = {(subject["kind"], subject["key"]): subject for subject in body["subjects"]}
+    assert len(subjects) == len(body["subjects"]) == 2 + len(SIGNALS) + 64 + 20
+    assert subjects["baseline", "all"]["name"] == "Baseline (all rated stocks)"
+    assert subjects["signal", "T1"]["signal"] == "T1"
+    band = subjects["band", "best_entry:90"]
+    assert (band["name"], band["variant"], band["signal"]) == ("90 to 100", "best_entry", None)
+
+    figures = [field.name for field in fields(Summary)][2:]
+    hidden = 0
+    for sent, statistic in zip(body["statistics"], stored.statistics, strict=True):
+        summary = statistic.summary
+        assert (sent["subject"]["kind"], sent["subject"]["key"]) in subjects
+        assert (sent["horizon"], sent["regime"]) == (statistic.horizon, statistic.regime)
+        assert (sent["cases"], sent["stocks"]) == (summary.cases, summary.stocks)
+        assert sent["enough_cases"] == statistic.enough_cases == (summary.cases >= 30)
+        if statistic.enough_cases:
+            assert [sent[name] for name in figures] == [getattr(summary, name) for name in figures]
+            assert sent["mean_over_baseline"] == stored.mean_over_baseline(statistic)
+        else:
+            hidden += summary.cases > 0
+            assert all(sent[name] is None for name in [*figures, "mean_over_baseline"])
+        if sent["subject"]["kind"] == "benchmark":
+            assert sent["mean_excess_return"] is sent["beat_benchmark_share"] is None
+            assert (sent["mean_return"] is not None) == statistic.enough_cases
+    assert hidden
+
+    assert [(check["variant"], check["horizon"], check["regime"]) for check in body["checks"]] == [
+        (variant, horizon, regime)
+        for variant in TimingVariant
+        for horizon in (5, 20, 60)
+        for regime in Regime
+    ]
+
+
+@pytest.mark.usefixtures("scan")
+def test_checks_of_the_ratings(client: TestClient, small: Settings) -> None:
+    bands = band_subjects(TimingVariant.BEST_ENTRY, 10)[:3]
+    with closing(AppStore(small.storage.app_db)) as store:
+        stored = store.latest_backtest()
+        assert stored is not None
+        statistics = [
+            Statistic(band, 5, Regime.ALL, Summary(99, 9, mean, 0, 0, 0, 0, -mean, 0), True)
+            for band, mean in zip(bands, (0.01, 0.02, 0.03), strict=True)
+        ]
+        # Its horizons do not include the default one of the settings.
+        definition = replace(stored.definition, horizons=(5,))
+        store.save_backtest(replace(stored, statistics=statistics, definition=definition))
+    body = client.get("/api/backtest/latest").json()
+    assert body["definition"]["default_horizon"] == 5
+    check = next(
+        check
+        for check in body["checks"]
+        if (check["variant"], check["regime"]) == ("best_entry", "all")
+    )
+    assert (check["outcome"], check["label"]) == ("not_confirmed", "Not confirmed by the backtest")
+    assert "did better by mean return, but not by return over SPY" in check["sentence"]
+    better, worse = check["validations"]
+    assert (better["measure"], better["verdict"]) == ("mean_return", "better")
+    assert better["correlation"] == pytest.approx(1)
+    assert better["sentence"].startswith("Over 5 sessions, higher bands of Best entry did better")
+    assert (worse["measure"], worse["verdict"]) == ("mean_excess_return", "worse")
+    assert worse["correlation"] == pytest.approx(-1)
 
 
 def test_scan_runs_are_newest_first(client: TestClient, scan: ScanResult, small: Settings) -> None:

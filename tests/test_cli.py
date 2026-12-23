@@ -355,6 +355,9 @@ def test_backtest_run_and_show(database: Path, capsys: pytest.CaptureFixture[str
         output = capsys.readouterr().out
         assert "Backtest as of 2024-06-14 (preset small)" in output
         assert "After 20 sessions" in output
+        # The index is not compared with itself.
+        itself = next(line for line in output.splitlines() if line.startswith("SPY itself"))
+        assert itself.split()[6] == itself.split()[9] == "-"
         assert output.index("Baseline") < output.index("SPY itself") < output.index(expected[1])
         for text in [*expected, "All days", *BACKTEST_NOTES]:
             assert text in output

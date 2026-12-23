@@ -3,7 +3,14 @@
 import createClient from "openapi-fetch"
 
 import type { paths } from "./schema"
-import type { Chart, ChartRange, Meta, Scan, ScanStatus } from "./types"
+import type {
+  Backtest,
+  Chart,
+  ChartRange,
+  Meta,
+  Scan,
+  ScanStatus,
+} from "./types"
 
 /** A request that failed. `status` is null if no answer came at all. */
 export class ApiError extends Error {
@@ -14,6 +21,11 @@ export class ApiError extends Error {
     this.name = "ApiError"
     this.status = status
   }
+}
+
+/** Whether the API answered that it does not have what was asked for. */
+export function isNotFound(error: Error | null): boolean {
+  return error instanceof ApiError && error.status === 404
 }
 
 const client = createClient<paths>({
@@ -28,6 +40,9 @@ export const api = {
 
   latestScan: (signal?: AbortSignal): Promise<Scan> =>
     answer(client.GET("/api/scan/latest", { signal })),
+
+  latestBacktest: (signal?: AbortSignal): Promise<Backtest> =>
+    answer(client.GET("/api/backtest/latest", { signal })),
 
   scanStatus: (signal?: AbortSignal): Promise<ScanStatus> =>
     answer(client.GET("/api/scan/status", { signal })),

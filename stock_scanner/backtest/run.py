@@ -5,6 +5,7 @@ passes the universe filters. Every such day counts, also consecutive ones.
 """
 
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import numpy as np
@@ -12,6 +13,7 @@ import pandas as pd
 
 from stock_scanner.analysis import UniverseAnalysis
 from stock_scanner.backtest.outcomes import Outcomes, universe_outcomes
+from stock_scanner.backtest.regimes import regime_days
 from stock_scanner.backtest.result import BacktestDefinition, BacktestResult, Regime, Statistic
 from stock_scanner.backtest.stats import Cases, summarise
 from stock_scanner.backtest.subjects import (
@@ -23,7 +25,6 @@ from stock_scanner.backtest.subjects import (
     signal_partitions,
 )
 from stock_scanner.config import Settings
-from stock_scanner.numeric import without_rounding_errors
 from stock_scanner.prices.adjust import adjusted_bars
 
 _OUTCOME_PRICES = ["open", "low", "close"]
@@ -66,8 +67,8 @@ def run_backtest(analysis: UniverseAnalysis, settings: Settings) -> BacktestResu
         ),
     ]
     scores = analysis.conditions["score"]
-    days = _regime_days(scores.reindex(dates), definition.market_threshold)
-    benchmark_days = _regime_days(scores.reindex(benchmark.index), definition.market_threshold)
+    days = regime_days(scores.reindex(dates), definition.market_threshold)
+    benchmark_days = regime_days(scores.reindex(benchmark.index), definition.market_threshold)
     benchmark_partition = Partition([BENCHMARK], np.zeros((len(benchmark), 1), dtype=np.int8))
 
     statistics: list[Statistic] = []
@@ -76,8 +77,15 @@ def run_backtest(analysis: UniverseAnalysis, settings: Settings) -> BacktestResu
             {definition.benchmark: benchmark}, benchmark, benchmark.index, horizon
         )
         every_day = np.ones((len(benchmark), 1), dtype=bool)
-        statistics += _statistics(
-            _cases(itself, every_day), [benchmark_partition], benchmark_days, horizon, definition
+        statistics += map(
+            _without_comparison,
+            _statistics(
+                _cases(itself, every_day),
+                [benchmark_partition],
+                benchmark_days,
+                horizon,
+                definition,
+            ),
         )
         outcomes = universe_outcomes(bars, benchmark, dates, horizon)
         statistics += _statistics(_cases(outcomes, counted), partitions, days, horizon, definition)
@@ -90,14 +98,10 @@ def run_backtest(analysis: UniverseAnalysis, settings: Settings) -> BacktestResu
     )
 
 
-def _regime_days(scores: pd.Series, threshold: float) -> dict[Regime, np.ndarray]:
-    """Return per regime which days belong to it. A day without a score is only in `ALL`."""
-    known = without_rounding_errors(scores.to_numpy(dtype=float))
-    return {
-        Regime.ALL: np.ones(len(known), dtype=bool),
-        Regime.MARKET_HIGH: known >= threshold,
-        Regime.MARKET_LOW: known < threshold,
-    }
+def _without_comparison(statistic: Statistic) -> Statistic:
+    """Leave out the comparison with the benchmark: with itself it means nothing."""
+    summary = replace(statistic.summary, mean_excess_return=None, beat_benchmark_share=None)
+    return replace(statistic, summary=summary)
 
 
 def _cases(outcomes: Outcomes, counted: np.ndarray) -> Cases:

@@ -1,6 +1,6 @@
 /** Stocks for the tests. */
 
-import type { ExcludedStock, Scan, ScanRow } from "@/api/types"
+import type { ExcludedStock, Scan, ScanRow, SubjectRef } from "@/api/types"
 import { rating, SCAN } from "./fakeApi"
 
 const NO_SCORES = {
@@ -11,6 +11,21 @@ const NO_SCORES = {
   volume: 0,
   relative_strength: 0,
   entry: 0,
+}
+
+/** The combination of groups, the lower limits of both rating bands, and the signals. */
+function subjects(
+  groups: string,
+  allGroups: number,
+  bestEntry: number,
+  signals: string[]
+): SubjectRef[] {
+  return [
+    { kind: "groups", key: groups },
+    { kind: "band", key: `all_groups:${allGroups}` },
+    { kind: "band", key: `best_entry:${bestEntry}` },
+    ...signals.map((key) => ({ kind: "signal" as const, key })),
+  ]
 }
 
 /** In the order of "All groups". By "Best entry" it is CCC, AAA, then BBB and BRK.B. */
@@ -54,6 +69,11 @@ export const ROWS: ScanRow[] = [
       breakout_level: null,
       m3_above_zero: true,
     },
+    backtest_subjects: subjects("trend+pullback+volume", 50, 60, [
+      "T1",
+      "P1",
+      "V1",
+    ]),
   },
   {
     ticker: "CCC",
@@ -67,6 +87,7 @@ export const ROWS: ScanRow[] = [
     group_scores: { ...NO_SCORES, trend: 50 },
     signals: ["T1"],
     details: {},
+    backtest_subjects: subjects("trend", 50, 70, ["T1"]),
   },
   {
     ticker: "BRK.B",
@@ -77,6 +98,7 @@ export const ROWS: ScanRow[] = [
     group_scores: { ...NO_SCORES, volume: 100 },
     signals: ["V1"],
     details: {},
+    backtest_subjects: subjects("volume", 20, 20, ["V1"]),
   },
   {
     ticker: "BBB",
@@ -87,6 +109,7 @@ export const ROWS: ScanRow[] = [
     group_scores: NO_SCORES,
     signals: [],
     details: {},
+    backtest_subjects: subjects("none", 0, 20, []),
   },
 ]
 

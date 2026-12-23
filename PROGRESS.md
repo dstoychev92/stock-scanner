@@ -8,12 +8,14 @@ Read this at the start of a session. It is updated at the end of every stage.
 |---|---|---|
 | Setup | Repository, `.gitignore`, `CLAUDE.md`, README | Done (2026-12-23) |
 | 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
-| 2 | Signals, score and a plain results table | Done (2026-12-23) in four pull requests (2 to 5), waiting for the user's approval |
+| 2 | Signals, score and a plain results table | Done and approved (2026-12-23), pull requests 2 to 5; layout for 1600 px in 6 |
 | 9b | Alerts for held stocks (added by the user, see below) | Not started |
-| 3 to 14 | See "Build stages" in the brief | Not started |
+| 3 | Backtest statistics | Done (2026-12-23) in pull requests 7 and 8, waiting for the user's approval. Open decision: the rating weights (see "Stage 3") |
+| 4 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: wait for the user's approval of stage 2, then start stage 3
-(backtest statistics, with the rating-band validation of both ratings).
+Next step: the user's decision on the rating weights (stage 3 found that the
+ratings are not confirmed by the backtest), then stage 4 (fundamentals and the
+quality score; needs a Finnhub key in `.env`).
 
 ## Decisions
 
@@ -251,6 +253,82 @@ Known weaknesses:
 - At 1280 px with the panel open there is little room for company names.
 - The market text of a stored scan uses the settings at scan time, while labels
   with average lengths use the current settings.
+
+## Stage 3: backtest statistics (done)
+
+Decided by the user: the app is built for windows at least 1600 px wide
+(pull request 6). A case is every day a subject is active, not only the day it
+switches on. A combination is the set of signal groups with at least one
+active signal (64 possible).
+
+Python: `analysis.py` (the universe is analysed once; scan and backtest both
+read it, so they share one code path), `backtest/` (`outcomes`, `subjects`,
+`stats`, `regimes`, `run`, `result`, `validation`, `texts`), tables
+`backtest_runs` and `backtest_statistics` (migration steps 3 and 4), the
+pipeline stores a backtest after every scan, commands `backtest run` and
+`backtest show`, `GET /api/backtest/latest`. Web: the Backtest section
+(signals, signal groups, rating bands; horizon and regime switches), "After
+similar past cases" in the stock details, and a mark beside the ratings that
+says whether the backtest confirms them.
+
+Definitions:
+
+- Entry at the next session's open; exit at the close N sessions after the
+  case day (5, 20, 60); adjusted prices; largest drop from the lowest low of
+  the window against the entry. A case needs its whole window before the
+  as-of date. Only stock-days that pass the universe filters count.
+- Every subject is compared with the baseline (all rated stock-days) and with
+  the benchmark over the same windows, case by case ("vs SPY", "Beat SPY").
+  The second comparison separates which stock from which days: signals fire
+  on particular kinds of days, and the market's own return after those days
+  differs.
+- Three regimes: all days, market conditions at or above 50, below 50.
+- Fewer than 30 cases: the count is stored and shown, the figures are hidden
+  on the server.
+- Rating validation: rank correlation between band order and result, by mean
+  return and by return over the benchmark in the same days. A rating is
+  "confirmed" for a horizon and regime only if both are at or above +0.5
+  (`[backtest] validation_threshold`).
+- Three notes are part of every display: survivorship (today's members only),
+  overlapping cases, not a forecast.
+
+Verified: 482 Python tests and 105 web tests pass. The stage's check is
+`tests/test_backtest.py`: everything is computed as of a date, every bar after
+it is replaced, and signals, eligibility, ratings, market conditions and all
+statistics stay identical (the test fails when the as-of cut, R1's return or
+the index trend are broken on purpose). On the real data the lead recomputed
+"SPY itself" in plain pandas (identical); the implementer recomputed the
+baseline, four signals and two bands with plain windows (identical) and one
+case by hand (AAPL, 2021-07-14). Figures on screen match `backtest show`.
+
+What the real backtest says (as of 2026-12-21, 2.3 million cases):
+
+- Baseline +1.04 % mean after 20 sessions, SPY itself +1.12 %.
+- At 20 sessions only M1, M2, M3 and R1 are above the baseline, and only M2,
+  M3 and R1 beat SPY over the same days (by 0.05 to 0.12 points). Every
+  trend, breakout, pullback and volume signal is below both, at every horizon
+  and in every regime.
+- Both ratings fail the validation at 5 and 20 sessions: higher bands did not
+  do better. At 60 sessions, against SPY over the same days, higher bands did
+  better in good markets (+0.86 and +0.88) but not in weak ones. 17 of 18
+  checks are "not confirmed"; only Best entry, 60 sessions, good markets is
+  confirmed.
+- In no signal or band did more than half of the cases beat SPY.
+
+Open decision (the brief: "If they do not, the weights are wrong and must be
+revised before the rating is trusted"): how to revise the weights. Until
+then the screens mark both ratings "Not confirmed by the backtest".
+
+Known weaknesses:
+
+- No significance measure. Cases overlap, so small differences may be noise.
+- Today's index members only; the effect is probably largest for stocks that
+  had fallen a lot.
+- The weak-market regime rests on 366 days.
+- The pipeline takes about 50 s instead of 33 s and about 1.9 GB of memory.
+- With two navigation items the market text in the header is cut at 1600 px
+  (full text on hover); more sections will need another place for it.
+- Scan and backtest are saved in two transactions.
 
 ## Added by the user after the brief
 

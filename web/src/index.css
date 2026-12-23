@@ -23,6 +23,8 @@
   --color-ring: var(--ring);
   --color-selected: var(--selected);
   --color-chip-foreground: var(--chip-foreground);
+  --color-above: var(--above);
+  --color-below: var(--below);
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
   --radius-lg: calc(var(--radius) + 2px);
@@ -49,6 +51,10 @@
   --border: oklch(0.89 0 0);
   --input: oklch(0.89 0 0);
   --ring: oklch(0.55 0.16 255);
+  /* Bars above and below zero. Told apart by colour-blind readers too, and not the
+     colours of the ratings. */
+  --above: #2a78d6;
+  --below: #c2560c;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -68,6 +74,8 @@
     --border: oklch(0.32 0 0);
     --input: oklch(0.38 0 0);
     --ring: oklch(0.68 0.14 255);
+    --above: #4a94ec;
+    --below: #d9722e;
   }
 }
 
