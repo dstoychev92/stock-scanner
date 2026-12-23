@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
@@ -169,7 +169,12 @@ it("loads the scan when it is stored, and again after the company figures", asyn
   vi.useFakeTimers({ shouldAdvanceTime: true })
   let status: ScanStatus = { ...RUNNING }
   let scan: Scan = SCAN
-  let company: CompanyStatus = { ...COMPANY_STATUS, notice: "Figures are due." }
+  const company: CompanyStatus = {
+    ...COMPANY_STATUS,
+    notice: "Figures are due.",
+  }
+  let answerAgain = () => {}
+  const newCompany = new Promise<void>((resolve) => (answerAgain = resolve))
   const named = (text: string) => ({
     ...SCAN,
     market: { ...SCAN.market, text },
@@ -177,7 +182,11 @@ it("loads the scan when it is stored, and again after the company figures", asyn
   fakeApi({
     [LATEST]: () => ok(scan),
     [STATUS]: () => ok(status),
-    "GET /api/company/status": () => ok(company),
+    "GET /api/company/status": async () => {
+      if (status.state === "running") return ok(company)
+      await newCompany
+      return ok(COMPANY_STATUS)
+    },
   })
   renderApp()
   await screen.findByText(SCAN.market.text)
@@ -201,9 +210,11 @@ it("loads the scan when it is stored, and again after the company figures", asyn
   ).toBeVisible()
 
   scan = named("The second scan")
-  company = COMPANY_STATUS
   status = { ...IDLE, state: "succeeded", run_id: 2 }
   expect(await screen.findByText("The second scan")).toBeVisible()
+  // The answer from before the run is out of date, also until the new one arrives.
+  expect(screen.queryByText("Figures are due.")).toBeNull()
+  act(answerAgain)
   await waitFor(() => {
     expect(screen.queryByText("Figures are due.")).toBeNull()
   })

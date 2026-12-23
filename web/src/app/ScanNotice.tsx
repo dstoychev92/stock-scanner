@@ -32,8 +32,10 @@ export function ScanNotice() {
     (notice) => notice != null
   )
   // What the last run has to say goes first: it also tells why figures are missing.
-  if (job && job.state !== "running" && !job.notices.length) {
-    if (company.data?.notice) notices.push(company.data.notice)
+  // While the state of the figures is asked for again, the known one is out of date.
+  const isIdle = job && job.state !== "running" && !company.isFetching
+  if (isIdle && !job.notices.length && company.data?.notice) {
+    notices.push(company.data.notice)
   }
   if (notices.length === 0) return null
   return (

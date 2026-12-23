@@ -38,8 +38,10 @@ export function RatingCheckMark({ variant }: { variant: TimingVariant }) {
         </Link>
       </TooltipTrigger>
       <TooltipContent>
-        <p>{check.sentence}</p>
-        <p>{meta?.buy_rating.check_scope}</p>
+        <div>
+          <p>{check.sentence}</p>
+          <p>{meta?.buy_rating.check_scope}</p>
+        </div>
       </TooltipContent>
     </Tooltip>
   )

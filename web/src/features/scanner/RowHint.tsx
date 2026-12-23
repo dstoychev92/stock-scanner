@@ -30,7 +30,9 @@ export function RowHint({ text, label, className, children }: RowHintProps) {
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent>{text}</TooltipContent>
+      <TooltipContent>
+        <div>{text}</div>
+      </TooltipContent>
     </Tooltip>
   )
 }
