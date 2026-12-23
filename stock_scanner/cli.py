@@ -4,9 +4,12 @@ import argparse
 import sys
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 
 import pandas as pd
 
+from stock_scanner.api.app import create_app, openapi_document
+from stock_scanner.api.server import serve
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.logging_setup import setup_logging
@@ -44,7 +47,7 @@ def make_member_list_source(settings: Settings) -> MemberListSource:
 
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
-    groups = parser.add_subparsers(required=True, metavar="{prices,universe,signals,scan}")
+    groups = parser.add_subparsers(required=True, metavar="{prices,universe,signals,scan,app,api}")
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
     update = prices.add_parser("update", help="download missing sessions")
@@ -84,6 +87,16 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         "--date", type=date.fromisoformat, help="scan date, YYYY-MM-DD; the latest scan if omitted"
     )
     stored.set_defaults(command=_scan_show)
+
+    app = groups.add_parser("app", help="start the app and open it in the browser")
+    app.add_argument("--port", type=int, default=settings.app.port)
+    app.add_argument("--no-browser", action="store_true", help="only start the server")
+    app.set_defaults(command=_app)
+
+    api = groups.add_parser("api", help="web API").add_subparsers(required=True)
+    schema = api.add_parser("schema", help="write the OpenAPI document for the web app's types")
+    schema.add_argument("--out", type=Path, required=True, help="file to write")
+    schema.set_defaults(command=_api_schema)
     return parser
 
 
@@ -301,6 +314,18 @@ def _rating_text(rating: StockRating) -> str:
     # Adding zero turns a rounded -0.0 into 0.0.
     change = "-" if rating.buy_change is None else f"{round(rating.buy_change, 1) + 0.0:+.1f}"
     return f"{rating.buy:.1f} ({change})"
+
+
+def _app(settings: Settings, options: argparse.Namespace) -> int:
+    app = create_app(settings, make_provider=make_price_provider)
+    serve(app, settings.app.host, options.port, open_browser=not options.no_browser)
+    return 0
+
+
+def _api_schema(settings: Settings, options: argparse.Namespace) -> int:
+    options.out.write_text(openapi_document(settings), encoding="utf-8")
+    print(f"Wrote {options.out}")
+    return 0
 
 
 if __name__ == "__main__":

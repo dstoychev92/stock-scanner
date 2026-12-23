@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -290,3 +291,20 @@ def test_scan_after_a_failed_update_uses_the_cache(
     output = capsys.readouterr().out
     assert "ABORTED" in output
     assert "Scan date: 2024-06-14" in output
+
+
+def test_api_schema(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = tmp_path / "openapi.json"
+    assert cli.main(["api", "schema", "--out", str(out)]) == 0
+    assert "/api/scan/latest" in json.loads(out.read_text())["paths"]
+    assert str(out) in capsys.readouterr().out
+
+
+def test_app_serves_on_this_computer_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = []
+    monkeypatch.setattr(
+        cli, "serve", lambda app, host, port, open_browser: calls.append((host, port, open_browser))
+    )
+    assert cli.main(["app"]) == 0
+    assert cli.main(["app", "--port", "9000", "--no-browser"]) == 0
+    assert calls == [("127.0.0.1", 8321, True), ("127.0.0.1", 9000, False)]

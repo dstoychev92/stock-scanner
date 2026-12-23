@@ -1,0 +1,1403 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Stock scanner",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Health",
+        "description": "Tell that the API is up, and its version.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/meta": {
+      "get": {
+        "summary": "Meta",
+        "description": "Return names and descriptions for everything the data refers to by id.",
+        "operationId": "meta",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scan/latest": {
+      "get": {
+        "summary": "Latest Scan",
+        "description": "Return the scan that was stored last.",
+        "operationId": "latest_scan",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scan/by-date/{scan_date}": {
+      "get": {
+        "summary": "Scan By Date",
+        "description": "Return the newest scan of a date.",
+        "operationId": "scan_by_date",
+        "parameters": [
+          {
+            "name": "scan_date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Scan Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scan/runs": {
+      "get": {
+        "summary": "Scan Runs",
+        "description": "Return all stored scans without their stocks, newest first.",
+        "operationId": "scan_runs",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScanRunOut"
+                  },
+                  "type": "array",
+                  "title": "Response Scan Runs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scan/run": {
+      "post": {
+        "summary": "Run Scan",
+        "description": "Start the daily pipeline in the background.",
+        "operationId": "run_scan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanStatusResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/scan/status": {
+      "get": {
+        "summary": "Scan Status",
+        "description": "Return the status of the running pipeline job, else of the last one.",
+        "operationId": "scan_status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stocks/{ticker}/chart": {
+      "get": {
+        "summary": "Stock Chart",
+        "description": "Return the price chart of a stock, adjusted for splits and dividends.",
+        "operationId": "stock_chart",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "3m",
+                "1y",
+                "5y",
+                "10y"
+              ],
+              "type": "string",
+              "title": "Range"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BarOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "close": {
+            "type": "number",
+            "title": "Close"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "open",
+          "high",
+          "low",
+          "close",
+          "volume"
+        ],
+        "title": "BarOut",
+        "description": "One bar, adjusted for splits and dividends."
+      },
+      "ChartInterval": {
+        "type": "string",
+        "enum": [
+          "day",
+          "week"
+        ],
+        "title": "ChartInterval",
+        "description": "The time that one bar of a price chart covers."
+      },
+      "ChartRangeInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "3m",
+              "1y",
+              "5y",
+              "10y"
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ChartRangeInfo",
+        "description": "A selectable range of the price chart."
+      },
+      "ChartResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "range": {
+            "type": "string",
+            "enum": [
+              "3m",
+              "1y",
+              "5y",
+              "10y"
+            ],
+            "title": "Range"
+          },
+          "interval": {
+            "$ref": "#/components/schemas/ChartInterval"
+          },
+          "bars": {
+            "items": {
+              "$ref": "#/components/schemas/BarOut"
+            },
+            "type": "array",
+            "title": "Bars"
+          },
+          "averages": {
+            "items": {
+              "$ref": "#/components/schemas/MovingAverageOut"
+            },
+            "type": "array",
+            "title": "Averages"
+          },
+          "levels": {
+            "$ref": "#/components/schemas/LevelsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "range",
+          "interval",
+          "bars",
+          "averages",
+          "levels"
+        ],
+        "title": "ChartResponse",
+        "description": "A price chart. A weekly bar has the date of the last session of its week."
+      },
+      "EntryScoreInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SignalGroup"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "groups"
+        ],
+        "title": "EntryScoreInfo",
+        "description": "The extra group score that is the highest score of `groups`."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "ErrorResponse",
+        "description": "Why a request could not be answered."
+      },
+      "ExcludedStockOut": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sector": {
+            "type": "string",
+            "title": "Sector"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "name",
+          "sector",
+          "close",
+          "reasons"
+        ],
+        "title": "ExcludedStockOut",
+        "description": "A stock without a rating, and the ids of the reasons."
+      },
+      "FigureInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FigureKind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "FigureInfo",
+        "description": "A raw figure of the market conditions."
+      },
+      "FigureKind": {
+        "type": "string",
+        "enum": [
+          "percent",
+          "count",
+          "level",
+          "flag"
+        ],
+        "title": "FigureKind",
+        "description": "What sort of value a raw figure is, so that a screen can format it."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "HealthResponse",
+        "description": "The API is up."
+      },
+      "JobPhase": {
+        "type": "string",
+        "enum": [
+          "updating_prices",
+          "scanning"
+        ],
+        "title": "JobPhase",
+        "description": "What a running job is doing."
+      },
+      "JobState": {
+        "type": "string",
+        "enum": [
+          "idle",
+          "running",
+          "succeeded",
+          "failed"
+        ],
+        "title": "JobState",
+        "description": "Where a job stands."
+      },
+      "LevelsOut": {
+        "properties": {
+          "breakout_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Breakout Level"
+          },
+          "swing_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swing Low"
+          },
+          "swing_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swing High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "breakout_level",
+          "swing_low",
+          "swing_high"
+        ],
+        "title": "LevelsOut",
+        "description": "The price levels known on the last bar."
+      },
+      "MarketOut": {
+        "properties": {
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "components": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Components"
+          },
+          "figures": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Figures"
+          },
+          "mkt": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mkt"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score",
+          "color",
+          "components",
+          "figures",
+          "mkt",
+          "text"
+        ],
+        "title": "MarketOut",
+        "description": "The market conditions on the scan date.\n\n`components` and `figures` are keyed by the ids in `MetaResponse`. `mkt` tells\nwhether the index closed above its long-term average."
+      },
+      "MetaResponse": {
+        "properties": {
+          "app_name": {
+            "type": "string",
+            "title": "App Name"
+          },
+          "disclaimer": {
+            "type": "string",
+            "title": "Disclaimer"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/VariantInfo"
+            },
+            "type": "array",
+            "title": "Variants"
+          },
+          "default_variant": {
+            "$ref": "#/components/schemas/TimingVariant"
+          },
+          "signal_groups": {
+            "items": {
+              "$ref": "#/components/schemas/SignalGroupInfo"
+            },
+            "type": "array",
+            "title": "Signal Groups"
+          },
+          "entry_score": {
+            "$ref": "#/components/schemas/EntryScoreInfo"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/SignalInfo"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "exclusion_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "type": "array",
+            "title": "Exclusion Reasons"
+          },
+          "market_components": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "type": "array",
+            "title": "Market Components"
+          },
+          "market_figures": {
+            "items": {
+              "$ref": "#/components/schemas/FigureInfo"
+            },
+            "type": "array",
+            "title": "Market Figures"
+          },
+          "chart_ranges": {
+            "items": {
+              "$ref": "#/components/schemas/ChartRangeInfo"
+            },
+            "type": "array",
+            "title": "Chart Ranges"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_name",
+          "disclaimer",
+          "variants",
+          "default_variant",
+          "signal_groups",
+          "entry_score",
+          "signals",
+          "exclusion_reasons",
+          "market_components",
+          "market_figures",
+          "chart_ranges"
+        ],
+        "title": "MetaResponse",
+        "description": "Names and descriptions for everything the other endpoints refer to by id."
+      },
+      "MovingAverageOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "MovingAverageOut",
+        "description": "A moving average with one value per bar of the chart, in the same order."
+      },
+      "NamedItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "NamedItem",
+        "description": "Something with an id used in the data and a name for the screen."
+      },
+      "RatingOut": {
+        "properties": {
+          "timing": {
+            "type": "number",
+            "title": "Timing"
+          },
+          "buy": {
+            "type": "number",
+            "title": "Buy"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "timing_only": {
+            "type": "boolean",
+            "title": "Timing Only"
+          },
+          "timing_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timing Change"
+          },
+          "buy_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buy Change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timing",
+          "buy",
+          "color",
+          "timing_only",
+          "timing_change",
+          "buy_change"
+        ],
+        "title": "RatingOut",
+        "description": "One variant of a stock's rating.\n\n`color` belongs to `buy`. The changes are over the scan's `change_sessions`."
+      },
+      "RatingsOut": {
+        "properties": {
+          "all_groups": {
+            "$ref": "#/components/schemas/RatingOut"
+          },
+          "best_entry": {
+            "$ref": "#/components/schemas/RatingOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "all_groups",
+          "best_entry"
+        ],
+        "title": "RatingsOut",
+        "description": "Both ratings of a stock, by the id of the variant."
+      },
+      "ScanCountsOut": {
+        "properties": {
+          "members": {
+            "type": "integer",
+            "title": "Members"
+          },
+          "rated": {
+            "type": "integer",
+            "title": "Rated"
+          },
+          "excluded": {
+            "type": "integer",
+            "title": "Excluded"
+          },
+          "excluded_by_reason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Excluded By Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "members",
+          "rated",
+          "excluded",
+          "excluded_by_reason"
+        ],
+        "title": "ScanCountsOut",
+        "description": "Totals of a scan. A stock excluded for two reasons counts under both."
+      },
+      "ScanResponse": {
+        "properties": {
+          "scan_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Scan Date"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "preset": {
+            "type": "string",
+            "title": "Preset"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ScanCountsOut"
+          },
+          "change_sessions": {
+            "type": "integer",
+            "title": "Change Sessions"
+          },
+          "timing_only": {
+            "type": "boolean",
+            "title": "Timing Only"
+          },
+          "market": {
+            "$ref": "#/components/schemas/MarketOut"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ScanRowOut"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedStockOut"
+            },
+            "type": "array",
+            "title": "Excluded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scan_date",
+          "created_at",
+          "preset",
+          "counts",
+          "change_sessions",
+          "timing_only",
+          "market",
+          "rows",
+          "excluded"
+        ],
+        "title": "ScanResponse",
+        "description": "A stored scan. `rows` are sorted by the default rating, highest first."
+      },
+      "ScanRowOut": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sector": {
+            "type": "string",
+            "title": "Sector"
+          },
+          "close": {
+            "type": "number",
+            "title": "Close"
+          },
+          "ratings": {
+            "$ref": "#/components/schemas/RatingsOut"
+          },
+          "group_scores": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Group Scores"
+          },
+          "signals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "details": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "name",
+          "sector",
+          "close",
+          "ratings",
+          "group_scores",
+          "signals",
+          "details"
+        ],
+        "title": "ScanRowOut",
+        "description": "A rated stock. `close` is the price at which it really traded."
+      },
+      "ScanRunOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "scan_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Scan Date"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "preset": {
+            "type": "string",
+            "title": "Preset"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ScanCountsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scan_date",
+          "created_at",
+          "preset",
+          "counts"
+        ],
+        "title": "ScanRunOut",
+        "description": "A stored scan without its stocks."
+      },
+      "ScanRunRequest": {
+        "properties": {
+          "update_prices": {
+            "type": "boolean",
+            "title": "Update Prices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "update_prices"
+        ],
+        "title": "ScanRunRequest",
+        "description": "How to run the daily pipeline."
+      },
+      "ScanStatusResponse": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/JobState"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "scan_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Date"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "phase",
+          "done",
+          "total",
+          "run_id",
+          "scan_date",
+          "warning",
+          "error",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "ScanStatusResponse",
+        "description": "The running or last pipeline job; see `JobStatus` for the fields."
+      },
+      "SignalGroup": {
+        "type": "string",
+        "enum": [
+          "trend",
+          "breakout",
+          "pullback",
+          "momentum",
+          "volume",
+          "relative_strength"
+        ],
+        "title": "SignalGroup",
+        "description": "The groups that signals are combined in."
+      },
+      "SignalGroupInfo": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/SignalGroup"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "SignalGroupInfo",
+        "description": "A signal group. The `group_scores` of a stock use its id."
+      },
+      "SignalInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "group": {
+            "$ref": "#/components/schemas/SignalGroup"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "group",
+          "name",
+          "description"
+        ],
+        "title": "SignalInfo",
+        "description": "A buy signal."
+      },
+      "TimingVariant": {
+        "type": "string",
+        "enum": [
+          "all_groups",
+          "best_entry"
+        ],
+        "title": "TimingVariant",
+        "description": "The two ways to combine the signal groups."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VariantInfo": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/TimingVariant"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "title": "VariantInfo",
+        "description": "One of the two ratings."
+      }
+    }
+  }
+}

@@ -1,0 +1,77 @@
+"""Puts the web application together: the API and the built screens."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import PlainTextResponse
+from fastapi.routing import APIRoute
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from stock_scanner.about import APP_NAME, app_version
+from stock_scanner.api.routes import api_router
+from stock_scanner.config import REPO_ROOT, Settings
+from stock_scanner.jobs import PipelineJob
+from stock_scanner.pipeline import make_price_provider
+from stock_scanner.prices.provider import PriceProvider
+from stock_scanner.universe import UNIVERSE_DIR
+
+WEB_DIST = REPO_ROOT / "web" / "dist"
+NOT_BUILT = """The screens are not built yet. In the folder web/ run:
+
+  pnpm install
+  pnpm build
+
+Then start the app again. The API is already available under /api.
+"""
+
+
+def create_app(
+    settings: Settings,
+    *,
+    make_provider: Callable[[Settings], PriceProvider] = make_price_provider,
+    universe_dir: Path = UNIVERSE_DIR,
+    web_dist: Path = WEB_DIST,
+) -> FastAPI:
+    """Create the application.
+
+    Args:
+        settings: Application settings.
+        make_provider: Creates the price source for a price update; Yahoo if omitted.
+        universe_dir: Folder with the member lists.
+        web_dist: Folder with the built web app. It is looked for only once, here.
+    """
+    app = FastAPI(
+        title=APP_NAME,
+        version=app_version(),
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        generate_unique_id_function=_operation_id,
+    )
+    # Other names would let a web page reach the app through a name that it controls.
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    job = PipelineJob(settings, make_provider, universe_dir)
+    app.include_router(api_router(settings, job))
+    app.state.job = job
+
+    if (web_dist / "index.html").is_file():
+        app.frontend("/", directory=web_dist, fallback="index.html", check_dir=True)
+    else:
+
+        @app.get("/", include_in_schema=False, response_class=PlainTextResponse)
+        def not_built() -> str:
+            """Say how to build the screens."""
+            return NOT_BUILT
+
+    return app
+
+
+def openapi_document(settings: Settings) -> str:
+    """Return the description of the API from which the web app's types are generated."""
+    return json.dumps(create_app(settings).openapi(), indent=2, ensure_ascii=False) + "\n"
+
+
+def _operation_id(route: APIRoute) -> str:
+    return route.name
