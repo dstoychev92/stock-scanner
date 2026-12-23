@@ -358,7 +358,8 @@ def test_backtest_run_and_show(database: Path, capsys: pytest.CaptureFixture[str
         assert output.index("Baseline") < output.index("SPY itself") < output.index(expected[1])
         for text in [*expected, "All days", *BACKTEST_NOTES]:
             assert text in output
-        assert ("Rank correlation" in output) == (kind == "ratings")
+        for measure in ("by mean return: ", "by return over SPY in the same days: "):
+            assert output.count(measure) == (2 if kind == "ratings" else 0)
 
     assert cli.main(["backtest", "show", "--date", "2024-06-13"]) == 1
     assert "No stored backtest for 2024-06-13" in capsys.readouterr().out
@@ -371,25 +372,33 @@ def test_backtest_show_figures(database: Path, capsys: pytest.CaptureFixture[str
     stored = store.latest_backtest()
     assert stored is not None
     summaries = {
-        BASELINE: Summary(1000, 40, 0.01, 0.005, 0.5, -0.05, 0.02),
-        Subject(SubjectKind.SIGNAL, "T1"): Summary(30, 3, 0.03125, -0.00125, 0.625, -0.04, 0.02),
-        Subject(SubjectKind.SIGNAL, "B1"): Summary(29, 2, 0.77, 0.77, 0.77, -0.77, 0.77),
+        BASELINE: Summary(1000, 40, 0.01, 0.005, 0.5, -0.05, 0.02, -0.01, 0.45),
+        Subject(SubjectKind.SIGNAL, "T1"): Summary(
+            30, 3, 0.03125, -0.00125, 0.625, -0.04, 0.02, 0.01125, 0.55
+        ),
+        Subject(SubjectKind.SIGNAL, "B1"): Summary(
+            29, 2, 0.77, 0.77, 0.77, -0.77, 0.77, 0.77, 0.77
+        ),
     }
     statistics = [
         Statistic(subject, 5, Regime.MARKET_LOW, summary, summary.cases >= 30)
         for subject, summary in summaries.items()
     ]
-    store.save_backtest(replace(stored, statistics=statistics))
+    # The headings name the benchmark of the backtest, not the configured one.
+    definition = replace(stored.definition, benchmark="QQQ")
+    store.save_backtest(replace(stored, statistics=statistics, definition=definition))
     store.close()
 
     capsys.readouterr()
     assert cli.main(["backtest", "show", "--horizon", "5", "--regime", "market_low"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert "Days with market conditions below 50" in lines[1]
+    headings = "Cases Stocks Mean vs base vs QQQ Median Positive Beat QQQ Drop QQQ"
+    assert " ".join(lines[3].split()) == headings
     rows = {line.split("  ")[0]: line.split() for line in lines}
     # Halves round away from zero: 3.125% is 3.13%.
     assert rows["Uptrend"][1:] == [
-        *("30", "3", "+3.13%", "+2.13%", "-0.13%", "62.50%", "-4.00%", "+2.00%")
+        *("30", "3", "+3.13%", "+2.13%", "+1.13%", "-0.13%", "62.50%", "55.00%", "-4.00%", "+2.00%")
     ]
     assert " ".join(rows["Breakout"][1:]) == "29 2 fewer than 30 cases"
     assert not any("77" in line for line in lines)

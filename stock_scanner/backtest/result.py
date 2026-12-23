@@ -18,6 +18,13 @@ class Regime(StrEnum):
     MARKET_LOW = "market_low"
 
 
+class BandMeasure(StrEnum):
+    """What rating bands can be ranked by: the name of a field of `Summary`."""
+
+    MEAN_RETURN = "mean_return"
+    MEAN_EXCESS_RETURN = "mean_excess_return"
+
+
 @dataclass(frozen=True)
 class BacktestDefinition:
     """The settings that a backtest was made with.
@@ -85,11 +92,14 @@ class BacktestResult:
             return None
         return statistic.summary.mean_return - baseline.summary.mean_return
 
-    def band_validation(self, variant: TimingVariant, horizon: int, regime: Regime) -> float | None:
-        """Return whether higher rating bands had higher mean returns, from -1 to 1.
+    def band_validation(
+        self, variant: TimingVariant, horizon: int, regime: Regime, measure: BandMeasure
+    ) -> float | None:
+        """Return whether higher rating bands did better by a measure, from -1 to 1.
 
         It is the rank correlation of the bands that have enough cases; None if they are
-        fewer than three.
+        fewer than three, or if the backtest was stored without the measure.
         """
         bands = self.select(band_subjects(variant, self.definition.band_width), horizon, regime)
-        return rank_correlation([band.summary.mean_return for band in bands if band.enough_cases])
+        values = [getattr(band.summary, measure) for band in bands if band.enough_cases]
+        return rank_correlation([value for value in values if value is not None])

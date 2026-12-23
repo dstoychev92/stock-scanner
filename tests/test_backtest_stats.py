@@ -1,10 +1,12 @@
 """Subjects, the statistics of labelled cases, and how the results are named."""
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from stock_scanner.backtest.result import BacktestDefinition, Regime
+from stock_scanner.backtest.result import BacktestDefinition, BandMeasure, Regime
 from stock_scanner.backtest.stats import Cases, rank_correlation, summarise
 from stock_scanner.backtest.subjects import (
     BASELINE,
@@ -19,7 +21,12 @@ from stock_scanner.backtest.subjects import (
     group_subjects,
     signal_partitions,
 )
-from stock_scanner.backtest.texts import regime_name, subject_name, too_few_cases_text
+from stock_scanner.backtest.texts import (
+    measure_name,
+    regime_name,
+    subject_name,
+    too_few_cases_text,
+)
 from stock_scanner.rating import TimingVariant, group_scores
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
 
@@ -41,7 +48,7 @@ def test_summary_per_label() -> None:
     cases = Cases(
         returns=returns,
         drops=np.array([-0.6, -0.2, 0, 0, -0.1, 0]),
-        benchmark_returns=np.array([0.1, np.nan, 0.3, 0.1, np.nan, 0.1]),
+        benchmark_returns=np.array([0.1, np.nan, 0.3, 0.05, np.nan, 0.1]),
         rows=np.arange(6),
         columns=np.array([0, 1, 1, 0, 1, 2]),
     )
@@ -51,9 +58,14 @@ def test_summary_per_label() -> None:
     assert first.median_return == pytest.approx(0.05)
     assert first.positive_share == 0.5  # zero is not positive
     assert first.mean_drop == pytest.approx(-0.7 / 4)
-    assert first.benchmark_mean_return == pytest.approx(0.5 / 3)  # over the known ones
+    # The case with a return of 0.2 has no benchmark return, so three cases are left.
+    assert first.benchmark_mean_return == pytest.approx(0.45 / 3)
+    assert first.mean_excess_return == pytest.approx((-0.6 - 0.3 + 0.05) / 3)
+    assert first.beat_benchmark_share == pytest.approx(1 / 3)
     assert (empty.cases, empty.stocks, empty.mean_return, empty.median_return) == (0, 0, None, None)
+    assert (empty.mean_excess_return, empty.beat_benchmark_share) == (None, None)
     assert (second.median_return, second.benchmark_mean_return) == (-0.1, None)
+    assert (second.mean_excess_return, second.beat_benchmark_share) == (None, None)
     assert (single.cases, single.median_return) == (1, 0.3)
     # Cases with a negative label count nowhere.
     [only] = summarise(cases, np.array([0, NO_SUBJECT, NO_SUBJECT, 0, NO_SUBJECT, 0]), 1)
@@ -63,7 +75,8 @@ def test_summary_per_label() -> None:
 def test_rounding_errors_are_not_gains() -> None:
     one = np.zeros(1, dtype=int)
     cases = Cases(np.array([2e-16]), np.zeros(1), np.zeros(1), one, one)
-    assert summarise(cases, one, 1)[0].positive_share == 0
+    [summary] = summarise(cases, one, 1)
+    assert (summary.positive_share, summary.beat_benchmark_share) == (0, 0)
 
 
 @pytest.mark.parametrize(
@@ -143,5 +156,10 @@ def test_other_names() -> None:
         "All days",
         "Days with market conditions at or above 50",
         "Days with market conditions below 50",
+    ]
+    other_index = replace(DEFINITION, benchmark="QQQ")
+    assert [measure_name(measure, other_index) for measure in BandMeasure] == [
+        "mean return",
+        "return over QQQ in the same days",
     ]
     assert too_few_cases_text(DEFINITION) == "fewer than 30 cases"

@@ -40,7 +40,11 @@ class Summary:
         median_return: The middle return.
         positive_share: Share of the cases with a return above zero.
         mean_drop: Mean of the largest drops inside the windows, zero or negative.
-        benchmark_mean_return: Mean return of the benchmark over the same windows.
+        benchmark_mean_return: Mean return of the benchmark over the same windows. This
+            and what follows leave out cases for which the benchmark's return is unknown.
+        mean_excess_return: Mean of each return minus the benchmark's over its window.
+            None also in backtests stored before it was recorded, like the next.
+        beat_benchmark_share: Share of the cases with a higher return than the benchmark.
     """
 
     cases: int
@@ -50,6 +54,8 @@ class Summary:
     positive_share: float | None
     mean_drop: float | None
     benchmark_mean_return: float | None
+    mean_excess_return: float | None
+    beat_benchmark_share: float | None
 
 
 def summarise(cases: Cases, labels: np.ndarray, count: int) -> list[Summary]:
@@ -65,6 +71,9 @@ def summarise(cases: Cases, labels: np.ndarray, count: int) -> list[Summary]:
     if not wanted.all():
         cases, labels = cases.where(wanted), labels[wanted]
     numbers = np.bincount(labels, minlength=count)
+
+    excess = cases.returns - cases.benchmark_returns
+    beat = np.where(np.isfinite(excess), without_rounding_errors(excess) > 0, np.nan)
 
     def mean(values: np.ndarray) -> np.ndarray:
         known = np.isfinite(values)
@@ -82,6 +91,8 @@ def summarise(cases: Cases, labels: np.ndarray, count: int) -> list[Summary]:
         "positive_share": mean(without_rounding_errors(cases.returns) > 0),
         "mean_drop": mean(cases.drops),
         "benchmark_mean_return": mean(cases.benchmark_returns),
+        "mean_excess_return": mean(excess),
+        "beat_benchmark_share": mean(beat),
     }
     return [
         Summary(**{name: plain_value(values[label]) for name, values in columns.items()})

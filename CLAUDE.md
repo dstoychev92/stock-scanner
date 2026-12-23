@@ -114,7 +114,7 @@ uv run python -m stock_scanner.cli scan show          # the latest stored scan a
 uv run python -m stock_scanner.cli backtest run       # backtest the cached prices and store it, no scan
     --preset NAME               # another preset than the configured one
 uv run python -m stock_scanner.cli backtest show      # the latest stored backtest as a table
-    --kind signals              # or groups (combinations) or ratings (bands, with their validation)
+    --kind signals              # or groups (combinations) or ratings (bands, with both validation numbers)
     --horizon 20                # sessions after the day of the signal: 5, 20 or 60
     --regime all                # or market_high, market_low: days by market conditions
     --date YYYY-MM-DD           # the newest backtest as of that date

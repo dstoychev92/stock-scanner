@@ -11,7 +11,7 @@ import pandas as pd
 from stock_scanner.analysis import ScanError
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.server import serve
-from stock_scanner.backtest.result import BacktestResult, Regime, Statistic
+from stock_scanner.backtest.result import BacktestResult, BandMeasure, Regime, Statistic
 from stock_scanner.backtest.subjects import (
     BASELINE,
     BENCHMARK,
@@ -21,6 +21,7 @@ from stock_scanner.backtest.subjects import (
 )
 from stock_scanner.backtest.texts import (
     BACKTEST_NOTES,
+    measure_name,
     regime_name,
     subject_name,
     too_few_cases_text,
@@ -442,21 +443,23 @@ _BACKTEST_TABLES = {
 def _print_validation(
     result: BacktestResult, variant: TimingVariant, horizon: int, regime: Regime
 ) -> None:
-    correlation = result.band_validation(variant, horizon, regime)
-    text = "unknown, too few bands" if correlation is None else f"{rounded(correlation, 2):+.2f}"
     print(
-        f"Did higher bands of {VARIANTS[variant].name} do better? Rank correlation {text} "
-        "(+1 always, -1 the opposite)"
+        f"Did higher bands of {VARIANTS[variant].name} do better? "
+        "Rank correlation (+1 always, -1 the opposite)"
     )
+    for measure in BandMeasure:
+        value = result.band_validation(variant, horizon, regime, measure)
+        text = "unknown" if value is None else f"{rounded(value, 2):+.2f}"
+        print(f"  by {measure_name(measure, result.definition)}: {text}")
 
 
 def _print_statistics(result: BacktestResult, statistics: Sequence[Statistic]) -> None:
     names = [subject_name(statistic.subject, result.definition) for statistic in statistics]
     width = max(map(len, names), default=0)
-    print(
-        f"{'':<{width}} {'Cases':>10} {'Stocks':>7} {'Mean':>9} {'vs base':>9} {'Median':>9} "
-        f"{'Positive':>9} {'Drop':>9} {result.definition.benchmark:>9}"
-    )
+    benchmark = result.definition.benchmark
+    headings = ["Mean", "vs base", f"vs {benchmark}", "Median", "Positive", f"Beat {benchmark}"]
+    headings += ["Drop", benchmark]
+    print(f"{'':<{width}} {'Cases':>10} {'Stocks':>7}", " ".join(f"{h:>9}" for h in headings))
     for name, statistic in zip(names, statistics, strict=True):
         summary = statistic.summary
         line = f"{name:<{width}} {summary.cases:>10,} {summary.stocks:>7,}"
@@ -466,8 +469,10 @@ def _print_statistics(result: BacktestResult, statistics: Sequence[Statistic]) -
         figures = [
             _percent(summary.mean_return, sign="+"),
             _percent(result.mean_over_baseline(statistic), sign="+"),
+            _percent(summary.mean_excess_return, sign="+"),
             _percent(summary.median_return, sign="+"),
             _percent(summary.positive_share),
+            _percent(summary.beat_benchmark_share),
             _percent(summary.mean_drop),
             _percent(summary.benchmark_mean_return, sign="+"),
         ]

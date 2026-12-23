@@ -101,6 +101,11 @@ CREATE TABLE backtest_statistics (
     UNIQUE (run_id, subject_kind, subject_key, horizon, regime)
 );
 """,
+    # The comparison with the benchmark per case. Rows stored before this step have none.
+    """
+ALTER TABLE backtest_statistics ADD COLUMN mean_excess_return REAL;
+ALTER TABLE backtest_statistics ADD COLUMN beat_benchmark_share REAL;
+""",
 ]
 
 

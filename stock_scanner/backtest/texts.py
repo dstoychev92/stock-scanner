@@ -1,6 +1,6 @@
 """What the parts of a backtest are called, and what every display of it must say."""
 
-from stock_scanner.backtest.result import BacktestDefinition, Regime
+from stock_scanner.backtest.result import BacktestDefinition, BandMeasure, Regime
 from stock_scanner.backtest.subjects import Subject, SubjectKind, band_limits, groups_of
 from stock_scanner.rating import MAX_RATING
 from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
@@ -42,6 +42,14 @@ def regime_name(regime: Regime, definition: BacktestDefinition) -> str:
         Regime.MARKET_HIGH: f"Days with market conditions at or above {threshold}",
         Regime.MARKET_LOW: f"Days with market conditions below {threshold}",
     }[regime]
+
+
+def measure_name(measure: BandMeasure, definition: BacktestDefinition) -> str:
+    """Return how a measure that ranks rating bands is called on the screens."""
+    return {
+        BandMeasure.MEAN_RETURN: "mean return",
+        BandMeasure.MEAN_EXCESS_RETURN: f"return over {definition.benchmark} in the same days",
+    }[measure]
 
 
 def too_few_cases_text(definition: BacktestDefinition) -> str:

@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from stock_scanner.analysis import UniverseAnalysis, analyse_bars
-from stock_scanner.backtest.result import BacktestResult, Regime, Statistic
+from stock_scanner.backtest.result import BacktestResult, BandMeasure, Regime, Statistic
 from stock_scanner.backtest.run import run_backtest
 from stock_scanner.backtest.stats import Summary
 from stock_scanner.backtest.subjects import (
@@ -31,6 +31,7 @@ from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals
 from stock_scanner.storage import app_store
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.sqlite import open_database
 from tests.helpers import bars_from_closes, tune
 from tests.test_universe_signals import random_bars
 
@@ -90,14 +91,27 @@ def figures(result: BacktestResult, subject: Subject, regime: Regime = ALL) -> l
 
 def test_statistics_by_hand(short: Settings) -> None:
     result = run_backtest(tiny_analysis(short), short)
-    # Cases, stocks, mean, median, share positive, mean drop, mean of the index.
-    assert figures(result, BASELINE) == pytest.approx([7, 2, -0.1 / 7, 0, 2 / 7, -0.7 / 7, 0.4 / 7])
-    assert figures(result, BENCHMARK) == pytest.approx([4, 1, 0.05, 0.05, 0.5, 0, 0.05])
-    assert figures(result, T1) == pytest.approx([3, 2, 0.4 / 3, 0.1, 2 / 3, -0.2 / 3, 0.1])
+    # Cases, stocks, mean, median, share positive, mean drop, mean of the index, mean of the
+    # return over the index, share above the index.
+    assert figures(result, BASELINE) == pytest.approx(
+        [7, 2, -0.1 / 7, 0, 2 / 7, -0.7 / 7, 0.4 / 7, -0.5 / 7, 1 / 7]
+    )
+    assert figures(result, BENCHMARK) == pytest.approx([4, 1, 0.05, 0.05, 0.5, 0, 0.05, 0, 0])
+    assert figures(result, T1) == pytest.approx(
+        [3, 2, 0.4 / 3, 0.1, 2 / 3, -0.2 / 3, 0.1, 0.1 / 3, 1 / 3]
+    )
     # Its only day is one on which the stock fails a filter.
-    assert figures(result, B1) == [0, 0, None, None, None, None, None]
+    assert figures(result, B1) == [0, 0, *[None] * 7]
     assert (result.as_of, result.preset) == (DATES[-1].date(), "tiny")
     assert result.created_at.tzinfo == UTC
+
+
+def test_a_case_without_a_benchmark_return(short: Settings) -> None:
+    analysis = tiny_analysis(short)
+    # Without the index bar of day 1 the cases of day 0 cannot be compared, but still count.
+    gap = analysis.benchmark_bars.drop(DATES[1])
+    result = run_backtest(replace(analysis, benchmark_bars=gap), short)
+    assert figures(result, T1) == pytest.approx([3, 2, 0.4 / 3, 0.1, 2 / 3, -0.2 / 3, 0.1, -0.3, 0])
 
 
 def test_difference_from_the_baseline(short: Settings) -> None:
@@ -168,9 +182,10 @@ def test_windows_end_by_the_as_of_date(short: Settings) -> None:
 
 
 def with_band_means(result: BacktestResult, means: list[tuple[float, bool]]) -> BacktestResult:
+    """Return bands with these mean returns; those over the index are in the opposite order."""
     bands = band_subjects(TimingVariant.BEST_ENTRY, 10)
     statistics = [
-        Statistic(band, 2, ALL, Summary(9, 1, mean, mean, 0.5, 0.0, 0.0), enough)
+        Statistic(band, 2, ALL, Summary(9, 1, mean, mean, 0.5, 0.0, 0.0, -mean, 0.5), enough)
         for band, (mean, enough) in zip(bands, means, strict=False)
     ]
     return replace(result, statistics=statistics)
@@ -190,9 +205,15 @@ def test_band_validation(
     short: Settings, means: list[tuple[float, bool]], expected: float | None
 ) -> None:
     result = with_band_means(run_backtest(tiny_analysis(short), short), means)
-    value = result.band_validation(TimingVariant.BEST_ENTRY, 2, ALL)
-    assert value == (None if expected is None else pytest.approx(expected))
-    assert result.band_validation(TimingVariant.ALL_GROUPS, 2, ALL) is None
+    best = (TimingVariant.BEST_ENTRY, 2, ALL)
+    by_return = result.band_validation(*best, BandMeasure.MEAN_RETURN)
+    over_index = result.band_validation(*best, BandMeasure.MEAN_EXCESS_RETURN)
+    if expected is None:
+        assert by_return is over_index is None
+    else:
+        assert (by_return, over_index) == pytest.approx((expected, -expected))
+    for measure in BandMeasure:
+        assert result.band_validation(TimingVariant.ALL_GROUPS, 2, ALL, measure) is None
 
 
 # THE STAGE CHECK: nothing that happens after a date changes what was computed for it.
@@ -296,7 +317,13 @@ def test_no_look_ahead_in_the_whole_analysis(settings: Settings, seed: int) -> N
     signals = result.select(signal_subjects(), 20, ALL)
     assert sum(statistic.summary.cases > 0 for statistic in signals) >= 12
     assert all(result.select([BASELINE], 60, regime)[0].enough_cases for regime in Regime)
-    assert result.band_validation(TimingVariant.BEST_ENTRY, 20, ALL) is not None
+    for measure in BandMeasure:
+        assert result.band_validation(TimingVariant.BEST_ENTRY, 20, ALL, measure) is not None
+    # The comparison with the benchmark is among the compared figures.
+    for statistic in signals:
+        if statistic.summary.cases:
+            assert statistic.summary.mean_excess_return not in (None, 0)
+            assert statistic.summary.beat_benchmark_share is not None
 
 
 # Storage
@@ -363,3 +390,38 @@ def test_the_previous_schema_is_upgraded_and_keeps_its_scans(
     assert upgraded.latest_scan() == scan
     assert upgraded.latest_backtest() is None
     upgraded.close()
+
+
+def test_a_backtest_stored_before_the_comparison_still_loads(tmp_path: Path) -> None:
+    path = tmp_path / "old.sqlite"
+    old = open_database(path, app_store._MIGRATIONS[:3])
+    old.execute(
+        "INSERT INTO backtest_runs VALUES"
+        " (1, '2024-06-14', '2024-06-15T08:00:00+00:00', 'small', '[5]', 10, 30, 50.0, 'SPY')"
+    )
+    old.executemany(
+        "INSERT INTO backtest_statistics VALUES"
+        " (?, 1, 'band', ?, 5, 'all', 40, 3, ?, 0.02, 0.5, -0.05, 0.01, 1)",
+        [(number, f"best_entry:{10 * number}", number / 100) for number in (1, 2, 3)],
+    )
+    old.commit()
+    old.close()
+
+    store = AppStore(path)
+    result = store.latest_backtest()
+    store.close()
+    assert result is not None
+    assert [vars(statistic.summary) for statistic in result.statistics][0] == {
+        "cases": 40,
+        "stocks": 3,
+        "mean_return": 0.01,
+        "median_return": 0.02,
+        "positive_share": 0.5,
+        "mean_drop": -0.05,
+        "benchmark_mean_return": 0.01,
+        "mean_excess_return": None,
+        "beat_benchmark_share": None,
+    }
+    best = (TimingVariant.BEST_ENTRY, 5, ALL)
+    assert result.band_validation(*best, BandMeasure.MEAN_RETURN) == pytest.approx(1)
+    assert result.band_validation(*best, BandMeasure.MEAN_EXCESS_RETURN) is None
