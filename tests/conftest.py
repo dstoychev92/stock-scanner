@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,3 +19,17 @@ def store(tmp_path: Path) -> Iterator[PriceStore]:
     price_store = PriceStore(tmp_path / "prices.sqlite")
     yield price_store
     price_store.close()
+
+
+@pytest.fixture
+def restore_logging() -> Iterator[None]:
+    """Undo what `setup_logging` does to the root logger."""
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    yield
+    for handler in root.handlers[:]:
+        if handler not in handlers:
+            root.removeHandler(handler)
+            handler.close()
+    root.handlers[:] = handlers
+    root.setLevel(level)
