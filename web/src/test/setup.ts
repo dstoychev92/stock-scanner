@@ -10,3 +10,18 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
 })
+
+// Missing in jsdom, and used by the components from shadcn/ui.
+Element.prototype.hasPointerCapture = () => false
+Element.prototype.scrollIntoView = () => undefined
+globalThis.ResizeObserver = class {
+  observe() {
+    // Nothing ever changes its size.
+  }
+  unobserve() {
+    // See observe.
+  }
+  disconnect() {
+    // See observe.
+  }
+}
