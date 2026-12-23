@@ -1,0 +1,41 @@
+[project]
+name = "stock-scanner"
+version = "0.1.0"
+description = "Personal end-of-day stock scanner: a research aid, not financial advice."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "exchange-calendars>=4.13.4",
+    "lxml>=6.2.1",
+    "numpy>=2.4.6",
+    "pandas>=3.1.2",
+    "pydantic>=2.14.4",
+    "requests>=2.34.2",
+    "yfinance>=1.9.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "D", "ANN"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]

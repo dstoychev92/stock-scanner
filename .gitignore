@@ -6,7 +6,7 @@
 # Runtime data: nothing under data/ is ever committed.
 # This covers the local database, the price cache, the history log,
 # portfolio data, the AI paper-trading ledgers, the lessons file and logs.
-data/
+/data/
 *.sqlite
 *.sqlite3
 *.sqlite-journal
