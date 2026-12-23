@@ -1,0 +1,50 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from stock_scanner.config import REPO_ROOT, Settings, load_settings
+
+
+def load_with(tmp_path: Path, text: str) -> Settings:
+    local = tmp_path / "local.toml"
+    local.write_text(text)
+    return load_settings(local_path=local)
+
+
+def test_defaults_load(settings: Settings) -> None:
+    assert settings.universe.preset == "sp1500"
+    assert settings.universe.reference_tickers == ["SPY", "^VIX"]
+    assert settings.prices.history_years == 10
+    assert settings.market.calendar == "XNYS"
+    assert settings.storage.price_db == REPO_ROOT / "data" / "prices.sqlite"
+
+
+def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settings) -> None:
+    changed = load_with(tmp_path, "[prices]\nhistory_years = 5\n[prices.retry]\nmax_attempts = 2\n")
+    assert changed.prices.history_years == 5
+    assert changed.prices.retry.max_attempts == 2
+    assert changed.prices.retry.multiplier == settings.prices.retry.multiplier
+    assert changed.prices.batch_size == settings.prices.batch_size
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[prices]\nhistory_years = 7\n",
+        "[prices]\nbatch_size = 0\n",
+        "[prices]\nbatch_sise = 10\n",
+        '[universe]\npreset = "unknown"\n',
+    ],
+)
+def test_invalid_values_are_rejected(tmp_path: Path, text: str) -> None:
+    with pytest.raises(ValidationError):
+        load_with(tmp_path, text)
+
+
+def test_backoff_grows_up_to_the_maximum(tmp_path: Path) -> None:
+    retry = load_with(
+        tmp_path,
+        "[prices.retry]\nbase_delay_seconds = 2\nmultiplier = 3\nmax_delay_seconds = 10\n",
+    ).prices.retry
+    assert [retry.delay_before_retry(n) for n in (1, 2, 3)] == [2, 6, 10]
