@@ -20,6 +20,7 @@ import {
 import type { ExcludedStock, ScanRow } from "@/api/types"
 import { cn } from "@/lib/utils"
 
+import { SelectedRowContext } from "./selectedRow"
 import { features } from "./tableFeatures"
 
 const ROW_HEIGHT = 36
@@ -259,7 +260,9 @@ function StockRowContent<T extends ScanRow | ExcludedStock>({
             cell.column.columnDef.meta?.className
           )}
         >
-          <FlexRender cell={cell} />
+          <SelectedRowContext value={isSelected}>
+            <FlexRender cell={cell} />
+          </SelectedRowContext>
         </td>
       ))}
     </tr>

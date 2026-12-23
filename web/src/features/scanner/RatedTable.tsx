@@ -153,7 +153,7 @@ function ratedColumns(
       cell: ({ row }) => (
         <SignalTags signals={meta.signals} active={row.original.signals} />
       ),
-      meta: { className: "hidden w-44 @xl:table-cell @5xl:w-64" },
+      meta: { className: "hidden w-40 @xl:table-cell @5xl:w-64" },
     },
   ]
 }
