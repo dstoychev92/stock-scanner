@@ -10,7 +10,9 @@ from stock_scanner.config import Settings
 from stock_scanner.rating import (
     ENTRY,
     VARIANTS,
+    AdjustedRating,
     TimingVariant,
+    adjusted_rating,
     best_entry_group,
     buy_rating,
     entry_score,
@@ -222,3 +224,17 @@ def test_rating_color(settings: Settings, rating: float | None, color: str | Non
 
 def test_both_variants_are_described() -> None:
     assert [VARIANTS[variant].name for variant in TimingVariant] == ["All groups", "Best entry"]
+
+
+@pytest.mark.parametrize(
+    ("base", "points", "final"),
+    [(78.0, -10, 68.0), (59.7, 0, 59.7), (95.5, 15, 100.0), (4.0, -15, 0.0)],
+)
+def test_the_news_adjustment_stays_on_the_scale(base: float, points: int, final: float) -> None:
+    assert adjusted_rating(base, points, -15, 15) == AdjustedRating(base, points, final)
+
+
+@pytest.mark.parametrize("points", [-16, 16])
+def test_an_adjustment_outside_its_limits_is_refused(points: int) -> None:
+    with pytest.raises(ValueError, match="not between -15 and 15"):
+        adjusted_rating(50.0, points, -15, 15)
