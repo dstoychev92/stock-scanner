@@ -16,14 +16,19 @@ import type { ChartColors } from "./chartColors"
 
 const PRICE_SHARE = 4
 const VOLUME_SHARE = 1
-// Room beside the newest bar for the names of the price levels.
-const LEVEL_NAME_WIDTH = 86
+// Keeps the newest bar off the price axis.
+const SPACE_AFTER_LAST_BAR = 12
+
+/** How the lines of the price levels look, in the order of the levels. */
+export const LEVEL_STYLES = [
+  { lineStyle: LineStyle.LargeDashed, dashes: "6 6" },
+  { lineStyle: LineStyle.Dashed, dashes: "2 2" },
+  { lineStyle: LineStyle.SparseDotted, dashes: "1 4" },
+] as const
 
 interface DrawChartOptions {
   chart: Chart
   colors: ChartColors
-  /** The names of the price levels by their id. */
-  levelNames: Map<string, string>
   /** Gets the position of the bar under the crosshair; null when it leaves the chart. */
   onHover: (index: number | null) => void
 }
@@ -31,10 +36,9 @@ interface DrawChartOptions {
 /** Fills the element with the chart and keeps to its size. `remove()` it at the end. */
 export function drawChart(
   element: HTMLElement,
-  { chart, colors, levelNames, onHover }: DrawChartOptions
+  { chart, colors, onHover }: DrawChartOptions
 ): IChartApi {
   const { bars, averages, levels } = chart
-  const hasLevels = Object.values(levels).some((price) => price !== null)
   const api = createChart(element, {
     autoSize: true,
     layout: {
@@ -42,6 +46,8 @@ export function drawChart(
       textColor: colors.text,
       fontFamily: getComputedStyle(element).fontFamily,
       fontSize: 11,
+      // The page has the link to TradingView that the licence asks for instead.
+      attributionLogo: false,
       panes: { separatorColor: colors.grid, enableResize: false },
     },
     grid: {
@@ -51,7 +57,7 @@ export function drawChart(
     rightPriceScale: { borderVisible: false },
     timeScale: {
       borderColor: colors.grid,
-      rightOffsetPixels: hasLevels ? LEVEL_NAME_WIDTH : 0,
+      rightOffsetPixels: SPACE_AFTER_LAST_BAR,
     },
     crosshair: { mode: CrosshairMode.Magnet },
     // The range buttons choose what is shown; the wheel scrolls the panel.
@@ -92,17 +98,17 @@ export function drawChart(
     )
   })
 
-  for (const [id, price] of Object.entries(levels)) {
-    if (price === null) continue
+  // Without titles, which would cover the newest candles: the legend names the lines.
+  Object.values(levels).forEach((price, position) => {
+    if (price === null) return
     candles.createPriceLine({
       price,
-      title: levelNames.get(id) ?? id,
       color: colors.level,
       lineWidth: 1,
-      lineStyle: LineStyle.Dashed,
+      lineStyle: LEVEL_STYLES[position % LEVEL_STYLES.length]?.lineStyle,
       axisLabelVisible: true,
     })
-  }
+  })
 
   const volume = api.addSeries(
     HistogramSeries,

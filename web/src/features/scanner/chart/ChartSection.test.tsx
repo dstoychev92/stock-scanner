@@ -20,6 +20,7 @@ type HoverHandler = (event: { time?: string; logical?: number }) => void
 /** What the page asked the chart library to draw, for the newest chart. */
 const drawn = vi.hoisted(() => ({
   series: [] as { type: string; data: unknown[]; levels: unknown[] }[],
+  options: {},
   hover: undefined as HoverHandler | undefined,
   removed: 0,
 }))
@@ -28,9 +29,10 @@ vi.mock("lightweight-charts", () => ({
   CandlestickSeries: "candles",
   HistogramSeries: "histogram",
   LineSeries: "line",
-  LineStyle: { Dashed: 2 },
+  LineStyle: { Dashed: 2, LargeDashed: 3, SparseDotted: 4 },
   CrosshairMode: { Magnet: 1 },
-  createChart: () => {
+  createChart: (_element: unknown, options: object) => {
+    drawn.options = options
     drawn.series = []
     return {
       addSeries: (type: string) => {
@@ -99,11 +101,23 @@ it("draws the bars, averages, volume and levels of the API", async () => {
   ])
   expect(volume?.data[1]).toEqual({ time: "2026-12-18", value: 2_000_000 })
   expect(candles?.levels).toMatchObject([
-    { title: "Swing low", price: 9.25 },
-    { title: "Swing high", price: 13.5 },
+    { price: 9.25, lineStyle: 3 },
+    { price: 13.5, lineStyle: 2 },
   ])
+  // Named beside the chart: a title would cover the newest candles.
+  for (const level of candles?.levels ?? []) {
+    expect(level).not.toHaveProperty("title")
+  }
+  expect(screen.getByRole("group", { name: "Price levels" })).toHaveTextContent(
+    /^Swing low9.25Swing high13.50$/
+  )
   expect(screen.getByText(/^Daily bars/)).toHaveTextContent(
     "adjusted for splits and dividends"
+  )
+  expect(drawn.options).toMatchObject({ layout: { attributionLogo: false } })
+  expect(screen.getByRole("link", { name: /TradingView/ })).toHaveAttribute(
+    "href",
+    "https://www.tradingview.com/"
   )
 })
 

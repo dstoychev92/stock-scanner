@@ -40,6 +40,18 @@ export function ChartSection({ ticker, meta }: ChartSectionProps) {
           closed at or above their open. Prices are adjusted for splits and
           dividends.
         </p>
+        {/* The notice and the link that the licence of the chart library asks for. */}
+        <p className="text-xs text-muted-foreground">
+          <a
+            href="https://www.tradingview.com/"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            TradingView Lightweight Charts™
+          </a>{" "}
+          © 2025 TradingView, Inc.
+        </p>
       </div>
     )
   } else if (chart || isNotFound(query.error)) {
@@ -91,7 +103,7 @@ function Note({ children, isError = false }: NoteProps) {
   return (
     <div
       role={isError ? "alert" : "status"}
-      className="flex h-96 flex-col items-center justify-center gap-2 border text-center text-muted-foreground"
+      className="flex h-120 flex-col items-center justify-center gap-2 border text-center text-muted-foreground"
     >
       {children}
     </div>

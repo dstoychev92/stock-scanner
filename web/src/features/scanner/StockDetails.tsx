@@ -92,8 +92,8 @@ export function StockDetails({
             Beside each rating: change over {scan.change_sessions} sessions.
           </p>
         </section>
-        <RatingBreakdown row={row} meta={meta} />
         <ChartSection ticker={row.ticker} meta={meta} />
+        <RatingBreakdown row={row} meta={meta} />
         <section aria-label="Indicator values">
           <h3 className="font-semibold">Indicator values</h3>
           <DefinitionRows
