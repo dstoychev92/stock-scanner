@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from stock_scanner.config import REPO_ROOT, Settings, load_settings
+from stock_scanner.config import REPO_ROOT, ChartSettings, Settings, load_settings
 
 
 def load_with(tmp_path: Path, text: str) -> Settings:
@@ -45,6 +45,8 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "[market_conditions.weights]\nindex_trend = 0\nbreadth = 0\nhighs_lows = 0\n"
         "volatility = 0\n",
         "[scan]\nmin_date_coverage = 1.1\n",
+        '[app]\nhost = "0.0.0.0"\n',
+        "[app.charts.ranges.2y]\nname = 'x'\nmonths = 24\ninterval = 'day'\n",
     ],
 )
 def test_invalid_values_are_rejected(tmp_path: Path, text: str) -> None:
@@ -58,3 +60,10 @@ def test_backoff_grows_up_to_the_maximum(tmp_path: Path) -> None:
         "[prices.retry]\nbase_delay_seconds = 2\nmultiplier = 3\nmax_delay_seconds = 10\n",
     ).prices.retry
     assert [retry.delay_before_retry(n) for n in (1, 2, 3)] == [2, 6, 10]
+
+
+def test_every_chart_range_needs_settings(settings: Settings) -> None:
+    ranges = settings.app.charts.model_dump()["ranges"]
+    del ranges["5y"]
+    with pytest.raises(ValidationError, match="5y"):
+        ChartSettings(weekly_averages=[10], ranges=ranges)

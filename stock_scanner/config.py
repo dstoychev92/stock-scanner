@@ -1,8 +1,9 @@
 """Typed application settings, loaded from TOML files."""
 
 import tomllib
+from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
     AfterValidator,
@@ -301,6 +302,46 @@ class LoggingSettings(_Section):
     backup_count: int = Field(ge=0)
 
 
+ChartRangeId = Literal["3m", "1y", "5y", "10y"]
+
+
+class ChartInterval(StrEnum):
+    """The time that one bar of a price chart covers."""
+
+    DAY = "day"
+    WEEK = "week"
+
+
+class ChartRangeSettings(_Section):
+    """One selectable range of the price chart."""
+
+    name: str
+    months: int = Field(ge=1)
+    interval: ChartInterval
+
+
+class ChartSettings(_Section):
+    """The price chart."""
+
+    weekly_averages: list[Annotated[int, Field(ge=1)]]
+    ranges: dict[ChartRangeId, ChartRangeSettings]
+
+    @model_validator(mode="after")
+    def _every_range_defined(self) -> "ChartSettings":
+        missing = set(get_args(ChartRangeId)) - set(self.ranges)
+        if missing:
+            raise ValueError(f"chart ranges without settings: {sorted(missing)}")
+        return self
+
+
+class AppSettings(_Section):
+    """The local web app. It has no login, so only this computer may reach it."""
+
+    host: Literal["127.0.0.1", "localhost"]
+    port: int = Field(ge=1, le=65535)
+    charts: ChartSettings
+
+
 class CliSettings(_Section):
     """Command line output."""
 
@@ -322,6 +363,7 @@ class Settings(_Section):
     storage: StorageSettings
     logging: LoggingSettings
     cli: CliSettings
+    app: AppSettings
 
     @model_validator(mode="after")
     def _volatility_index_is_downloaded(self) -> "Settings":
