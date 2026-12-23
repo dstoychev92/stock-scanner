@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from stock_scanner.analysis import UniverseAnalysis, analyse_bars
+from stock_scanner.backtest.regimes import regime_of_day
 from stock_scanner.backtest.result import BacktestResult, BandMeasure, Regime, Statistic
 from stock_scanner.backtest.run import run_backtest
 from stock_scanner.backtest.stats import Summary
@@ -22,6 +23,13 @@ from stock_scanner.backtest.subjects import (
     band_subjects,
     group_subjects,
     signal_subjects,
+)
+from stock_scanner.backtest.texts import check_text
+from stock_scanner.backtest.validation import (
+    CheckOutcome,
+    Verdict,
+    check_rating,
+    correlation_verdict,
 )
 from stock_scanner.config import Settings
 from stock_scanner.market_conditions import MARKET_COLUMNS
@@ -96,7 +104,8 @@ def test_statistics_by_hand(short: Settings) -> None:
     assert figures(result, BASELINE) == pytest.approx(
         [7, 2, -0.1 / 7, 0, 2 / 7, -0.7 / 7, 0.4 / 7, -0.5 / 7, 1 / 7]
     )
-    assert figures(result, BENCHMARK) == pytest.approx([4, 1, 0.05, 0.05, 0.5, 0, 0.05, 0, 0])
+    # The index is not compared with itself.
+    assert figures(result, BENCHMARK) == pytest.approx([4, 1, 0.05, 0.05, 0.5, 0, 0.05, None, None])
     assert figures(result, T1) == pytest.approx(
         [3, 2, 0.4 / 3, 0.1, 2 / 3, -0.2 / 3, 0.1, 0.1 / 3, 1 / 3]
     )
@@ -214,6 +223,84 @@ def test_band_validation(
         assert (by_return, over_index) == pytest.approx((expected, -expected))
     for measure in BandMeasure:
         assert result.band_validation(TimingVariant.ALL_GROUPS, 2, ALL, measure) is None
+
+
+@pytest.mark.parametrize(
+    ("correlation", "verdict"),
+    [
+        (0.5, Verdict.BETTER),
+        (0.49999999999999994, Verdict.BETTER),
+        (0.49, Verdict.UNCLEAR),
+        (-0.49, Verdict.UNCLEAR),
+        (-0.5, Verdict.WORSE),
+        (None, Verdict.UNKNOWN),
+    ],
+)
+def test_verdict_at_its_limits(correlation: float | None, verdict: Verdict) -> None:
+    assert correlation_verdict(correlation, 0.5) == verdict
+
+
+@pytest.mark.parametrize(
+    ("means", "over_index", "outcome", "sentence"),
+    [
+        (
+            [0.01, 0.02, 0.03],
+            [0.01, 0.02, 0.03],
+            CheckOutcome.CONFIRMED,
+            "Over 2 sessions, higher bands of Best entry did better by mean return and by "
+            "return over SPY in the same days.",
+        ),
+        (
+            [0.03, 0.02, 0.01],
+            [0.01, 0.02, 0.03],
+            CheckOutcome.NOT_CONFIRMED,
+            "Over 2 sessions, higher bands of Best entry did better by return over SPY in the "
+            "same days, but not by mean return.",
+        ),
+        (
+            [0.03, 0.02, 0.01],
+            [0.02, 0.01, 0.02],
+            CheckOutcome.NOT_CONFIRMED,
+            "Over 2 sessions, higher bands of Best entry did not do better, neither by mean "
+            "return nor by return over SPY in the same days.",
+        ),
+        (
+            [0.01, 0.02, 0.03],
+            [None, None, None],
+            CheckOutcome.UNKNOWN,
+            "Over 2 sessions, there are not enough bands of Best entry to tell if higher ones "
+            "do better.",
+        ),
+    ],
+)
+def test_check_of_a_rating(
+    short: Settings,
+    means: list[float],
+    over_index: list[float | None],
+    outcome: CheckOutcome,
+    sentence: str,
+) -> None:
+    bands = band_subjects(TimingVariant.BEST_ENTRY, 10)
+    result = run_backtest(tiny_analysis(short), short)
+    statistics = [
+        Statistic(band, 2, ALL, Summary(9, 1, mean, mean, 0.5, 0.0, 0.0, excess, 0.5), True)
+        for band, mean, excess in zip(bands, means, over_index, strict=False)
+    ]
+    result = replace(result, statistics=statistics)
+    check = check_rating(result, TimingVariant.BEST_ENTRY, 2, ALL, 0.5)
+    assert check.outcome == outcome
+    assert check_text(check, result.definition) == sentence
+    other = check_rating(result, TimingVariant.ALL_GROUPS, 2, ALL, 0.5)
+    assert other.outcome == CheckOutcome.UNKNOWN
+
+
+def test_regime_of_today() -> None:
+    assert [regime_of_day(score, 50) for score in (50, 49.99999999999999, 49.9, None)] == [
+        HIGH,
+        HIGH,
+        LOW,
+        None,
+    ]
 
 
 # THE STAGE CHECK: nothing that happens after a date changes what was computed for it.

@@ -1,6 +1,6 @@
 """What the backtest reports on, and which stock-days belong to each subject."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -89,6 +89,11 @@ def band_key(variant: TimingVariant, lower: int) -> str:
     return f"{variant}:{lower}"
 
 
+def band_variant(key: str) -> TimingVariant:
+    """Return the variant of the rating band with a key made by `band_key`."""
+    return TimingVariant(key.rpartition(":")[0])
+
+
 def band_limits(key: str, width: int) -> tuple[int, int]:
     """Return the lower and upper limit of the band with a key made by `band_key`."""
     lower = int(key.rpartition(":")[2])
@@ -135,7 +140,38 @@ def band_partition(variant: TimingVariant, rating: pd.DataFrame, width: int) -> 
     A band contains its lower limit but not its upper one; 100 is in the last band.
     """
     subjects = band_subjects(variant, width)
+    return Partition(subjects, _band_positions(rating.to_numpy(), width, len(subjects)))
+
+
+def _band_positions(ratings: np.ndarray, width: int, count: int) -> np.ndarray:
+    """Return the position of the band of each rating, `NO_SUBJECT` without a rating."""
     # Without the rounding, an average of 50 computed as 49.999999999999993 would be lower.
-    bands = np.floor(without_rounding_errors(rating.to_numpy()) / width)
-    labels = np.where(np.isnan(bands), NO_SUBJECT, np.minimum(bands, len(subjects) - 1))
-    return Partition(subjects, labels.astype(np.int8))
+    bands = np.floor(without_rounding_errors(ratings) / width)
+    positions = np.where(np.isnan(bands), NO_SUBJECT, np.minimum(bands, count - 1))
+    return positions.astype(np.int8)
+
+
+def stock_subjects(
+    group_scores: Mapping[str, float],
+    timing: Mapping[TimingVariant, float],
+    signals: Iterable[str],
+    band_width: int,
+) -> list[Subject]:
+    """Return the subjects that a rated stock belongs to on one day.
+
+    Args:
+        group_scores: Score per signal group; a score above zero means that a signal is
+            active. Other names in it are ignored.
+        timing: The timing rating of each variant.
+        signals: Ids of the active signals.
+        band_width: Points per rating band.
+
+    Returns:
+        The combination of groups, the band in each rating, then the active signals.
+    """
+    groups = {group for group in SignalGroup if group_scores[group] > 0}
+    subjects = [Subject(SubjectKind.GROUPS, group_key(groups))]
+    for variant, rating in timing.items():
+        bands = band_subjects(variant, band_width)
+        subjects.append(bands[_band_positions(np.array([rating]), band_width, len(bands))[0]])
+    return subjects + [Subject(SubjectKind.SIGNAL, signal) for signal in signals]

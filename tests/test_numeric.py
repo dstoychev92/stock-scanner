@@ -38,3 +38,21 @@ def test_rounded_takes_halves_up(value: float, whole: float, one_decimal: float)
     assert rounded(value) == whole
     assert rounded(value, 1) == one_decimal
     assert "-0" not in f"{rounded(-0.01, 1):+.1f}"
+
+
+# Fractions shown as percentages. The same values are in `web/src/lib/format.test.ts`.
+@pytest.mark.parametrize(
+    ("fraction", "two_decimals", "one_decimal"),
+    [
+        (0.03125, 3.13, 3.1),
+        (-0.00125, -0.13, -0.1),
+        (0.010049999999999998, 1.01, 1.0),
+        (0.5425, 54.25, 54.3),
+        (-0.00001, 0, 0),
+        (-0.073, -7.3, -7.3),
+        (0, 0, 0),
+    ],
+)
+def test_rounded_percentages(fraction: float, two_decimals: float, one_decimal: float) -> None:
+    assert rounded(100 * fraction, 2) == two_decimals
+    assert rounded(100 * fraction, 1) == one_decimal

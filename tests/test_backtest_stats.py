@@ -16,17 +16,22 @@ from stock_scanner.backtest.subjects import (
     SubjectKind,
     band_partition,
     band_subjects,
+    band_variant,
     group_key,
     group_partition,
     group_subjects,
     signal_partitions,
+    stock_subjects,
 )
 from stock_scanner.backtest.texts import (
     measure_name,
     regime_name,
     subject_name,
+    todays_regime_name,
     too_few_cases_text,
+    validation_text,
 )
+from stock_scanner.backtest.validation import CheckOutcome, RatingCheck, Validation, Verdict
 from stock_scanner.rating import TimingVariant, group_scores
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
 
@@ -148,6 +153,50 @@ def test_bands_of_the_variants_are_different_subjects() -> None:
     assert not set(all_groups) & set(best_entry)
 
 
+@pytest.mark.parametrize(
+    ("rating", "band"),
+    [(0.0, "0"), (9.99, "0"), (10.0, "10"), (49.999999999999993, "50"), (100.0, "90")],
+)
+def test_subjects_of_a_stock(rating: float, band: str) -> None:
+    scores = {**dict.fromkeys(SignalGroup, 0.0), "entry": 100.0, "volume": 50.0, "trend": 25.0}
+    timing = {TimingVariant.ALL_GROUPS: rating, TimingVariant.BEST_ENTRY: 75.0}
+    subjects = stock_subjects(scores, timing, ["T1", "V2"], 10)
+    assert [(subject.kind, subject.key) for subject in subjects] == [
+        ("groups", "trend+volume"),
+        ("band", f"all_groups:{band}"),
+        ("band", "best_entry:70"),
+        ("signal", "T1"),
+        ("signal", "V2"),
+    ]
+    # They are subjects that the backtest has.
+    assert subjects[0] in group_subjects()
+    assert subjects[1] in band_subjects(TimingVariant.ALL_GROUPS, 10)
+    assert band_variant(subjects[2].key) == TimingVariant.BEST_ENTRY
+
+
+def test_subjects_of_a_stock_without_signals() -> None:
+    scores = dict.fromkeys(SignalGroup, 0.0)
+    subjects = stock_subjects(scores, dict.fromkeys(TimingVariant, 0.0), [], 10)
+    assert [subject.key for subject in subjects] == ["none", "all_groups:0", "best_entry:0"]
+
+
+def test_validation_sentences() -> None:
+    texts = []
+    for verdict in Verdict:
+        validation = Validation(BandMeasure.MEAN_RETURN, None, verdict)
+        check = RatingCheck(
+            TimingVariant.ALL_GROUPS, 20, Regime.MARKET_LOW, CheckOutcome.UNKNOWN, [validation]
+        )
+        texts.append(validation_text(validation, check, DEFINITION))
+    days = "Over 20 sessions after days with market conditions below 50, "
+    assert texts == [
+        f"{days}higher bands of All groups did better by mean return.",
+        f"{days}higher bands of All groups did worse by mean return.",
+        f"{days}the bands of All groups had no clear relation to the mean return.",
+        f"{days}there are not enough bands of All groups to tell by mean return.",
+    ]
+
+
 def test_other_names() -> None:
     assert subject_name(Subject(SubjectKind.SIGNAL, "B1"), DEFINITION) == "Breakout"
     assert "Baseline" in subject_name(BASELINE, DEFINITION)
@@ -156,6 +205,11 @@ def test_other_names() -> None:
         "All days",
         "Days with market conditions at or above 50",
         "Days with market conditions below 50",
+    ]
+    assert [todays_regime_name(regime, DEFINITION) for regime in Regime] == [
+        "All days",
+        "Markets like today's (at or above 50)",
+        "Markets like today's (below 50)",
     ]
     other_index = replace(DEFINITION, benchmark="QQQ")
     assert [measure_name(measure, other_index) for measure in BandMeasure] == [
