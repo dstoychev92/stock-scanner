@@ -14,9 +14,9 @@ from pathlib import Path
 import pandas as pd
 
 from stock_scanner.prices.provider import BAR_COLUMNS
+from stock_scanner.storage.sqlite import DatabaseVersionError, open_database
 
-# Migration steps in order: step N brings a database to version N. A released step
-# is never edited; a change to the tables is a new step at the end.
+# The rules for changing these steps are in `open_database`.
 _MIGRATIONS = [
     """
 CREATE TABLE daily_bars (
@@ -115,8 +115,8 @@ class RunCounts:
     rows_written: int
 
 
-class PriceStoreVersionError(Exception):
-    """The database was written by a newer version of the application."""
+class PriceStoreVersionError(DatabaseVersionError):
+    """The price cache was written by a newer version of the application."""
 
 
 class PriceStore:
@@ -128,15 +128,12 @@ class PriceStore:
         Raises:
             PriceStoreVersionError: If the file is newer than this code.
         """
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._connection = sqlite3.connect(path)
-        self._connection.row_factory = sqlite3.Row
         try:
-            _migrate(self._connection, path)
-            self._connection.execute("PRAGMA journal_mode = WAL")
-        except Exception:
-            self._connection.close()
-            raise
+            self._connection = open_database(path, _MIGRATIONS)
+        except DatabaseVersionError as error:
+            raise PriceStoreVersionError(
+                f"{error} Or delete the file to download the prices again."
+            ) from error
 
     def close(self) -> None:
         """Close the database connection."""
@@ -293,19 +290,6 @@ class PriceStore:
     def runs(self) -> pd.DataFrame:
         """Return all download runs, oldest first."""
         return pd.read_sql_query("SELECT * FROM download_runs ORDER BY id", self._connection)
-
-
-def _migrate(connection: sqlite3.Connection, path: Path) -> None:
-    """Run the migration steps that the database has not had yet."""
-    version = connection.execute("PRAGMA user_version").fetchone()[0]
-    if version > len(_MIGRATIONS):
-        raise PriceStoreVersionError(
-            f"{path} has schema version {version}, but this version of the application "
-            f"only knows versions up to {len(_MIGRATIONS)}. Update the application, or "
-            "delete the file to download the prices again."
-        )
-    for number, step in enumerate(_MIGRATIONS[version:], start=version + 1):
-        connection.executescript(f"BEGIN; {step} PRAGMA user_version = {number}; COMMIT;")
 
 
 def _utc_now() -> str:
