@@ -1,0 +1,26 @@
+{
+  "earningsCalendar": [
+    {
+      "symbol": "GOOGL",
+      "date": "2027-02-02",
+      "hour": "amc",
+      "quarter": 4,
+      "year": 2026,
+      "epsEstimate": 3.2349,
+      "epsActual": null,
+      "revenueEstimate": 146432946094,
+      "revenueActual": null
+    },
+    {
+      "symbol": "MOG.A",
+      "date": "2027-01-28",
+      "hour": "",
+      "quarter": 1,
+      "year": 2027,
+      "epsEstimate": 2.954,
+      "epsActual": null,
+      "revenueEstimate": 1205666500,
+      "revenueActual": null
+    }
+  ]
+}
