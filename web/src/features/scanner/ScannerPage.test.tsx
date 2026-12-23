@@ -121,20 +121,38 @@ describe("the table", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Dip. Dipped.")
   })
 
-  it("puts the tags that do not fit behind +n", async () => {
+  /** Opens the page with this many signals, all of them active for AAA. */
+  async function openWithSignals(count: number) {
     const [first, ...others] = STOCKS.rows
     if (!first) throw new Error("no stocks")
-    const extra = ["B1", "B2", "B3", "M1", "M2"].map((id) => ({
-      id,
-      group: "momentum" as const,
-      name: `Name of ${id}`,
-      description: "",
-    }))
+    const extra = Array.from(
+      { length: count - META.signals.length },
+      (_, index) => ({
+        id: `M${index + 1}`,
+        group: "momentum" as const,
+        name: `Name of M${index + 1}`,
+        description: "",
+      })
+    )
     const signals = [...META.signals, ...extra]
     const all = { ...first, signals: signals.map(({ id }) => id) }
     await open("", { ...STOCKS, rows: [all, ...others] }, { ...META, signals })
+    return signals
+  }
+
+  it("has room for the tags of nine signals", async () => {
+    const signals = await openWithSignals(9)
+    const tags = within(row("AAA")).getAllByRole("listitem")
+    expect(tags.map((tag) => tag.textContent)).toEqual(
+      signals.map(({ id }) => id)
+    )
+  })
+
+  it("puts the tags that do not fit behind +n", async () => {
+    const signals = await openWithSignals(10)
+    expect(within(row("AAA")).getAllByRole("listitem")).toHaveLength(9)
     const more = within(row("AAA")).getByRole("button", {
-      name: "+4 more signals",
+      name: "+2 more signals",
     })
     // The rows are not tab stops, except the selected one.
     expect(more).toHaveAttribute("tabindex", "-1")

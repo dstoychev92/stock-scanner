@@ -10,7 +10,7 @@ interface RatingWithChangeProps {
   sessions: number
 }
 
-/** A rating on its chip, and how much it changed lately if the table has room for it. */
+/** A rating on its chip, and how much it changed lately. */
 export function RatingWithChange({
   label,
   rating,
@@ -26,7 +26,7 @@ export function RatingWithChange({
         role="img"
         aria-label={text}
         title={text}
-        className="w-10 text-right text-xs text-muted-foreground tabular-nums @max-md:hidden"
+        className="w-10 text-right text-xs text-muted-foreground tabular-nums"
       >
         {formatChange(rating.buy_change)}
       </span>
