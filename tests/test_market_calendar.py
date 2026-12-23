@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -64,3 +64,11 @@ def test_counting_sessions(calendar: MarketCalendar) -> None:
     # From a day without trading.
     assert calendar.session_after(date(2024, 7, 6), 1) == date(2024, 7, 8)
     assert calendar.session_before(date(2024, 7, 6), 1) == date(2024, 7, 5)
+
+
+def test_session_close(calendar: MarketCalendar) -> None:
+    assert calendar.session_close(date(2024, 7, 5)) == datetime(2024, 7, 5, 20, tzinfo=UTC)
+    # The day after Thanksgiving closes at 13:00.
+    assert calendar.session_close(date(2024, 11, 29)) == datetime(2024, 11, 29, 18, tzinfo=UTC)
+    with pytest.raises(KeyError):
+        calendar.session_close(date(2024, 7, 4))

@@ -475,6 +475,7 @@ class TrackRecordSettings(_Section):
 
     min_cases: int = Field(ge=1)
     band_width: int = Field(ge=1, le=50)
+    late_after_sessions: int = Field(ge=1)
 
     @model_validator(mode="after")
     def _bands_cover_the_probabilities(self) -> "TrackRecordSettings":

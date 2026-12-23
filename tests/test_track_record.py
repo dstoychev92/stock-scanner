@@ -1,16 +1,18 @@
 """The figures of the track record, on small sets with the expected numbers written out."""
 
 from collections.abc import Sequence
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
 from stock_scanner.config import Settings, TrackRecordSettings
 from stock_scanner.history.entry import LogEntry
 from stock_scanner.history.outcomes import Outcome
+from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.track_record.cases import (
     ScoredForecast,
     base_rate_forecast,
+    logged_late,
     model_forecast,
     scored,
 )
@@ -21,22 +23,18 @@ from stock_scanner.track_record.figures import (
     rating_correlations,
 )
 from stock_scanner.track_record.record import TrackRecord, track_record
-from stock_scanner.track_record.texts import band_name, counts_text, model_name
+from stock_scanner.track_record.texts import band_name, counts_text, late_text, model_name
 from tests.helpers import tune
 from tests.history_helpers import log_entry, outcome, rate, written
 
-SETTINGS = TrackRecordSettings(min_cases=3, band_width=10)
+SETTINGS = TrackRecordSettings(min_cases=3, band_width=10, late_after_sessions=1)
 NEXT_DAY = date(2024, 6, 17)
-
-
-def session_after(day: date, count: int) -> date:
-    return day + timedelta(days=count)
 
 
 def record_of(
     entries: Sequence[LogEntry], outcomes: Sequence[Outcome], settings: Settings
 ) -> TrackRecord:
-    return track_record(entries, outcomes, settings, session_after)
+    return track_record(entries, outcomes, settings, MarketCalendar(settings.market))
 
 
 def test_forecast_figures() -> None:
@@ -147,11 +145,11 @@ def test_the_model_beside_the_base_rate(settings: Settings) -> None:
 
     total, *_, last = record.outlook_counts
     assert (total.logged, total.scored, total.waiting, total.unavailable) == (5, 3, 1, 1)
-    assert total.next_due == date(2024, 7, 4)
+    assert total.next_due == date(2024, 7, 16)
     assert (last.horizon, last.logged, last.unavailable, last.next_due) == (60, 1, 1, None)
     assert counts_text(total) == (
         "5 logged, 3 scored, 1 waiting, 1 without a price to score them; the next is decided on "
-        "2024-07-04"
+        "2024-07-16"
     )
 
 
@@ -270,3 +268,76 @@ def test_nothing_logged(settings: Settings) -> None:
     assert record.models == ()
     assert record.outlook_counts[0].logged == 0
     assert record.min_cases == 30
+
+
+@pytest.mark.parametrize(
+    ("scan_date", "close"),
+    [
+        # 16:00 in New York, in summer and in winter.
+        pytest.param(date(2024, 6, 12), datetime(2024, 6, 13, 20, tzinfo=UTC), id="next day"),
+        pytest.param(date(2024, 6, 14), datetime(2024, 6, 17, 20, tzinfo=UTC), id="weekend"),
+        pytest.param(date(2024, 7, 3), datetime(2024, 7, 5, 20, tzinfo=UTC), id="holiday"),
+        pytest.param(date(2024, 12, 31), datetime(2025, 1, 2, 21, tzinfo=UTC), id="new year"),
+        # The day after Thanksgiving closes at 13:00.
+        pytest.param(date(2024, 11, 27), datetime(2024, 11, 29, 18, tzinfo=UTC), id="half day"),
+    ],
+)
+def test_an_entry_is_late_from_the_close_of_the_next_session(
+    settings: Settings, scan_date: date, close: datetime
+) -> None:
+    calendar = MarketCalendar(settings.market)
+    just_before = close - timedelta(microseconds=1)
+    for moment, late in ((just_before, False), (close, True), (close + timedelta(days=9), True)):
+        entry = log_entry(day=scan_date, explanation=written(), logged_at=moment)
+        assert logged_late(entry, settings.track_record, calendar) == late
+        record = record_of([entry], [outcome(day=scan_date)], settings)
+        counts = record.outlook_counts[0]
+        assert (counts.logged, counts.late) == ((0, 1) if late else (1, 0))
+        assert record.all_models.comparisons[0].model.cases == counts.logged
+        assert sum(group.cases for group in record.adjustment.groups) == counts.logged
+        # The base rate alone counts in any case.
+        assert record.base_rate_alone[0].figures.cases == 1
+
+
+def test_the_lateness_limit_is_a_setting(settings: Settings) -> None:
+    calendar = MarketCalendar(settings.market)
+    entry = log_entry(explanation=written(), logged_at=datetime(2024, 6, 18, 19, tzinfo=UTC))
+    assert logged_late(entry, settings.track_record, calendar)
+    relaxed = tune(settings, "track_record", late_after_sessions=2)
+    assert not logged_late(entry, relaxed.track_record, calendar)
+    assert "the close of session 2 after its scan date" in late_text(relaxed)
+
+
+LATE = datetime(2024, 6, 20, 12, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("late_first", [True, False])
+def test_a_late_entry_beside_one_in_time(settings: Settings, late_first: bool) -> None:
+    late = log_entry(explanation=written(90, "above"), logged_at=LATE)
+    in_time = log_entry(explanation=written(60, "below"))
+    entries = [late, in_time] if late_first else [in_time, late]
+    record = record_of(entries, [outcome(change=5.0)], settings)
+    figures = record.all_models.comparisons[0].model
+    assert (figures.cases, figures.true_share, figures.mean_probability) == (1, 0.0, 0.6)
+    # The outlook counts, so nothing is missing because of the late repetition.
+    assert (record.outlook_counts[0].logged, record.outlook_counts[0].late) == (1, 0)
+
+
+def test_late_outlooks_are_counted_apart(settings: Settings) -> None:
+    sample = written(provider="sample", model="sample")
+    entries = [
+        log_entry("AAA", explanation=written(horizon=5), logged_at=LATE),
+        log_entry("AAA", explanation=written(horizon=20), logged_at=LATE),
+        log_entry("AAA", explanation=written(horizon=20, model="n"), logged_at=LATE),
+        log_entry("BBB", explanation=sample, logged_at=LATE),
+        log_entry("CCC", explanation=written()),
+    ]
+    record = record_of(entries, [], settings)
+    assert [entry.late for entry in record.outlook_counts] == [2, 1, 1, 0]
+    assert [entry.logged for entry in record.outlook_counts] == [1, 0, 1, 0]
+    assert [entry.late for entry in record.base_rate_counts] == [0] * 4
+    assert record.base_rate_counts[0].logged == 9
+    assert [(model.model, model.comparisons[0].model.cases) for model in record.models] == [
+        ("m", 0)
+    ]
+    assert "0 waiting, 1 logged late and not counted" in counts_text(record.outlook_counts[1])

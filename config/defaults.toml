@@ -307,6 +307,9 @@ give_up_sessions = 10
 [track_record]
 min_cases = 30               # figures from fewer cases are shown, but marked as too few to judge by
 band_width = 10              # points of stated probability per band, from 50 on; must divide 50
+# An outlook of an AI model counts only if it was logged before the close of the session this
+# many sessions after its scan date. Later it could know how the price has moved.
+late_after_sessions = 1
 
 [storage]
 price_db = "data/prices.sqlite"   # can be rebuilt by downloading again

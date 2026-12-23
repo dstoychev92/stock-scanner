@@ -7,6 +7,7 @@ from stock_scanner.scan import EXCLUSION_TEXTS
 
 NOT_WRITTEN_TEXT = "No explanation was written."
 WAITING_TEXT = "not known yet"
+LATE_TEXT = "LOGGED LATE"
 
 _REASON_TEXTS = {
     UnavailableReason.NO_START_PRICE: "there is no price for the day of the entry",

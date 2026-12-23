@@ -76,6 +76,21 @@ CORRELATION_TEXT = (
 )
 
 
+def late_text(settings: Settings) -> str:
+    """Return why outlooks that were logged late do not count."""
+    sessions = settings.track_record.late_after_sessions
+    session = "the next session" if sessions == 1 else f"session {sessions}"
+    return (
+        f"An outlook of an AI model counts only if it was logged before the close of {session} "
+        "after its scan date, because later it could know how the price has moved."
+    )
+
+
+def late_count_text(late: int) -> str:
+    """Return how many outlooks do not count because they were logged late."""
+    return f"Outlooks of AI models logged late and not counted: {late}"
+
+
 def horizon_name(horizon: int | None) -> str:
     """Return what a horizon is called; None stands for all of them together."""
     return "All horizons" if horizon is None else f"{horizon} sessions"
@@ -104,5 +119,7 @@ def counts_text(counts: OutlookCounts) -> str:
     parts = [f"{counts.logged} logged", f"{counts.scored} scored", f"{counts.waiting} waiting"]
     if counts.unavailable:
         parts.append(f"{counts.unavailable} without a price to score them")
+    if counts.late:
+        parts.append(f"{counts.late} logged late and not counted")
     due = "" if counts.next_due is None else f"; the next is decided on {counts.next_due}"
     return f"{', '.join(parts)}{due}"

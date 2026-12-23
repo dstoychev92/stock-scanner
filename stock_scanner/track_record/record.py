@@ -6,15 +6,16 @@ from dataclasses import dataclass
 from stock_scanner.config import Settings
 from stock_scanner.history.entry import LogEntry
 from stock_scanner.history.outcomes import Outcome
+from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.rating import TimingVariant
 from stock_scanner.track_record.cases import (
     OutcomeKey,
     OutlookCounts,
-    SessionAfter,
     base_rate_forecast,
     base_rate_outlooks,
     count_outlooks,
     known_returns,
+    late_outlooks,
     model_forecast,
     model_of,
     model_outlooks,
@@ -88,13 +89,14 @@ class TrackRecord:
     """How good the outlooks were.
 
     Attributes:
-        all_models: The record of all AI models together. Samples never count.
+        all_models: The record of all AI models together. Samples and outlooks that were
+            logged late never count.
         models: The record of each model, by provider and id.
         base_rate_alone: The base rates of every logged explanation, samples included,
             because code computed them. All horizons together first, then each.
         adjustment: The record of the news adjustments.
-        outlook_counts: How many outlooks of AI models are logged, scored and waiting: all
-            horizons together first, then each.
+        outlook_counts: How many outlooks of AI models are logged, scored and waiting, and how
+            many do not count because they are late: all horizons together first, then each.
         base_rate_counts: The same for the base rates.
         min_cases: The number of cases from which figures are enough to judge by.
     """
@@ -112,7 +114,7 @@ def track_record(
     entries: Sequence[LogEntry],
     outcomes: Iterable[Outcome],
     settings: Settings,
-    session_after: SessionAfter,
+    calendar: MarketCalendar,
 ) -> TrackRecord:
     """Compute the track record of one track.
 
@@ -120,11 +122,13 @@ def track_record(
         entries: The entries with an explanation, in the order of the log.
         outcomes: The stored outcomes.
         settings: Application settings.
-        session_after: Returns the session a number of sessions after a date.
+        calendar: The sessions of the exchange.
     """
     stored = {(entry.ticker, entry.scan_date, entry.horizon): entry for entry in outcomes}
     returns = known_returns(stored.values())
-    outlooks, rated = model_outlooks(entries), base_rate_outlooks(entries)
+    rules = settings.track_record
+    outlooks, rated = model_outlooks(entries, rules, calendar), base_rate_outlooks(entries)
+    late = [outlook_horizon(entry) for entry in late_outlooks(entries, rules, calendar)]
     horizons = settings.backtest.horizons
     outlook_keys = [_key(entry, outlook_horizon(entry)) for entry in outlooks]
     rates = {
@@ -155,8 +159,8 @@ def track_record(
             for horizon in (None, *horizons)
         ),
         adjustment=_adjustments(outlooks, returns, settings),
-        outlook_counts=tuple(count_outlooks(outlook_keys, stored, horizons, session_after)),
-        base_rate_counts=tuple(count_outlooks(list(rates), stored, horizons, session_after)),
+        outlook_counts=tuple(count_outlooks(outlook_keys, stored, horizons, calendar, late)),
+        base_rate_counts=tuple(count_outlooks(list(rates), stored, horizons, calendar)),
         min_cases=settings.track_record.min_cases,
     )
 

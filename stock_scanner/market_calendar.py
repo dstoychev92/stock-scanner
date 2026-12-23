@@ -52,6 +52,14 @@ class MarketCalendar:
         sessions = self._calendar.sessions
         return sessions[sessions.searchsorted(pd.Timestamp(day), side="left") - count].date()
 
+    def session_close(self, session: date) -> datetime:
+        """Return when a session closes, in UTC; on a half day that is earlier.
+
+        Raises:
+            KeyError: If the exchange does not trade on that day.
+        """
+        return self._calendar.closes[pd.Timestamp(session)].to_pydatetime()
+
     def is_session(self, day: date) -> bool:
         """Return whether the exchange trades on `day`."""
         return self._calendar.is_session(pd.Timestamp(day))

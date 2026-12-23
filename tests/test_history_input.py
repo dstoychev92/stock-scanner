@@ -2,7 +2,7 @@
 
 import json
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -86,6 +86,12 @@ def test_only_earlier_dates_limited_and_newest_first(
         # Logging the day itself, or a later one, changes nothing in its document.
         store.add_entries([log_entry(), log_entry(day=DAY + timedelta(days=3))])
         assert history_of(small_scan, settings, store) == (shown, before)
+
+
+def test_an_entry_that_was_logged_late_stays_in_the_history() -> None:
+    late = datetime(2024, 6, 13, 12, tzinfo=UTC)
+    entry = log_entry(day=days_before(4), explanation=written(), logged_at=late)
+    assert [past.entry for past in select_past([entry], [], DAY, 5)] == [entry]
 
 
 def test_samples_are_marked(small_scan: SmallScan, settings: Settings, tmp_path: Path) -> None:

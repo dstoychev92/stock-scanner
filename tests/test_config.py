@@ -72,6 +72,7 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "[history]\ngive_up_sessions = 0\n",
         "[track_record]\nmin_cases = 0\n",
         "[track_record]\nband_width = 15\n",
+        "[track_record]\nlate_after_sessions = 0\n",
         "[quality]\nmin_figures = 0\n",
         "[quality]\nmin_figures = 10\n",
         "[quality.weights]\nunknown = 1\n",

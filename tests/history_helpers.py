@@ -84,10 +84,13 @@ def log_entry(
     base: float = 50.0,
     **values: object,
 ) -> LogEntry:
-    """A rated top stock; its news adjustment is that of the explanation."""
+    """A rated top stock, logged on the evening of the scan date.
+
+    Its news adjustment is that of the explanation.
+    """
     points = None if explanation is None else explanation.content.news_adjustment.points
     entry = LogEntry(
-        logged_at=LOGGED,
+        logged_at=datetime.combine(day, LOGGED.timetz()),
         scan_date=day,
         ticker=ticker,
         source=LogSource.DAILY_RUN,

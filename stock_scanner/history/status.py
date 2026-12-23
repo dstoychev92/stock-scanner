@@ -11,6 +11,7 @@ from stock_scanner.history.outcomes import OutcomeState
 from stock_scanner.history.record import tracked_stocks
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.track_record.cases import late_outlooks
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class HistoryStatus:
         scan_date: The newest scan date in it; None if it is empty.
         top: Top stocks on that date.
         tracked: Other stocks that are tracked on that date.
+        late_outlooks: Outlooks of AI models that do not count because they were logged late.
         horizons: The outcomes per horizon.
     """
 
@@ -44,6 +46,7 @@ class HistoryStatus:
     scan_date: date | None
     top: int
     tracked: int
+    late_outlooks: int
     horizons: tuple[HorizonStatus, ...]
 
 
@@ -71,4 +74,5 @@ def history_status(
                 next_due=min(targets, default=None),
             )
         )
-    return HistoryStatus(store.entry_count(), day, top, tracked, tuple(horizons))
+    late = late_outlooks(store.explained_entries(Track.MAIN), settings.track_record, calendar)
+    return HistoryStatus(store.entry_count(), day, top, tracked, len(late), tuple(horizons))

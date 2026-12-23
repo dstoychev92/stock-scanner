@@ -279,3 +279,33 @@ def test_scan_run_prints_what_was_logged(
     output = capsys.readouterr().out
     assert output.index("Writing explanations ...") < output.index("Recording the history ...")
     assert "3 entries added for 3 top stocks" in output
+
+
+def test_late_outlooks_on_the_command_line(
+    app: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The scan of a Friday, logged on Monday before and after the close at 20:00 UTC.
+    before = datetime(2024, 6, 17, 19, 59, tzinfo=UTC)
+    after = datetime(2024, 6, 17, 20, 0, tzinfo=UTC)
+    with closing(HistoryStore(app.storage.app_db)) as store:
+        store.add_entries(
+            [
+                log_entry("AAA", explanation=written(), logged_at=before),
+                log_entry("BBB", explanation=written(), logged_at=after),
+            ]
+        )
+    line = "Outlooks of AI models logged late and not counted: 1"
+    why = "counts only if it was logged before the close of the next session after its scan date"
+    for command in (["history", "status"], ["track", "show"]):
+        assert cli.main(command) == 0
+        output = capsys.readouterr().out
+        assert line in output
+        assert why in output
+    assert "1 logged, 0 scored, 1 waiting, 1 logged late and not counted" in output
+
+    assert cli.main(["history", "show", "--tickers", "AAA"]) == 0
+    assert "LATE" not in capsys.readouterr().out
+    assert cli.main(["history", "show", "--tickers", "BBB"]) == 0
+    output = capsys.readouterr().out
+    assert "logged 2024-06-17 20:00 UTC, LOGGED LATE" in output
+    assert why in output

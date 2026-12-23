@@ -83,6 +83,7 @@ from stock_scanner.history.outcomes import Outcome
 from stock_scanner.history.record import LogReport
 from stock_scanner.history.status import history_status
 from stock_scanner.history.texts import (
+    LATE_TEXT,
     NOT_WRITTEN_TEXT,
     WAITING_TEXT,
     exclusion_text,
@@ -128,6 +129,7 @@ from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, BUY_RATING_NAME, EARNINGS_FLAG, QUALITY_NAME
+from stock_scanner.track_record.cases import logged_late
 from stock_scanner.track_record.figures import ForecastFigures
 from stock_scanner.track_record.record import AdjustmentRecord, TrackRecord, track_record
 from stock_scanner.track_record.texts import (
@@ -144,6 +146,8 @@ from stock_scanner.track_record.texts import (
     counts_text,
     few_cases_text,
     horizon_name,
+    late_count_text,
+    late_text,
     model_name,
 )
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
@@ -1279,6 +1283,8 @@ def _print_fill_report(report: FillReport) -> None:
 
 def _history_show(settings: Settings, options: argparse.Namespace) -> int:
     shown = 0
+    any_late = False
+    calendar = MarketCalendar(settings.market)
     with closing(HistoryStore(settings.storage.app_db)) as store:
         for ticker in unique_tickers(options.tickers.split(",")):
             entries = store.entries(ticker)
@@ -1289,16 +1295,27 @@ def _history_show(settings: Settings, options: argparse.Namespace) -> int:
             print(f"{ticker}: {entries[0].name} ({entries[0].sector}), entries: {len(entries)}")
             outcomes = {(entry.scan_date, entry.horizon): entry for entry in store.outcomes(ticker)}
             for entry in entries:
-                _print_entry(entry, outcomes, settings.backtest.horizons)
+                late = logged_late(entry, settings.track_record, calendar)
+                any_late |= late
+                _print_entry(entry, outcomes, settings.backtest.horizons, late=late)
+    if any_late:
+        print(f"\n{LATE_TEXT}: {late_text(settings)}")
     return 0 if shown else 1
 
 
 def _print_entry(
-    entry: LogEntry, outcomes: Mapping[tuple[date, int], Outcome], horizons: Sequence[int]
+    entry: LogEntry,
+    outcomes: Mapping[tuple[date, int], Outcome],
+    horizons: Sequence[int],
+    *,
+    late: bool,
 ) -> None:
     group = "top stock" if entry.top_group else "tracked"
     close = "no close" if entry.close is None else f"close {rounded(entry.close, 2):,.2f}"
-    print(f"\n{entry.scan_date}  {group}, {close}, logged {entry.logged_at:%Y-%m-%d %H:%M} UTC")
+    mark = f", {LATE_TEXT}" if late else ""
+    print(
+        f"\n{entry.scan_date}  {group}, {close}, logged {entry.logged_at:%Y-%m-%d %H:%M} UTC{mark}"
+    )
     for reason in entry.exclusion_reasons:
         print(f"  Not rated: {exclusion_text(reason)}")
     for variant, rating in entry.ratings.items():
@@ -1349,18 +1366,25 @@ def _history_status(settings: Settings, options: argparse.Namespace) -> int:
             f"  after {entry.horizon:>3} sessions: {entry.known} filled in, {entry.unavailable} "
             f"will stay unknown, {entry.waiting} waiting{due}"
         )
+    _print_late(status.late_outlooks, settings)
     return 0
+
+
+def _print_late(late: int, settings: Settings) -> None:
+    print(late_count_text(late))
+    print(f"  {late_text(settings)}")
 
 
 def _track_show(settings: Settings, options: argparse.Namespace) -> int:
     calendar = MarketCalendar(settings.market)
     with closing(HistoryStore(settings.storage.app_db)) as store:
         record = track_record(
-            store.explained_entries(Track.MAIN), store.outcomes(), settings, calendar.session_after
+            store.explained_entries(Track.MAIN), store.outcomes(), settings, calendar
         )
     print("Outlooks of AI models")
     for counts in record.outlook_counts:
         print(f"  {horizon_name(counts.horizon):<13} {counts_text(counts)}")
+    _print_late(record.outlook_counts[0].late, settings)
     print("Base rates of all logged explanations")
     for counts in record.base_rate_counts:
         print(f"  {horizon_name(counts.horizon):<13} {counts_text(counts)}")
