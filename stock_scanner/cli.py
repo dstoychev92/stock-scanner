@@ -1302,7 +1302,13 @@ def _print_entry(
     for reason in entry.exclusion_reasons:
         print(f"  Not rated: {exclusion_text(reason)}")
     for variant, rating in entry.ratings.items():
-        news = "none" if entry.adjustment is None else f"{entry.adjustment:+d}" if entry.adjustment else "0"
+        news = (
+            "none"
+            if entry.adjustment is None
+            else f"{entry.adjustment:+d}"
+            if entry.adjustment
+            else "0"
+        )
         print(
             f"  {BUY_RATING_NAME}, {VARIANTS[TimingVariant(variant)].name}: "
             f"base {rounded(rating.base, 1):.1f}, news {news}, final {rounded(rating.final, 1):.1f}"
