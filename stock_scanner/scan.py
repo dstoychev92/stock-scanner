@@ -12,12 +12,13 @@ from pathlib import Path
 import pandas as pd
 
 from stock_scanner.config import Settings, UniverseFilterSettings
-from stock_scanner.eligibility import FILTER_NAMES, failed_filters
+from stock_scanner.eligibility import FILTER_TEXTS, failed_filters
 from stock_scanner.market_conditions import MarketDay, market_conditions, market_day
 from stock_scanner.numeric import plain_value
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.rating import (
+    DEFAULT_VARIANT,
     ENTRY,
     TimingVariant,
     buy_rating,
@@ -30,7 +31,12 @@ from stock_scanner.universe import UNIVERSE_DIR, preset_members
 
 NO_DATA = "no_data"
 STALE = "stale"
-EXCLUSION_REASONS = [NO_DATA, STALE, *FILTER_NAMES]
+EXCLUSION_TEXTS = {
+    NO_DATA: "No price data",
+    STALE: "No price on the scan date",
+    **FILTER_TEXTS,
+}
+EXCLUSION_REASONS = list(EXCLUSION_TEXTS)
 
 # Ratings that differ by less than this are equal; only rounding errors are that small.
 _SORT_DECIMALS = 6
@@ -127,6 +133,11 @@ class ScanResult:
     rows: list[ScanRow]
     excluded: list[ExcludedStock]
 
+    @property
+    def timing_only(self) -> bool:
+        """Whether any rating in it lacks a quality rating."""
+        return any(rating.timing_only for row in self.rows for rating in row.ratings.values())
+
 
 def run_scan(
     store: PriceStore,
@@ -209,7 +220,7 @@ def run_scan(
         ),
         market=market_day(conditions, scan_date, settings.signals),
         change_sessions=settings.scan.change_sessions,
-        rows=sort_rows(rows, TimingVariant.ALL_GROUPS),
+        rows=sort_rows(rows, DEFAULT_VARIANT),
         excluded=sorted(excluded, key=lambda stock: stock.ticker),
     )
 

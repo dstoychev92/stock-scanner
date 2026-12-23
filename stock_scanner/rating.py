@@ -47,6 +47,9 @@ VARIANTS: dict[TimingVariant, VariantDescription] = {
     ),
 }
 
+# The rating that a list of stocks is sorted by unless the user chooses the other one.
+DEFAULT_VARIANT = TimingVariant.ALL_GROUPS
+
 # The groups that are alternative ways to enter, and the name of the best of them.
 ENTRY_GROUPS = (SignalGroup.BREAKOUT, SignalGroup.PULLBACK, SignalGroup.MOMENTUM)
 ENTRY = "entry"

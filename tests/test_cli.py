@@ -13,7 +13,13 @@ from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanRow
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.universe import read_member_list
-from tests.helpers import FakeProvider, bars_from_closes, make_bars, tune
+from tests.helpers import (
+    FakeProvider,
+    bars_from_closes,
+    make_bars,
+    scan_bars,
+    with_small_universe,
+)
 
 FRIDAY = date(2024, 6, 14)
 CLOSES = {"2024-06-12": 102.0, "2024-06-13": 103.0, "2024-06-14": 104.0}
@@ -185,34 +191,10 @@ def test_signals_show_without_data(
     assert "AAPL: not in the price cache" in capsys.readouterr().out
 
 
-SMALL_UNIVERSE = {"AAA": "Alpha", "BBB": "Beta", "CCC": "Gamma", "DDD": "Delta"}
-
-
-def scan_bars() -> dict[str, pd.DataFrame]:
-    """300 sessions up to the target session. DDD is too thinly traded to be rated."""
-    steady = [100.0 + day for day in range(300)]
-    dates = {"start": "2023-04-24"}
-    flat = bars_from_closes([50.0] * 300, **dates)
-    bars = {
-        "AAA": bars_from_closes(steady, **dates),
-        "BBB": flat,
-        "CCC": flat,
-        "DDD": flat.assign(volume=1.0),
-        "SPY": bars_from_closes(steady, **dates),
-        "^VIX": bars_from_closes([15.0 + day % 10 for day in range(300)], **dates),
-    }
-    return {
-        ticker: raw if ticker == "DDD" else raw.assign(volume=1_000_000.0)
-        for ticker, raw in bars.items()
-    }
-
-
 @pytest.fixture
 def small_universe(tmp_path: Path, database: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A preset of four stocks, served by a fake provider."""
-    members = pd.DataFrame({"ticker": SMALL_UNIVERSE.keys(), "name": SMALL_UNIVERSE.values()})
-    members.assign(sector="Tech").to_csv(tmp_path / "small.csv", index=False)
-    settings = tune(cli.load_settings(), "universe", preset="small", presets={"small": ["small"]})
+    settings = with_small_universe(cli.load_settings(), tmp_path)
     monkeypatch.setattr(cli, "load_settings", lambda: settings)
     monkeypatch.setattr(cli, "UNIVERSE_DIR", tmp_path)
     use_provider(monkeypatch, FakeProvider(scan_bars()))

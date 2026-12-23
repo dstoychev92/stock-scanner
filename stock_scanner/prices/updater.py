@@ -65,6 +65,12 @@ class UpdateReport:
         """Number of requested tickers whose cache includes the target session."""
         return self.up_to_date + self.updated + self.refetched - len(self.behind)
 
+    @property
+    def unsuccessful(self) -> bool:
+        """Whether the provider was down or had none of the requested tickers."""
+        all_failed = bool(self.failed) and len(self.failed) == self.requested
+        return self.aborted or all_failed
+
 
 def update_prices(
     tickers: Sequence[str],
