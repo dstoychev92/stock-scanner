@@ -191,6 +191,13 @@ min_cases = 30               # figures based on fewer cases are not shown
 market_threshold = 50.0      # days with market conditions from here on count as good ones
 validation_threshold = 0.5   # rank correlation from which higher rating bands "did better"
 
+# The test of other group weights ("backtest weights"). They are fitted at the default
+# horizon on cases that end before the split date, and judged on cases from that date on.
+[backtest.weight_study]
+split_date = 2023-01-01
+long_horizon = 60            # the result must hold at this horizon too; one of the above
+walk_forward_first_year = 5  # the first year that is judged, counted from the first year of data
+
 [storage]
 price_db = "data/prices.sqlite"   # can be rebuilt by downloading again
 app_db = "data/app.sqlite"        # scans and backtests; cannot be rebuilt, only ever added to

@@ -3,8 +3,15 @@
 from stock_scanner.backtest.result import BacktestDefinition, BandMeasure, Regime
 from stock_scanner.backtest.subjects import Subject, SubjectKind, band_limits, groups_of
 from stock_scanner.backtest.validation import CheckOutcome, RatingCheck, Validation, Verdict
-from stock_scanner.rating import MAX_RATING, VARIANTS
-from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
+from stock_scanner.backtest.weight_study import (
+    Candidate,
+    Criterion,
+    StudyOutcome,
+    StudyVerdict,
+    WeightStudy,
+)
+from stock_scanner.rating import ENTRY, ENTRY_NAME, MAX_RATING, VARIANTS, TimingVariant
+from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS, SignalGroup
 
 SURVIVORSHIP_NOTE = (
     "These statistics use today's index members. Companies that failed or left the index "
@@ -129,3 +136,63 @@ def _window_text(check: RatingCheck, definition: BacktestDefinition) -> str:
         return window
     days = regime_name(check.regime, definition)
     return f"{window} after {days[0].lower()}{days[1:]}"
+
+
+CANDIDATE_NAMES = {
+    Candidate.REFERENCE: "Today's weights",
+    Candidate.REGRESSION: "Regression",
+    Candidate.EVIDENCE: "Evidence",
+}
+
+
+def part_name(part: str) -> str:
+    """Return what a part of a timing rating is called on the screens."""
+    return ENTRY_NAME if part == ENTRY else GROUP_NAMES[SignalGroup(part)]
+
+
+def verdict_text(verdict: StudyVerdict, study: WeightStudy) -> str:
+    """Return whether fitted weights passed on the test period, and if not, why."""
+    name = CANDIDATE_NAMES[verdict.candidate]
+    match verdict.outcome:
+        case StudyOutcome.NOTHING_TO_TEST:
+            return f"{name}: nothing to test, the procedure gives no part a positive weight."
+        case StudyOutcome.PASSES:
+            return f"{name}: PASSES."
+        case StudyOutcome.FAILS:
+            reasons = [_failure_text(criterion, verdict, study) for criterion in verdict.failed]
+            return f"{name}: does not pass. {' '.join(reasons)}"
+
+
+def _failure_text(criterion: Criterion, verdict: StudyVerdict, study: WeightStudy) -> str:
+    """Return why fitted weights do not fulfil a criterion, as a sentence."""
+    if criterion == Criterion.SPREAD:
+        return (
+            f"Over {study.horizon} sessions, the upper half of the bands did not beat the lower "
+            f"half by return over {study.definition.benchmark}."
+        )
+    horizon = study.horizon if criterion == Criterion.CHECK else study.long_horizon
+    judgement = study.judgement(verdict.candidate, verdict.variant)
+    text = check_text(judgement.check(horizon, Regime.ALL, study.threshold), study.definition)
+    if criterion == Criterion.CHECK:
+        return text
+    return f"{text} Nor were both correlations known and higher than those of today's weights."
+
+
+def variant_verdict_text(variant: TimingVariant, study: WeightStudy) -> str:
+    """Return which fitted weights of a rating passed, as a sentence."""
+    passed = [
+        CANDIDATE_NAMES[verdict.candidate]
+        for verdict in study.verdicts
+        if (verdict.variant, verdict.outcome) == (variant, StudyOutcome.PASSES)
+    ]
+    result = f"passed by {' and '.join(passed)}" if passed else "no candidate passes"
+    return f"{VARIANTS[variant].name}: {result}."
+
+
+def study_caution(study: WeightStudy) -> str:
+    """Return how much a pass is worth."""
+    years = study.as_of.year - study.split_date.year + 1
+    return (
+        f"Passing is evidence from {years} calendar years ({study.split_date} to {study.as_of}), "
+        "not proof. The study changes no weights."
+    )
