@@ -2,7 +2,7 @@
 
 import argparse
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -21,10 +21,23 @@ from stock_scanner.backtest.subjects import (
 )
 from stock_scanner.backtest.texts import (
     BACKTEST_NOTES,
+    CANDIDATE_NAMES,
     measure_name,
+    part_name,
     regime_name,
+    study_caution,
     subject_name,
     too_few_cases_text,
+    variant_verdict_text,
+    verdict_text,
+)
+from stock_scanner.backtest.validation import CheckOutcome, RatingCheck
+from stock_scanner.backtest.weight_study import (
+    FITTED,
+    Judgement,
+    StudyError,
+    Weighting,
+    WeightStudy,
 )
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
@@ -35,6 +48,7 @@ from stock_scanner.pipeline import (
     make_price_provider,
     preset_tickers,
     run_pipeline,
+    study_weights,
     update_price_cache,
 )
 from stock_scanner.prices.adjust import adjusted_bars
@@ -133,6 +147,12 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         "--date", type=date.fromisoformat, help="as-of date, YYYY-MM-DD; the latest if omitted"
     )
     figures.set_defaults(command=_backtest_show)
+
+    weights = backtests.add_parser(
+        "weights", help="test other group weights on years they were not fitted to"
+    )
+    weights.add_argument("--preset", choices=sorted(settings.universe.presets))
+    weights.set_defaults(command=_backtest_weights)
 
     app = groups.add_parser("app", help="start the app and open it in the browser")
     app.add_argument("--port", type=int, default=settings.app.port)
@@ -449,8 +469,7 @@ def _print_validation(
     )
     for measure in BandMeasure:
         value = result.band_validation(variant, horizon, regime, measure)
-        text = "unknown" if value is None else f"{rounded(value, 2):+.2f}"
-        print(f"  by {measure_name(measure, result.definition)}: {text}")
+        print(f"  by {measure_name(measure, result.definition)}: {_correlation(value)}")
 
 
 def _print_statistics(result: BacktestResult, statistics: Sequence[Statistic]) -> None:
@@ -477,6 +496,198 @@ def _print_statistics(result: BacktestResult, statistics: Sequence[Statistic]) -
             _percent(summary.benchmark_mean_return, sign="+"),
         ]
         print(line, " ".join(f"{figure:>9}" for figure in figures))
+
+
+def _backtest_weights(settings: Settings, options: argparse.Namespace) -> int:
+    try:
+        study = study_weights(settings, options.preset, UNIVERSE_DIR)
+    except ScanError as error:
+        print(f"No weight study: {error}. Run 'prices update' first.")
+        return 1
+    except StudyError as error:
+        print(f"No weight study: the history is too short, {error}.")
+        return 1
+    benchmark = study.definition.benchmark
+    print(
+        f"Weight study as of {study.as_of} (preset {study.preset}). Nothing is changed or stored."
+    )
+    print(f"Fitting period: {study.fitting_cases:,} cases that end before {study.split_date}")
+    print(f"Test period:    {study.test_cases:,} cases from {study.split_date} on")
+    print(
+        f"Fitted on returns over {benchmark} after {study.horizon} sessions. "
+        "Entry at the next session's open."
+    )
+    for variant in TimingVariant:
+        print(f"\n=== Timing rating: {VARIANTS[variant].name} ===")
+        _print_weights(study, variant)
+        _print_study_tables(study, variant)
+        _print_checks(study, variant)
+        _print_years(study, variant)
+        _print_walk_forward(study, variant)
+    print("\n=== Verdict on the test period ===")
+    for variant in TimingVariant:
+        print(variant_verdict_text(variant, study))
+        for verdict in study.verdicts:
+            if verdict.variant == variant:
+                print(f"  {verdict_text(verdict, study)}")
+    print(study_caution(study))
+    _print_notes()
+    return 0
+
+
+def _print_weights(study: WeightStudy, variant: TimingVariant) -> None:
+    weightings = [entry for entry in study.weightings if entry.variant == variant]
+    print("\nWeights, in percent of their sum")
+    _print_part_table(
+        study,
+        variant,
+        {CANDIDATE_NAMES[entry.candidate]: _weight_cells(entry, study) for entry in weightings},
+    )
+    print("\nWhere they come from, in percentage points of return (fitting period)")
+    values = {
+        CANDIDATE_NAMES[entry.candidate]: entry.values
+        for entry in weightings
+        if entry.values is not None
+    }
+    values["Regression, negative allowed (information only)"] = study.unconstrained[variant]
+    _print_part_table(
+        study,
+        variant,
+        {
+            name: [_percent(value, sign="+") for value in figures.values()]
+            for name, figures in values.items()
+        },
+    )
+
+
+def _weight_cells(weighting: Weighting, study: WeightStudy) -> list[str]:
+    if weighting.weights is None:
+        return ["none"] * len(study.unconstrained[weighting.variant])
+    return [f"{rounded(100 * weight, 1):.1f}" for weight in weighting.weights.values()]
+
+
+def _print_part_table(
+    study: WeightStudy, variant: TimingVariant, rows: Mapping[str, Sequence[str]]
+) -> None:
+    names = [part_name(part) for part in study.unconstrained[variant]]
+    _print_table(names, rows)
+
+
+def _print_table(headings: Sequence[str], rows: Mapping[str, Sequence[str]]) -> None:
+    """Print rows by name, every column as wide as its widest cell."""
+    first = max(map(len, rows), default=0)
+    widths = [max(map(len, column)) for column in zip(headings, *rows.values(), strict=True)]
+    for name, cells in {"": headings, **rows}.items():
+        line = "  ".join(f"{cell:>{width}}" for cell, width in zip(cells, widths, strict=True))
+        print(f"{name:<{first}}  {line}")
+
+
+def _print_study_tables(study: WeightStudy, variant: TimingVariant) -> None:
+    periods = {
+        "fitting period": study.reference_before,
+        "test period": study.judgements,
+    }
+    bands = band_subjects(variant, study.definition.band_width)
+    for period, judgements in periods.items():
+        for judgement in judgements:
+            if judgement.variant == variant:
+                name = CANDIDATE_NAMES[judgement.candidate]
+                print(f"\n{name}, {period}, after {study.horizon} sessions, all days")
+                subjects = [BASELINE, *bands]
+                figures = judgement.result.select(subjects, study.horizon, Regime.ALL)
+                _print_statistics(judgement.result, figures)
+                print(
+                    f"Return over {study.definition.benchmark}: upper half of the bands minus "
+                    f"lower half {_points(judgement.spread.upper_over_lower)}, "
+                    f"top band minus bottom band {_points(judgement.spread.top_over_bottom)}"
+                )
+
+
+def _print_checks(study: WeightStudy, variant: TimingVariant) -> None:
+    measures = " / ".join(measure_name(measure, study.definition) for measure in BandMeasure)
+    print(f"\nDid higher bands do better? Rank correlation by {measures}")
+    print(f"* confirmed: both at or above {study.threshold:+g}")
+    periods = {"fitting period": study.reference_before, "test period": study.judgements}
+    rows = {
+        f"{CANDIDATE_NAMES[judgement.candidate]}, {period}, {horizon} sessions": [
+            _check_cell(judgement.check(horizon, regime, study.threshold)) for regime in Regime
+        ]
+        for period, judgements in periods.items()
+        for judgement in judgements
+        if judgement.variant == variant
+        for horizon in study.definition.horizons
+    }
+    _print_table([regime_name(regime, study.definition) for regime in Regime], rows)
+
+
+def _check_cell(check: RatingCheck) -> str:
+    numbers = " / ".join(_correlation(entry.correlation) for entry in check.validations)
+    return f"{numbers} {'*' if check.outcome == CheckOutcome.CONFIRMED else ' '}"
+
+
+def _print_years(study: WeightStudy, variant: TimingVariant) -> None:
+    print(
+        f"\nBy calendar year, after {study.horizon} sessions, by return over "
+        f"{study.definition.benchmark}: rank correlation, and top band minus bottom band"
+    )
+    rows, names = {}, []
+    for year in study.years:
+        judged = [entry for entry in year.judgements if entry.variant == variant]
+        names = [CANDIDATE_NAMES[entry.candidate] for entry in judged]
+        period = "fitting: in-sample for fitted weights" if year.before_split else "test"
+        rows[f"{year.year} ({period})"] = [_excess_cell(entry, study) for entry in judged]
+    _print_table(names, rows)
+
+
+def _excess_cell(judgement: Judgement, study: WeightStudy) -> str:
+    correlation = judgement.result.band_validation(
+        judgement.variant, study.horizon, Regime.ALL, BandMeasure.MEAN_EXCESS_RETURN
+    )
+    return f"{_correlation(correlation)} {_points(judgement.spread.top_over_bottom):>9}"
+
+
+def _print_walk_forward(study: WeightStudy, variant: TimingVariant) -> None:
+    walk = study.walk_forward
+    print("\nWalk forward: weights fitted on all cases that end before each year, in percent")
+    if not walk.weightings:
+        print("The history is too short for it.")
+        return
+    rows = {
+        f"{CANDIDATE_NAMES[candidate]} for {year}": _weight_cells(weighting, study)
+        for candidate in FITTED
+        for year, weightings in walk.weightings.items()
+        for weighting in weightings
+        if (weighting.candidate, weighting.variant) == (candidate, variant)
+    }
+    _print_part_table(study, variant, rows)
+    years = list(walk.weightings)
+    print(f"Judged on {years[0]} to {years[-1]} together, after {study.horizon} sessions, all days")
+    headings = [f"Correlation by {measure_name(m, study.definition)}" for m in BandMeasure]
+    _print_table(
+        [*headings, "Upper minus lower half", "Top minus bottom band"],
+        {
+            CANDIDATE_NAMES[judgement.candidate]: [
+                *(
+                    _correlation(entry.correlation)
+                    for entry in judgement.check(
+                        study.horizon, Regime.ALL, study.threshold
+                    ).validations
+                ),
+                _points(judgement.spread.upper_over_lower),
+                _points(judgement.spread.top_over_bottom),
+            ]
+            for judgement in walk.judgements
+            if judgement.variant == variant
+        },
+    )
+
+
+def _correlation(value: float | None) -> str:
+    return "unknown" if value is None else f"{rounded(value, 2):+.2f}"
+
+
+def _points(difference: float | None) -> str:
+    return "unknown" if difference is None else _percent(difference, sign="+")
 
 
 def _percent(fraction: float | None, sign: str = "") -> str:

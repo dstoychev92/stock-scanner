@@ -26,6 +26,7 @@ from tests.helpers import (
     tune,
     with_small_universe,
 )
+from tests.test_backtest import random_universe
 
 FRIDAY = date(2024, 6, 14)
 CLOSES = {"2024-06-12": 102.0, "2024-06-13": 103.0, "2024-06-14": 104.0}
@@ -417,6 +418,64 @@ def test_backtest_stored_with_other_horizons(
     capsys.readouterr()
     assert cli.main(["backtest", "show"]) == 1
     assert "no figures for 10 sessions" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("small_universe")
+def test_backtest_weights(
+    database: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["backtest", "weights"]) == 1
+    assert "No weight study: the benchmark is not in the price cache" in capsys.readouterr().out
+    cli.main(["prices", "update"])
+    capsys.readouterr()
+    # 300 sessions from April 2023 on: nothing ends before the split date.
+    assert cli.main(["backtest", "weights"]) == 1
+    output = capsys.readouterr().out
+    assert "No weight study: the history is too short, only 0 cases ending before" in output
+
+    universe = random_universe(1)
+    names = {"AAA": "S0", "BBB": "S3", "CCC": "S4", "DDD": "S5", "SPY": "SPY", "^VIX": "^VIX"}
+    store = PriceStore(database)
+    for ticker, name in names.items():
+        store.replace_history(ticker, universe[name], date(2015, 1, 1))
+    store.close()
+    settings = tune(
+        cli.load_settings(),
+        "backtest.weight_study",
+        split_date=date(2016, 12, 1),
+        walk_forward_first_year=3,
+    )
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    assert cli.main(["backtest", "weights", "--preset", "small"]) == 0
+    output = capsys.readouterr().out
+    positions = [
+        output.index(text)
+        for text in (
+            "(preset small). Nothing is changed or stored.",
+            "cases that end before 2016-12-01",
+            "=== Timing rating: All groups ===",
+            "Weights, in percent of their sum",
+            "negative allowed (information only)",
+            "Today's weights, fitting period, after 20 sessions, all days",
+            "upper half of the bands minus lower half",
+            "Today's weights, test period, after 20 sessions, all days",
+            "Did higher bands do better?",
+            "By calendar year, after 20 sessions",
+            "Walk forward",
+            "Judged on 2017 to 2017 together",
+            "=== Timing rating: Best entry ===",
+            "=== Verdict on the test period ===",
+            "All groups: ",
+            "Best entry: ",
+            "Passing is evidence from 2 calendar years",
+            BACKTEST_NOTES[0],
+        )
+    ]
+    assert positions == sorted(positions)
+    assert all(note in output for note in BACKTEST_NOTES)
+    verdicts = output[output.index("=== Verdict") :]
+    assert verdicts.count("  Regression: ") == verdicts.count("  Evidence: ") == 2
+    assert not (database.parent / "app.sqlite").exists()
 
 
 def test_api_schema(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
