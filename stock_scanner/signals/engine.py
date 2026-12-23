@@ -27,6 +27,7 @@ DETAIL_COLUMNS = [
     "swing_high",
     "breakout_level",
     "m3_above_zero",
+    "low_since_swing_low",
 ]
 
 
@@ -60,6 +61,7 @@ def detail_descriptions(settings: SignalSettings) -> dict[str, DetailDescription
         "swing_high": ("Swing high", DetailKind.PRICE),
         "breakout_level": ("Breakout level", DetailKind.PRICE),
         "m3_above_zero": ("Latest MACD cross above zero", DetailKind.FLAG),
+        "low_since_swing_low": ("Lowest low since the swing low", DetailKind.PRICE),
     }
     return {name: DetailDescription(*descriptions[name]) for name in DETAIL_COLUMNS}
 
@@ -74,7 +76,8 @@ class SignalFrame:
             medium and long average of the settings. The swing prices are the latest
             confirmed ones. `breakout_level` is the level B1 or B3 refers to on days
             with one of them (B1 if both), else NaN. `m3_above_zero` is NA before the
-            first MACD cross.
+            first MACD cross. `low_since_swing_low` is the lowest low from the bar of the
+            latest confirmed swing low through the day itself.
     """
 
     active: pd.DataFrame
@@ -161,6 +164,7 @@ def compute_signals(bars: pd.DataFrame, settings: Settings) -> SignalFrame:
             "swing_high": swing_highs["price"],
             "breakout_level": level.where(breakout, latest_breakout["level"].where(retest)),
             "m3_above_zero": rules.macd_cross_above_zero(macd),
+            "low_since_swing_low": indicators.lowest_since_swing_low(bars["low"], swing_lows),
         }
     )[DETAIL_COLUMNS]
     return SignalFrame(active, details)

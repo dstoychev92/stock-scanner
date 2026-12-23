@@ -398,7 +398,7 @@ def _print_signals(ticker: str, signals: UniverseSignals, failed: Sequence[str])
             text = f"{value:,.2f}"
         else:
             text = "yes" if value else "no"
-        print(f"    {name:<15} {text:>18}")
+        print(f"    {name:<19} {text:>18}")
 
 
 def _scan_run(settings: Settings, options: argparse.Namespace) -> int:

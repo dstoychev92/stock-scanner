@@ -193,7 +193,7 @@ def test_empty_universe(settings: Settings) -> None:
 
 
 def test_no_look_ahead_for_one_ticker(settings: Settings) -> None:
-    seen = dict.fromkeys([*TICKER_SIGNALS, "eligible"], False)
+    seen = dict.fromkeys([*TICKER_SIGNALS, "eligible", "below swing low"], False)
     for seed in range(4):
         bars = adjusted_bars(random_bars(seed))
         full = compute_signals(bars, settings)
@@ -201,6 +201,8 @@ def test_no_look_ahead_for_one_ticker(settings: Settings) -> None:
         for signal in TICKER_SIGNALS:
             seen[signal] |= full.active[signal].any()
         seen["eligible"] |= eligible.any()
+        lower = full.details["low_since_swing_low"] < full.details["swing_low"]
+        seen["below swing low"] |= lower.any()
         for end in range(1, len(bars) + 1, 9):
             past = bars.iloc[:end]
             cut = compute_signals(past, settings)
