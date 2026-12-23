@@ -93,6 +93,13 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
+uv run python -m stock_scanner.cli scan run           # update prices, rate all stocks, store the result
+    --preset NAME               # another preset than the configured one
+    --no-update                 # use the cached prices as they are
+uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table
+    --top N                     # number of stocks
+    --sort best_entry           # or all_groups (the default)
+    --date YYYY-MM-DD           # the newest scan of that date
 ```
 
 ## Module map
