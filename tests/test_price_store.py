@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import date
 from pathlib import Path
 
@@ -5,7 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stock_scanner.prices.store import PriceStore
+from stock_scanner.prices import store as store_module
+from stock_scanner.prices.store import PriceStore, PriceStoreVersionError
 from tests.helpers import make_bars
 
 START = date(2014, 6, 12)
@@ -81,3 +83,48 @@ def test_opening_an_existing_database_keeps_it(tmp_path: Path) -> None:
     second = PriceStore(path)
     assert second.row_counts() == {"AAA": 1}
     second.close()
+
+
+def schema_version(path: Path) -> int:
+    connection = sqlite3.connect(path)
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    connection.close()
+    return version
+
+
+def test_migrations_run_once_and_in_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "prices.sqlite"
+    PriceStore(path).close()
+    assert schema_version(path) == len(store_module._MIGRATIONS)
+
+    # Neither step could run twice: the table and the column would exist already.
+    added = [*store_module._MIGRATIONS, "ALTER TABLE ticker_status ADD COLUMN note TEXT;"]
+    monkeypatch.setattr(store_module, "_MIGRATIONS", added)
+    PriceStore(path).close()
+    PriceStore(path).close()
+    assert schema_version(path) == len(added)
+
+
+def test_failed_migration_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "prices.sqlite"
+    PriceStore(path).close()
+    before = schema_version(path)
+    broken = [*store_module._MIGRATIONS, "CREATE TABLE extra (a); CREATE TABLE extra (a);"]
+    monkeypatch.setattr(store_module, "_MIGRATIONS", broken)
+    with pytest.raises(sqlite3.OperationalError):
+        PriceStore(path)
+    assert schema_version(path) == before
+    connection = sqlite3.connect(path)
+    assert (
+        connection.execute("SELECT name FROM sqlite_master WHERE name = 'extra'").fetchall() == []
+    )
+    connection.close()
+
+
+def test_newer_database_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "prices.sqlite"
+    connection = sqlite3.connect(path)
+    connection.execute("PRAGMA user_version = 999")
+    connection.close()
+    with pytest.raises(PriceStoreVersionError, match="999"):
+        PriceStore(path)

@@ -32,6 +32,11 @@ def make_bars(closes: Mapping[str, float], **columns: Mapping[str, float]) -> pd
     return frame
 
 
+def weekdays_between(start: date, end: date) -> list[date]:
+    """A simple exchange calendar without holidays."""
+    return [day.date() for day in pd.bdate_range(start, end)]
+
+
 @dataclass(frozen=True)
 class Request:
     tickers: tuple[str, ...]

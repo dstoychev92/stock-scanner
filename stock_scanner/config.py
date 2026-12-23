@@ -81,6 +81,8 @@ class RetrySettings(_Section):
     base_delay_seconds: float = Field(ge=0)
     multiplier: float = Field(ge=1)
     max_delay_seconds: float = Field(ge=0)
+    max_consecutive_failed_batches: int = Field(ge=1)
+    single_attempt_after_failures: int = Field(ge=1)
 
     def delay_before_retry(self, retry: int) -> float:
         """Return the seconds to wait before retry number `retry` (1 is the first retry)."""
@@ -103,6 +105,7 @@ class PriceSettings(_Section):
     batch_size: int = Field(ge=1)
     batch_delay_seconds: float = Field(ge=0)
     adjustment_tolerance: float = Field(gt=0, lt=1)
+    gap_grace_sessions: int = Field(ge=1)
     retry: RetrySettings
     yfinance: YFinanceSettings
 
@@ -126,6 +129,7 @@ class CliSettings(_Section):
     """Command line output."""
 
     status_detail_limit: int = Field(ge=0)
+    thin_history_rows: int = Field(ge=0)
 
 
 class Settings(_Section):

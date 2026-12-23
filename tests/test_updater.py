@@ -1,17 +1,17 @@
 """Update rules. Sessions run from Monday 2024-06-10 to Friday 2024-06-14."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 
 import pandas as pd
 import pytest
 
 from stock_scanner.config import PriceSettings, Settings
-from stock_scanner.prices.provider import PriceProviderError
+from stock_scanner.prices.provider import PriceBatch, PriceProviderError
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport, update_prices
-from tests.helpers import FakeProvider, Request, make_bars
+from tests.helpers import FakeProvider, Request, make_bars, weekdays_between
 
 WEDNESDAY = date(2024, 6, 12)
 FRIDAY = date(2024, 6, 14)
@@ -35,10 +35,18 @@ def prices(settings: Settings) -> PriceSettings:
             "base_delay_seconds": 5.0,
             "multiplier": 3.0,
             "max_delay_seconds": 100.0,
+            "max_consecutive_failed_batches": 2,
+            "single_attempt_after_failures": 2,
         }
     )
     return settings.prices.model_copy(
-        update={"retry": retry, "batch_size": 2, "batch_delay_seconds": 1.0, "history_years": 10}
+        update={
+            "retry": retry,
+            "batch_size": 2,
+            "batch_delay_seconds": 1.0,
+            "history_years": 10,
+            "gap_grace_sessions": 3,
+        }
     )
 
 
@@ -53,7 +61,15 @@ def update(store: PriceStore, prices: PriceSettings, sleeps: list[float]) -> Upd
         provider: FakeProvider, tickers: list[str], target: date, **changes: object
     ) -> UpdateReport:
         settings = prices.model_copy(update=changes)
-        return update_prices(tickers, provider, store, settings, target, sleep=sleeps.append)
+        return update_prices(
+            tickers,
+            provider,
+            store,
+            settings,
+            target,
+            sessions_between=weekdays_between,
+            sleep=sleeps.append,
+        )
 
     return run
 
@@ -255,6 +271,8 @@ def test_session_not_published_yet_is_reported(update: Update, store: PriceStore
     update(provider, ["A"], FRIDAY)
     report = update(provider, ["A"], date(2024, 6, 17))
     assert report.behind == {"A": FRIDAY}
+    assert report.at_target_session == 0
+    assert store.runs().iloc[-1]["tickers_behind"] == 1
     assert report.failed == {}
     # The next run asks again and picks the session up.
     provider.bars["A"] = make_bars(CLOSES | {"2024-06-17": 105.0})
@@ -276,6 +294,7 @@ def test_every_run_is_recorded_with_its_counts(update: Update, store: PriceStore
     assert last["finished_at"] >= last["started_at"]
     counts = ["requested", "up_to_date", "updated", "refetched", "failed"]
     assert [last[f"tickers_{name}"] for name in counts] == [4, 1, 1, 1, 1]
+    assert [last["tickers_behind"], last["tickers_not_attempted"], last["aborted"]] == [0, 0, 0]
     assert last["rows_written"] == 3 + 5  # A from the overlap on, B in full
 
 
@@ -288,7 +307,189 @@ def test_progress_reaches_the_total(store: PriceStore, prices: PriceSettings) ->
         store,
         prices,
         WEDNESDAY,
+        sessions_between=weekdays_between,
         sleep=lambda _: None,
         on_progress=lambda done, total: seen.append((done, total)),
     )
     assert seen == [(2, 3), (3, 3)]
+
+
+# Gaps: the grace window is three sessions, so on Friday it starts on Wednesday.
+
+
+def without(day: str) -> pd.DataFrame:
+    return make_bars({key: value for key, value in CLOSES.items() if key != day})
+
+
+def test_recent_gap_stops_the_increment_until_it_is_filled(
+    update: Update, store: PriceStore
+) -> None:
+    provider = FakeProvider({"A": without("2024-06-13")})
+    update(provider, ["A"], WEDNESDAY)
+    report = update(provider, ["A"], FRIDAY)
+    assert closes(store, "A") == [100, 101, 102]
+    assert report.behind == {"A": WEDNESDAY}
+
+    provider.bars["A"] = make_bars(CLOSES)
+    provider.requests.clear()
+    report = update(provider, ["A"], FRIDAY)
+    assert provider.requests == [Request(("A",), WEDNESDAY, FRIDAY)]
+    assert closes(store, "A") == [100, 101, 102, 103, 104]
+    assert report.behind == {}
+
+
+def test_recent_gap_truncates_a_full_download(update: Update, store: PriceStore) -> None:
+    report = update(FakeProvider({"A": without("2024-06-12")}), ["A"], FRIDAY)
+    assert closes(store, "A") == [100, 101]
+    assert report.behind == {"A": date(2024, 6, 11)}
+
+
+def test_old_gap_is_accepted_with_a_warning(
+    update: Update, store: PriceStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    provider = FakeProvider({"A": without("2024-06-11")})
+    report = update(provider, ["A"], FRIDAY)
+    assert closes(store, "A") == [100, 102, 103, 104]
+    assert report.behind == {}
+    [warning] = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert warning.startswith("A: ")
+    assert "2024-06-11" in warning
+
+
+def test_gap_is_accepted_once_it_leaves_the_window(
+    update: Update, store: PriceStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    later = {"2024-06-17": 105.0, "2024-06-18": 106.0}
+    bars = make_bars(CLOSES | later).drop(pd.Timestamp("2024-06-13"))
+    provider = FakeProvider({"A": bars})
+    update(provider, ["A"], WEDNESDAY)
+    update(provider, ["A"], date(2024, 6, 17))  # the window starts on the 13th
+    assert closes(store, "A") == [100, 101, 102]
+    assert "without" not in caplog.text
+    update(provider, ["A"], date(2024, 6, 18))
+    assert closes(store, "A") == [100, 101, 102, 104, 105, 106]
+    assert "A: accepted a history without 1 sessions: 2024-06-13" in caplog.text
+
+
+def test_bar_on_a_day_without_session_is_no_gap(
+    update: Update, store: PriceStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    weekend = make_bars(CLOSES | {"2024-06-15": 104.5, "2024-06-17": 105.0})
+    report = update(FakeProvider({"A": weekend}), ["A"], date(2024, 6, 17))
+    assert closes(store, "A") == [100, 101, 102, 103, 104, 104.5, 105]
+    assert report.behind == {}
+    assert "without" not in caplog.text
+
+
+def test_sessions_before_a_new_listing_are_no_gap(update: Update, store: PriceStore) -> None:
+    report = update(FakeProvider({"NEW": make_bars({"2024-06-14": 20.0})}), ["NEW"], FRIDAY)
+    assert closes(store, "NEW") == [20]
+    assert report.behind == {}
+
+
+def test_history_with_only_bars_after_the_gap_keeps_the_cache(
+    update: Update, store: PriceStore
+) -> None:
+    update(FakeProvider({"A": make_bars(CLOSES)}), ["A"], WEDNESDAY)
+    provider = FakeProvider({"A": make_bars({"2024-06-14": 104.0})})
+    report = update(provider, ["A"], FRIDAY)
+    assert list(report.failed) == ["A"]
+    assert closes(store, "A") == [100, 101, 102]
+
+
+# Provider down: three attempts per batch, and two failed batches abort the run.
+
+
+def test_provider_down_aborts_the_run(
+    update: Update, store: PriceStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    names = ["A", "B", "C", "D", "E", "F"]
+    provider = FakeProvider(
+        {name: make_bars(CLOSES) for name in names},
+        failures=[PriceProviderError("down")] * 6,
+    )
+    update(FakeProvider({"F": make_bars(CLOSES)}), ["F"], FRIDAY)
+    report = update(provider, names, FRIDAY)
+    assert report.aborted
+    assert len(provider.requests) == 6
+    assert report.failed == dict.fromkeys("ABCD", "down")
+    assert report.not_attempted == ["E"]
+    assert (report.up_to_date, report.at_target_session) == (1, 1)
+    assert set(store.statuses()) == {"A", "B", "C", "D", "F"}
+    assert "aborted" in caplog.text
+    last = store.runs().iloc[-1]
+    assert (last["aborted"], last["tickers_not_attempted"], last["tickers_failed"]) == (1, 1, 4)
+
+
+def test_abort_also_leaves_pending_full_downloads_alone(update: Update, store: PriceStore) -> None:
+    update(FakeProvider({"S": make_bars(CLOSES)}), ["S"], WEDNESDAY)
+    split = make_bars(CLOSES, split_ratio={"2024-06-13": 2.0})
+
+    class DownAfterFirst(FakeProvider):
+        def fetch_daily(self, tickers: Sequence[str], start: date, end: date) -> PriceBatch:
+            if self.requests:
+                self._failures.append(PriceProviderError("down"))
+            return super().fetch_daily(tickers, start, end)
+
+    report = update(DownAfterFirst({"S": split}), ["S", "A", "B", "C", "D"], FRIDAY)
+    assert report.aborted
+    assert report.not_attempted == ["S"]
+    assert store.statuses()["S"].consecutive_failures == 0
+    assert closes(store, "S") == [100, 101, 102]
+
+
+def test_good_batch_resets_the_abort_counter(update: Update) -> None:
+    down = PriceProviderError("down")
+
+    class EveryOtherBatchDown(FakeProvider):
+        def fetch_daily(self, tickers: Sequence[str], start: date, end: date) -> PriceBatch:
+            if tickers[0] in ("A", "E"):
+                self._failures.append(down)
+            return super().fetch_daily(tickers, start, end)
+
+    names = list("ABCDEFGH")
+    provider = EveryOtherBatchDown({name: make_bars(CLOSES) for name in names})
+    report = update(provider, names, FRIDAY)
+    assert not report.aborted
+    assert list(report.failed) == ["A", "B", "E", "F"]
+    assert report.not_attempted == []
+    assert report.updated == 4
+
+
+# Tickers that have been failing for two runs or more get a single attempt.
+
+
+def test_dead_ticker_is_requested_once_without_waiting(
+    update: Update, store: PriceStore, sleeps: list[float]
+) -> None:
+    provider = FakeProvider({"A": make_bars(CLOSES)})
+    update(provider, ["DEAD"], WEDNESDAY)
+    update(provider, ["DEAD"], WEDNESDAY)
+    assert len(provider.requests) == 6  # below the threshold: three attempts per run
+    provider.requests.clear()
+    sleeps.clear()
+
+    report = update(provider, ["A", "DEAD"], WEDNESDAY)
+    assert provider.requests == [Request(("A", "DEAD"), FULL_START, WEDNESDAY)]
+    assert sleeps == []
+    assert report.failed == {"DEAD": "not found"}
+    assert store.statuses()["DEAD"].consecutive_failures == 3
+
+
+def test_dead_ticker_that_returns_is_normal_again(update: Update, store: PriceStore) -> None:
+    provider = FakeProvider({})
+    for _ in range(3):
+        update(provider, ["BACK"], WEDNESDAY)
+    provider.bars["BACK"] = make_bars(CLOSES)
+    assert update(provider, ["BACK"], WEDNESDAY).failed == {}
+    assert store.statuses()["BACK"].consecutive_failures == 0
+
+
+def test_dead_ticker_still_gets_batch_retries(update: Update, sleeps: list[float]) -> None:
+    provider = FakeProvider({})
+    for _ in range(2):
+        update(provider, ["BACK"], WEDNESDAY)
+    sleeps.clear()
+    retried = FakeProvider({"BACK": make_bars(CLOSES)}, failures=[PriceProviderError("limit")])
+    assert update(retried, ["BACK"], WEDNESDAY).failed == {}
+    assert sleeps == [5]

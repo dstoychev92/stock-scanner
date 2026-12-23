@@ -16,6 +16,7 @@ from stock_scanner.prices.store import PriceStore, RunCounts, TickerStatus
 logger = logging.getLogger(__name__)
 
 ProgressCallback = Callable[[int, int], None]
+SessionLookup = Callable[[date, date], list[date]]
 
 _ACTIONS = ["dividend", "split_ratio"]
 _ADJUSTED_PRICES = ["close", "adj_close"]
@@ -25,8 +26,8 @@ _ADJUSTED_PRICES = ["close", "adj_close"]
 class UpdateReport:
     """Result of one update run.
 
-    Every requested ticker is counted once: up to date, updated, fully refetched
-    or failed.
+    Every requested ticker is counted once: up to date, updated, fully refetched,
+    failed or not attempted.
 
     Attributes:
         target_session: The session the cache was brought up to.
@@ -38,6 +39,9 @@ class UpdateReport:
         behind: Tickers downloaded without error whose newest bar is still older
             than the target session, with that bar's date. They are also counted
             as updated or refetched.
+        aborted: Whether the run stopped early because the provider was down.
+        not_attempted: Tickers whose download, or repeated full download, was never
+            tried because the run was aborted.
         rows_written: Bars written, revised ones included.
         provider_requests: Calls made to the price provider, retries included.
         duration_seconds: Duration of the run.
@@ -50,9 +54,16 @@ class UpdateReport:
     refetched: int
     failed: dict[str, str]
     behind: dict[str, date]
+    aborted: bool
+    not_attempted: list[str]
     rows_written: int
     provider_requests: int
     duration_seconds: float
+
+    @property
+    def at_target_session(self) -> int:
+        """Number of requested tickers whose cache includes the target session."""
+        return self.up_to_date + self.updated + self.refetched - len(self.behind)
 
 
 def update_prices(
@@ -62,6 +73,7 @@ def update_prices(
     settings: PriceSettings,
     target_session: date,
     *,
+    sessions_between: SessionLookup,
     sleep: Callable[[float], None] = time.sleep,
     on_progress: ProgressCallback | None = None,
 ) -> UpdateReport:
@@ -72,16 +84,25 @@ def update_prices(
     the ticker's whole history is downloaded again, because adjusted prices change
     backwards. A ticker that fails keeps its cached bars.
 
+    If a recent session is missing from the data while a later one is there, only the
+    bars before the gap are stored, so that the next run asks for the session again.
+
     Args:
         tickers: Canonical tickers; duplicates are ignored.
         provider: Source of the bars.
         store: The price cache.
         settings: Price download settings.
         target_session: Latest closed session. Later bars are never stored.
+        sessions_between: Returns the exchange sessions between two dates, both
+            inclusive.
         sleep: Called with the seconds to wait between requests.
         on_progress: Called after every batch with the finished and total tickers.
     """
-    run = _UpdateRun(provider, store, settings, target_session, sleep, on_progress)
+    history_start = _years_before(target_session, settings.history_years)
+    sessions = pd.DatetimeIndex(sessions_between(history_start, target_session))
+    run = _UpdateRun(
+        provider, store, settings, target_session, history_start, sessions, sleep, on_progress
+    )
     return run.execute(list(dict.fromkeys(tickers)))
 
 
@@ -94,6 +115,8 @@ class _UpdateRun:
         store: PriceStore,
         settings: PriceSettings,
         target_session: date,
+        history_start: date,
+        sessions: pd.DatetimeIndex,
         sleep: Callable[[float], None],
         on_progress: ProgressCallback | None,
     ) -> None:
@@ -103,9 +126,11 @@ class _UpdateRun:
         self._target = target_session
         self._sleep = sleep
         self._on_progress = on_progress
-        self._history_start = _years_before(target_session, settings.history_years)
+        self._history_start = history_start
+        self._sessions = sessions
 
         self._total = 0
+        self._unsettled: dict[str, None] = {}
         self._up_to_date = 0
         self._updated = 0
         self._refetched = 0
@@ -113,14 +138,18 @@ class _UpdateRun:
         self._requests = 0
         self._failed: dict[str, str] = {}
         self._behind: dict[str, date] = {}
-        self._cached: set[str] = set()
+        self._last_cached: dict[str, date] = {}
+        self._single_attempt: set[str] = set()
         self._refetch: list[str] = []
         self._pause_due = False
+        self._failed_batches_in_a_row = 0
+        self._aborted = False
 
     def execute(self, tickers: list[str]) -> UpdateReport:
         """Plan and run all downloads, then record and return the result."""
         started = time.monotonic()
         self._total = len(tickers)
+        self._unsettled = dict.fromkeys(tickers)
         run_id = self._store.start_run(self._target, self._total)
 
         full, incremental = self._plan(tickers)
@@ -141,9 +170,11 @@ class _UpdateRun:
             updated=self._updated,
             refetched=self._refetched,
             failed=len(self._failed),
+            behind=len(self._behind),
+            not_attempted=len(self._unsettled),
             rows_written=self._rows_written,
         )
-        self._store.finish_run(run_id, counts)
+        self._store.finish_run(run_id, counts, aborted=self._aborted)
         if self._behind:
             logger.warning(
                 "%d tickers have no bar for %s yet, for example %s",
@@ -151,7 +182,14 @@ class _UpdateRun:
                 self._target,
                 next(iter(self._behind)),
             )
-        logger.info("Price update finished: %s", counts)
+        if self._aborted:
+            logger.error(
+                "Price update aborted after %d failed batches in a row: %s",
+                self._failed_batches_in_a_row,
+                counts,
+            )
+        else:
+            logger.info("Price update finished: %s", counts)
         return UpdateReport(
             target_session=self._target,
             requested=self._total,
@@ -160,6 +198,8 @@ class _UpdateRun:
             refetched=self._refetched,
             failed=self._failed,
             behind=self._behind,
+            aborted=self._aborted,
+            not_attempted=list(self._unsettled),
             rows_written=self._rows_written,
             provider_requests=self._requests,
             duration_seconds=time.monotonic() - started,
@@ -170,16 +210,20 @@ class _UpdateRun:
         statuses = self._store.statuses()
         full: list[str] = []
         incremental: dict[date, list[str]] = defaultdict(list)
+        dead_after = self._settings.retry.single_attempt_after_failures
         for ticker in tickers:
             status = statuses.get(ticker)
+            if status is not None and status.consecutive_failures >= dead_after:
+                self._single_attempt.add(ticker)
             if status is None or status.last_date is None:
                 full.append(ticker)
                 continue
-            self._cached.add(ticker)
+            self._last_cached[ticker] = status.last_date
             if self._needs_deeper_history(status):
                 full.append(ticker)
             elif status.last_date >= self._target:
                 self._up_to_date += 1
+                self._settle(ticker)
             else:
                 incremental[status.last_date].append(ticker)
         return full, incremental
@@ -197,7 +241,8 @@ class _UpdateRun:
     ) -> None:
         """Download all tickers and pass each one's bars to `handle`.
 
-        Tickers missing from a successful batch are tried again in later rounds.
+        Tickers missing from a successful batch are tried again in later rounds,
+        except those that have been failing for several runs.
         """
         pending = tickers_by_start
         errors: dict[str, str] = {}
@@ -205,27 +250,35 @@ class _UpdateRun:
         for attempt in range(1, max_attempts + 1):
             missing: dict[date, list[str]] = defaultdict(list)
             for start, batch in self._batches(pending):
+                if self._aborted:
+                    break
                 result = self._fetch_with_retry(batch, start)
-                if result is not None:
-                    for ticker in batch:
-                        bars = self._usable_bars(result, ticker)
-                        if bars is None:
-                            missing[start].append(ticker)
-                            errors[ticker] = result.errors.get(ticker, "no data returned")
-                        else:
-                            handle(ticker, bars)
+                for ticker in batch:
+                    errors.pop(ticker, None)
+                    if result is None:
+                        continue
+                    bars = self._usable_bars(result, ticker)
+                    if bars is not None:
+                        handle(ticker, bars)
+                        continue
+                    reason = result.errors.get(ticker, "no data returned")
+                    if ticker in self._single_attempt:
+                        self._fail(ticker, reason)
+                    else:
+                        missing[start].append(ticker)
+                        errors[ticker] = reason
                 self._report_progress()
             pending = missing
-            if not pending:
-                return
+            if not pending or self._aborted:
+                break
             if attempt < max_attempts:
                 names = [ticker for tickers in pending.values() for ticker in tickers]
                 example = f"{names[0]}: {errors[names[0]]}"
                 self._back_off(attempt, f"{len(names)} tickers missing, for example {example}")
-        for tickers in pending.values():
-            for ticker in tickers:
-                self._fail(ticker, errors[ticker])
-        self._report_progress()
+        for ticker, reason in errors.items():
+            self._fail(ticker, reason)
+        if errors:
+            self._report_progress()
 
     def _batches(self, tickers_by_start: dict[date, list[str]]) -> Iterator[tuple[date, list[str]]]:
         size = self._settings.batch_size
@@ -234,7 +287,10 @@ class _UpdateRun:
                 yield start, tickers[first : first + size]
 
     def _fetch_with_retry(self, batch: list[str], start: date) -> PriceBatch | None:
-        """Fetch one batch; after the last failed attempt mark its tickers failed."""
+        """Fetch one batch; after the last failed attempt mark its tickers failed.
+
+        Too many such batches in a row abort the run.
+        """
         max_attempts = self._settings.retry.max_attempts
         for attempt in range(1, max_attempts + 1):
             if self._pause_due:
@@ -242,13 +298,19 @@ class _UpdateRun:
             self._pause_due = True
             self._requests += 1
             try:
-                return self._provider.fetch_daily(batch, start, self._target)
+                result = self._provider.fetch_daily(batch, start, self._target)
             except PriceProviderError as error:
                 if attempt == max_attempts:
                     for ticker in batch:
                         self._fail(ticker, str(error))
                 else:
                     self._back_off(attempt, str(error))
+            else:
+                self._failed_batches_in_a_row = 0
+                return result
+        self._failed_batches_in_a_row += 1
+        limit = self._settings.retry.max_consecutive_failed_batches
+        self._aborted = self._failed_batches_in_a_row >= limit
         return None
 
     def _back_off(self, retry: int, reason: str) -> None:
@@ -268,20 +330,42 @@ class _UpdateRun:
     # Storing
 
     def _store_increment(self, ticker: str, bars: pd.DataFrame) -> None:
+        bars = self._before_recent_gap(ticker, bars)
         if self._history_changed(ticker, bars):
             self._refetch.append(ticker)
             return
         self._rows_written += self._store.upsert_bars(ticker, bars)
         self._updated += 1
-        self._note_if_behind(ticker, bars)
+        self._note_stored(ticker, bars)
 
     def _store_history(self, ticker: str, bars: pd.DataFrame) -> None:
+        bars = self._before_recent_gap(ticker, bars)
+        if bars.empty:
+            # Only possible for a cached ticker: its cache is worth more than this.
+            self._fail(ticker, "the new history starts after a recent missing session")
+            return
         self._rows_written += self._store.replace_history(ticker, bars, self._history_start)
-        if ticker in self._cached:
+        if ticker in self._last_cached:
             self._refetched += 1
         else:
             self._updated += 1
-        self._note_if_behind(ticker, bars)
+        self._note_stored(ticker, bars)
+
+    def _before_recent_gap(self, ticker: str, bars: pd.DataFrame) -> pd.DataFrame:
+        """Drop the bars after a missing session that may still be published.
+
+        That is a session among the last few, newer than the cached bars, or newer
+        than the first bar if nothing is cached. Bars on other days are no gap.
+        """
+        last_cached = self._last_cached.get(ticker)
+        known_until = bars.index[0] if last_cached is None else pd.Timestamp(last_cached)
+        recent = self._sessions[-self._settings.gap_grace_sessions :]
+        expected = recent[(recent > known_until) & (recent < bars.index[-1])]
+        missing = expected.difference(bars.index)
+        if missing.empty:
+            return bars
+        logger.info("%s: no bar for %s, later bars not stored", ticker, missing[0].date())
+        return bars[bars.index < missing[0]]
 
     def _history_changed(self, ticker: str, bars: pd.DataFrame) -> bool:
         """Return whether the cached history no longer matches the provider's.
@@ -308,7 +392,20 @@ class _UpdateRun:
         difference = (new[_ADJUSTED_PRICES] - old).abs()
         return bool((difference > self._settings.adjustment_tolerance * old.abs()).any())
 
-    def _note_if_behind(self, ticker: str, bars: pd.DataFrame) -> None:
+    def _note_stored(self, ticker: str, bars: pd.DataFrame) -> None:
+        """Settle a ticker; report sessions missing for good and a late history end."""
+        self._settle(ticker)
+        expected = self._sessions[
+            (self._sessions > bars.index[0]) & (self._sessions < bars.index[-1])
+        ]
+        missing = [str(day.date()) for day in expected.difference(bars.index)]
+        if missing:
+            logger.warning(
+                "%s: accepted a history without %d sessions: %s",
+                ticker,
+                len(missing),
+                missing[0] if len(missing) == 1 else f"{missing[0]} to {missing[-1]}",
+            )
         last = bars.index[-1].date()
         if last < self._target:
             self._behind[ticker] = last
@@ -317,11 +414,15 @@ class _UpdateRun:
         logger.error("%s: download failed, %s", ticker, reason)
         self._store.record_failure(ticker, reason)
         self._failed[ticker] = reason
+        self._settle(ticker)
+
+    def _settle(self, ticker: str) -> None:
+        """Mark a ticker as finished for this run."""
+        self._unsettled.pop(ticker, None)
 
     def _report_progress(self) -> None:
         if self._on_progress is not None:
-            done = self._up_to_date + self._updated + self._refetched + len(self._failed)
-            self._on_progress(done, self._total)
+            self._on_progress(self._total - len(self._unsettled), self._total)
 
 
 def _years_before(day: date, years: int) -> date:

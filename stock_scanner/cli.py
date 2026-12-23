@@ -7,11 +7,13 @@ from collections.abc import Sequence
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.logging_setup import setup_logging
 from stock_scanner.market_calendar import MarketCalendar
+from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
+from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport, update_prices
 from stock_scanner.prices.yfinance_provider import YFinanceProvider
-from stock_scanner.universe import preset_members, unique_tickers
-from stock_scanner.universe_refresh import WikipediaSource, refresh_member_lists
+from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
+from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -20,6 +22,16 @@ def main(arguments: Sequence[str] | None = None) -> int:
     options = _build_parser(settings).parse_args(arguments)
     setup_logging(settings.logging)
     return options.command(settings, options)
+
+
+def make_price_provider(settings: Settings) -> PriceProvider:
+    """Create the price source; tests replace this function."""
+    return YFinanceProvider(settings.prices.yfinance)
+
+
+def make_member_list_source(settings: Settings) -> MemberListSource:
+    """Create the source of index member lists; tests replace this function."""
+    return WikipediaSource(settings.universe.refresh)
 
 
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
@@ -49,34 +61,44 @@ def _prices_update(settings: Settings, options: argparse.Namespace) -> int:
     else:
         members = preset_members(settings.universe, options.preset)["ticker"][: options.limit]
         tickers = unique_tickers([*settings.universe.reference_tickers, *members])
+    calendar = MarketCalendar(settings.market)
     store = PriceStore(settings.storage.price_db)
     try:
         report = update_prices(
             tickers,
-            YFinanceProvider(settings.prices.yfinance),
+            make_price_provider(settings),
             store,
             settings.prices,
-            MarketCalendar(settings.market).latest_closed_session(),
+            calendar.latest_closed_session(),
+            sessions_between=calendar.sessions_between,
             on_progress=lambda done, total: print(f"  {done}/{total} tickers", flush=True),
         )
     finally:
         store.close()
     _print_report(report, settings.cli.status_detail_limit)
-    return 1 if report.failed and len(report.failed) == report.requested else 0
+    all_failed = bool(report.failed) and len(report.failed) == report.requested
+    return 1 if report.aborted or all_failed else 0
 
 
 def _print_report(report: UpdateReport, detail_limit: int) -> None:
+    if report.aborted:
+        print("ABORTED: the price provider kept failing. Run the update again later.")
     print(f"Target session:    {report.target_session}")
     print(f"Tickers requested: {report.requested}")
     print(f"  up to date:      {report.up_to_date}")
     print(f"  updated:         {report.updated}")
     print(f"  fully refetched: {report.refetched}")
     print(f"  failed:          {len(report.failed)}")
+    print(f"  not attempted:   {len(report.not_attempted)}")
+    print(f"With the target session: {report.at_target_session} of {report.requested}")
     print(f"Rows written:      {report.rows_written}")
     print(f"Provider requests: {report.provider_requests}")
     print(f"Duration:          {report.duration_seconds:.1f} s")
     if report.behind:
-        print(f"Behind:            {len(report.behind)} (no bar for the target session yet)")
+        print(
+            f"Behind: {len(report.behind)} tickers were downloaded, but the provider has no "
+            f"usable bar for {report.target_session} yet. The next run asks again."
+        )
         for ticker, last in sorted(report.behind.items())[:detail_limit]:
             print(f"  {ticker:<12} newest bar {last}")
     for ticker, reason in sorted(report.failed.items()):
@@ -87,37 +109,44 @@ def _prices_status(settings: Settings, options: argparse.Namespace) -> int:
     store = PriceStore(settings.storage.price_db)
     try:
         statuses = store.statuses()
-        rows = store.row_counts()
+        coverage = cache_coverage(store, settings.cli.thin_history_rows)
     finally:
         store.close()
-    cached = [status for status in statuses.values() if status.last_date]
     failing = [status for status in statuses.values() if status.consecutive_failures]
-    print(f"Tickers cached: {len(cached)}, rows: {sum(rows.values())}")
-    if cached:
-        first = min(status.first_date for status in cached if status.first_date)
-        last = max(status.last_date for status in cached if status.last_date)
-        print(f"Date range:     {first} to {last}")
+    limit = settings.cli.status_detail_limit
+    print(f"Tickers cached: {len(coverage.tickers)}, rows: {coverage.total_rows}")
+    if coverage.tickers:
+        print(f"Date range:     {coverage.first_date} to {coverage.last_date}")
 
-    listed = list(statuses.values())
     if options.tickers:
         wanted = unique_tickers(options.tickers.split(","))
-        listed = [statuses[ticker] for ticker in wanted if ticker in statuses]
-    if options.tickers or len(listed) <= settings.cli.status_detail_limit:
-        for status in listed:
-            print(
-                f"  {status.ticker:<12} {rows.get(status.ticker, 0):>6} rows  "
-                f"{status.first_date} to {status.last_date}"
-            )
+        _print_tickers([entry for entry in coverage.tickers if entry.ticker in wanted])
+    elif len(coverage.tickers) <= limit:
+        _print_tickers(coverage.tickers)
+
+    if coverage.tickers:
+        print(f"Newest bar:     {coverage.common_last_date} for {coverage.at_common_date} tickers")
+        print(f"Older newest bar: {len(coverage.stale)}")
+        _print_tickers(coverage.stale[:limit])
+        print(f"Fewer than {settings.cli.thin_history_rows} bars: {len(coverage.thin)}")
+        _print_tickers(coverage.thin[:limit])
     print(f"Failing:        {len(failing)}")
     for status in failing:
         print(f"  {status.ticker:<12} {status.consecutive_failures}x  {status.last_error}")
     return 0
 
 
+def _print_tickers(entries: Sequence[TickerCoverage]) -> None:
+    for entry in entries:
+        print(f"  {entry.ticker:<12} {entry.rows:>6} rows  {entry.first_date} to {entry.last_date}")
+
+
 def _universe_refresh(settings: Settings, options: argparse.Namespace) -> int:
     refresh = settings.universe.refresh
     indexes = [options.index] if options.index else list(refresh.indexes)
-    results = refresh_member_lists(indexes, WikipediaSource(refresh), refresh)
+    results = refresh_member_lists(
+        indexes, make_member_list_source(settings), refresh, UNIVERSE_DIR
+    )
     for result in results:
         outcome = "refreshed" if result.problem is None else f"NOT refreshed: {result.problem}"
         print(f"{result.index:<12} {result.members:>5} members  {outcome}")

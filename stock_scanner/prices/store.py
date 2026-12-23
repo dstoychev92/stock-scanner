@@ -15,8 +15,11 @@ import pandas as pd
 
 from stock_scanner.prices.provider import BAR_COLUMNS
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS daily_bars (
+# Migration steps in order: step N brings a database to version N. A released step
+# is never edited; a change to the tables is a new step at the end.
+_MIGRATIONS = [
+    """
+CREATE TABLE daily_bars (
     ticker TEXT NOT NULL,
     date TEXT NOT NULL,
     open REAL,
@@ -28,7 +31,7 @@ CREATE TABLE IF NOT EXISTS daily_bars (
     PRIMARY KEY (ticker, date)
 ) WITHOUT ROWID;
 
-CREATE TABLE IF NOT EXISTS corporate_actions (
+CREATE TABLE corporate_actions (
     ticker TEXT NOT NULL,
     date TEXT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('split', 'dividend')),
@@ -36,7 +39,7 @@ CREATE TABLE IF NOT EXISTS corporate_actions (
     PRIMARY KEY (ticker, date, kind)
 ) WITHOUT ROWID;
 
-CREATE TABLE IF NOT EXISTS ticker_status (
+CREATE TABLE ticker_status (
     ticker TEXT PRIMARY KEY,
     first_date TEXT,
     last_date TEXT,
@@ -47,7 +50,7 @@ CREATE TABLE IF NOT EXISTS ticker_status (
     consecutive_failures INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
 
-CREATE TABLE IF NOT EXISTS download_runs (
+CREATE TABLE download_runs (
     id INTEGER PRIMARY KEY,
     started_at TEXT NOT NULL,
     finished_at TEXT,
@@ -57,9 +60,13 @@ CREATE TABLE IF NOT EXISTS download_runs (
     tickers_updated INTEGER,
     tickers_refetched INTEGER,
     tickers_failed INTEGER,
-    rows_written INTEGER
+    tickers_behind INTEGER,
+    tickers_not_attempted INTEGER,
+    rows_written INTEGER,
+    aborted INTEGER
 );
-"""
+""",
+]
 
 _LOAD_BARS = """
 SELECT b.date, b.open, b.high, b.low, b.close, b.adj_close, b.volume,
@@ -98,19 +105,33 @@ class RunCounts:
     updated: int
     refetched: int
     failed: int
+    behind: int
+    not_attempted: int
     rows_written: int
+
+
+class PriceStoreVersionError(Exception):
+    """The database was written by a newer version of the application."""
 
 
 class PriceStore:
     """Reads and writes the price cache."""
 
     def __init__(self, path: Path) -> None:
-        """Open the database file, creating the file and its tables if needed."""
+        """Open the database file, creating or migrating it if needed.
+
+        Raises:
+            PriceStoreVersionError: If the file is newer than this code.
+        """
         path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(path)
         self._connection.row_factory = sqlite3.Row
-        self._connection.execute("PRAGMA journal_mode = WAL")
-        self._connection.executescript(_SCHEMA)
+        try:
+            _migrate(self._connection, path)
+            self._connection.execute("PRAGMA journal_mode = WAL")
+        except Exception:
+            self._connection.close()
+            raise
 
     def close(self) -> None:
         """Close the database connection."""
@@ -232,14 +253,15 @@ class PriceStore:
             )
         return int(cursor.lastrowid or 0)
 
-    def finish_run(self, run_id: int, counts: RunCounts) -> None:
+    def finish_run(self, run_id: int, counts: RunCounts, *, aborted: bool) -> None:
         """Record the end of a download run. A run without an end was interrupted."""
         with self._connection as connection:
             connection.execute(
                 """
                 UPDATE download_runs SET
                     finished_at = ?, tickers_up_to_date = ?, tickers_updated = ?,
-                    tickers_refetched = ?, tickers_failed = ?, rows_written = ?
+                    tickers_refetched = ?, tickers_failed = ?, tickers_behind = ?,
+                    tickers_not_attempted = ?, rows_written = ?, aborted = ?
                 WHERE id = ?
                 """,
                 (
@@ -248,7 +270,10 @@ class PriceStore:
                     counts.updated,
                     counts.refetched,
                     counts.failed,
+                    counts.behind,
+                    counts.not_attempted,
                     counts.rows_written,
+                    aborted,
                     run_id,
                 ),
             )
@@ -256,6 +281,19 @@ class PriceStore:
     def runs(self) -> pd.DataFrame:
         """Return all download runs, oldest first."""
         return pd.read_sql_query("SELECT * FROM download_runs ORDER BY id", self._connection)
+
+
+def _migrate(connection: sqlite3.Connection, path: Path) -> None:
+    """Run the migration steps that the database has not had yet."""
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version > len(_MIGRATIONS):
+        raise PriceStoreVersionError(
+            f"{path} has schema version {version}, but this version of the application "
+            f"only knows versions up to {len(_MIGRATIONS)}. Update the application, or "
+            "delete the file to download the prices again."
+        )
+    for number, step in enumerate(_MIGRATIONS[version:], start=version + 1):
+        connection.executescript(f"BEGIN; {step} PRAGMA user_version = {number}; COMMIT;")
 
 
 def _utc_now() -> str:
