@@ -12,9 +12,10 @@ from stock_scanner.analysis import ScanError
 from stock_scanner.config import REPO_ROOT, Settings, load_settings
 from stock_scanner.jobs import JobPhase, JobRunningError, JobState, PipelineJob
 from stock_scanner.market_calendar import MarketCalendar
-from stock_scanner.pipeline import preset_tickers, run_pipeline
+from stock_scanner.pipeline import backtest_cached_prices, preset_tickers, run_pipeline
 from stock_scanner.prices.provider import PriceBatch, PriceProvider, PriceProviderError
 from stock_scanner.prices.updater import UpdateReport
+from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
 from tests.helpers import FakeProvider, scan_bars, tune, with_small_universe
 
@@ -74,6 +75,35 @@ def test_pipeline_updates_scans_and_saves(small: Settings, tmp_path: Path) -> No
     with closing(AppStore(small.storage.app_db)) as store:
         assert store.latest_scan() == result.scan
         assert [run.id for run in store.scan_runs()] == [result.run_id]
+        assert store.latest_backtest() == result.backtest
+    assert result.backtest_run_id == 1
+    assert result.backtest.as_of == result.scan.scan_date
+
+
+def test_backtest_without_a_scan(small: Settings, tmp_path: Path) -> None:
+    with pytest.raises(ScanError):
+        backtest_cached_prices(small, directory=tmp_path)
+    pipeline = run_pipeline(small, FakeProvider(scan_bars()), directory=tmp_path)
+    run_id, backtest = backtest_cached_prices(small, directory=tmp_path)
+    assert run_id == 2
+    assert backtest.statistics == pipeline.backtest.statistics
+    with closing(AppStore(small.storage.app_db)) as store:
+        assert store.latest_backtest() == backtest
+        assert len(store.scan_runs()) == 1
+
+
+def test_the_universe_is_analysed_once(
+    small: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+
+    def count(*arguments: object, **options: object) -> UniverseSignals:
+        calls.append(arguments)
+        return compute_universe_signals(*arguments, **options)
+
+    monkeypatch.setattr("stock_scanner.analysis.compute_universe_signals", count)
+    run_pipeline(small, FakeProvider(scan_bars()), directory=tmp_path)
+    assert len(calls) == 1
 
 
 def test_pipeline_without_an_update(small: Settings, tmp_path: Path) -> None:

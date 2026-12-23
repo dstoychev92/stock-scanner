@@ -11,11 +11,26 @@ import pandas as pd
 from stock_scanner.analysis import ScanError
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.server import serve
+from stock_scanner.backtest.result import BacktestResult, Regime, Statistic
+from stock_scanner.backtest.subjects import (
+    BASELINE,
+    BENCHMARK,
+    band_subjects,
+    group_subjects,
+    signal_subjects,
+)
+from stock_scanner.backtest.texts import (
+    BACKTEST_NOTES,
+    regime_name,
+    subject_name,
+    too_few_cases_text,
+)
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.logging_setup import setup_logging
 from stock_scanner.numeric import rounded
 from stock_scanner.pipeline import (
+    backtest_cached_prices,
     make_price_provider,
     preset_tickers,
     run_pipeline,
@@ -49,7 +64,9 @@ def make_member_list_source(settings: Settings) -> MemberListSource:
 
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
-    groups = parser.add_subparsers(required=True, metavar="{prices,universe,signals,scan,app,api}")
+    groups = parser.add_subparsers(
+        required=True, metavar="{prices,universe,signals,scan,backtest,app,api}"
+    )
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
     update = prices.add_parser("update", help="download missing sessions")
@@ -89,6 +106,32 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         "--date", type=date.fromisoformat, help="scan date, YYYY-MM-DD; the latest scan if omitted"
     )
     stored.set_defaults(command=_scan_show)
+
+    backtest = groups.add_parser("backtest", help="what happened after past signals")
+    backtests = backtest.add_subparsers(required=True)
+    again = backtests.add_parser("run", help="compute and store it from the cached prices")
+    again.add_argument("--preset", choices=sorted(settings.universe.presets))
+    again.set_defaults(command=_backtest_run)
+    figures = backtests.add_parser("show", help="show a stored backtest")
+    figures.add_argument("--kind", choices=list(_BACKTEST_TABLES), default="signals")
+    figures.add_argument(
+        "--horizon",
+        type=int,
+        choices=settings.backtest.horizons,
+        default=settings.backtest.default_horizon,
+        help="sessions from the day of the signal to the exit",
+    )
+    figures.add_argument(
+        "--regime",
+        type=Regime,
+        choices=list(Regime),
+        default=Regime.ALL,
+        help="which days count, by the market conditions of the day",
+    )
+    figures.add_argument(
+        "--date", type=date.fromisoformat, help="as-of date, YYYY-MM-DD; the latest if omitted"
+    )
+    figures.set_defaults(command=_backtest_show)
 
     app = groups.add_parser("app", help="start the app and open it in the browser")
     app.add_argument("--port", type=int, default=settings.app.port)
@@ -270,6 +313,7 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
     for reason, count in counts.excluded_by_reason.items():
         print(f"  {reason:<13} {count:>5}")
     _print_scan_table(result, DEFAULT_VARIANT, settings.cli.scan_top)
+    print(f"\nBacktest stored as run {outcome.backtest_run_id}. See 'backtest show'.")
     # After an unsuccessful update the exit code tells a scheduler to try again.
     return 1 if outcome.update is not None and outcome.update.unsuccessful else 0
 
@@ -316,6 +360,122 @@ def _print_scan_table(result: ScanResult, sort: TimingVariant, top: int) -> None
 def _rating_text(rating: StockRating) -> str:
     change = "-" if rating.buy_change is None else f"{rounded(rating.buy_change, 1):+.1f}"
     return f"{rounded(rating.buy, 1):.1f} ({change})"
+
+
+def _backtest_run(settings: Settings, options: argparse.Namespace) -> int:
+    try:
+        run_id, result = backtest_cached_prices(settings, options.preset, UNIVERSE_DIR)
+    except ScanError as error:
+        print(f"No backtest: {error}. Run 'prices update' first.")
+        return 1
+    print(f"Stored as backtest {run_id}.")
+    _print_backtest_header(result, Regime.ALL)
+    for horizon in result.definition.horizons:
+        print(f"\nAfter {horizon} sessions")
+        _print_statistics(result, result.select([BASELINE, BENCHMARK], horizon, Regime.ALL))
+        for variant in TimingVariant:
+            _print_validation(result, variant, horizon, Regime.ALL)
+    _print_notes()
+    return 0
+
+
+def _backtest_show(settings: Settings, options: argparse.Namespace) -> int:
+    store = AppStore(settings.storage.app_db)
+    try:
+        result = store.backtest_for_date(options.date) if options.date else store.latest_backtest()
+    finally:
+        store.close()
+    if result is None:
+        wanted = f" for {options.date}" if options.date else ""
+        print(f"No stored backtest{wanted}. Run 'backtest run'.")
+        return 1
+    if options.horizon not in result.definition.horizons:
+        print(f"The stored backtest has no figures for {options.horizon} sessions.")
+        return 1
+    _print_backtest_header(result, options.regime)
+    print(f"After {options.horizon} sessions")
+    _BACKTEST_TABLES[options.kind](result, options.horizon, options.regime)
+    _print_notes()
+    return 0
+
+
+def _print_backtest_header(result: BacktestResult, regime: Regime) -> None:
+    print(f"Backtest as of {result.as_of} (preset {result.preset})")
+    print(f"{regime_name(regime, result.definition)}. Entry at the next session's open.")
+
+
+def _print_notes() -> None:
+    print()
+    for note in BACKTEST_NOTES:
+        print(note)
+
+
+def _print_signal_statistics(result: BacktestResult, horizon: int, regime: Regime) -> None:
+    subjects = [BASELINE, BENCHMARK, *signal_subjects()]
+    _print_statistics(result, result.select(subjects, horizon, regime))
+
+
+def _print_group_statistics(result: BacktestResult, horizon: int, regime: Regime) -> None:
+    combinations = result.select(group_subjects(), horizon, regime)
+    seen = [statistic for statistic in combinations if statistic.summary.cases]
+    seen.sort(key=lambda statistic: -statistic.summary.cases)
+    references = result.select([BASELINE, BENCHMARK], horizon, regime)
+    _print_statistics(result, [*references, *seen])
+    print(f"Combinations that never occurred: {len(combinations) - len(seen)}")
+
+
+def _print_band_statistics(result: BacktestResult, horizon: int, regime: Regime) -> None:
+    for variant in TimingVariant:
+        print(f"\nTiming rating: {VARIANTS[variant].name}")
+        bands = band_subjects(variant, result.definition.band_width)
+        _print_statistics(result, result.select([BASELINE, BENCHMARK, *bands], horizon, regime))
+        _print_validation(result, variant, horizon, regime)
+
+
+_BACKTEST_TABLES = {
+    "signals": _print_signal_statistics,
+    "groups": _print_group_statistics,
+    "ratings": _print_band_statistics,
+}
+
+
+def _print_validation(
+    result: BacktestResult, variant: TimingVariant, horizon: int, regime: Regime
+) -> None:
+    correlation = result.band_validation(variant, horizon, regime)
+    text = "unknown, too few bands" if correlation is None else f"{rounded(correlation, 2):+.2f}"
+    print(
+        f"Did higher bands of {VARIANTS[variant].name} do better? Rank correlation {text} "
+        "(+1 always, -1 the opposite)"
+    )
+
+
+def _print_statistics(result: BacktestResult, statistics: Sequence[Statistic]) -> None:
+    names = [subject_name(statistic.subject, result.definition) for statistic in statistics]
+    width = max(map(len, names), default=0)
+    print(
+        f"{'':<{width}} {'Cases':>10} {'Stocks':>7} {'Mean':>9} {'vs base':>9} {'Median':>9} "
+        f"{'Positive':>9} {'Drop':>9} {result.definition.benchmark:>9}"
+    )
+    for name, statistic in zip(names, statistics, strict=True):
+        summary = statistic.summary
+        line = f"{name:<{width}} {summary.cases:>10,} {summary.stocks:>7,}"
+        if not statistic.enough_cases:
+            print(f"{line}   {too_few_cases_text(result.definition)}")
+            continue
+        figures = [
+            _percent(summary.mean_return, sign="+"),
+            _percent(result.mean_over_baseline(statistic), sign="+"),
+            _percent(summary.median_return, sign="+"),
+            _percent(summary.positive_share),
+            _percent(summary.mean_drop),
+            _percent(summary.benchmark_mean_return, sign="+"),
+        ]
+        print(line, " ".join(f"{figure:>9}" for figure in figures))
+
+
+def _percent(fraction: float | None, sign: str = "") -> str:
+    return "-" if fraction is None else f"{rounded(100 * fraction, 2):{sign}.2f}%"
 
 
 def _app(settings: Settings, options: argparse.Namespace) -> int:

@@ -7,6 +7,10 @@ import pandas as pd
 import pytest
 
 from stock_scanner import cli
+from stock_scanner.backtest.result import Regime, Statistic
+from stock_scanner.backtest.stats import Summary
+from stock_scanner.backtest.subjects import BASELINE, Subject, SubjectKind
+from stock_scanner.backtest.texts import BACKTEST_NOTES
 from stock_scanner.config import REPO_ROOT, load_settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProviderError
@@ -19,6 +23,7 @@ from tests.helpers import (
     bars_from_closes,
     make_bars,
     scan_bars,
+    tune,
     with_small_universe,
 )
 
@@ -315,6 +320,91 @@ def test_scan_after_a_failed_update_uses_the_cache(
     output = capsys.readouterr().out
     assert "ABORTED" in output
     assert "Scan date: 2024-06-14" in output
+
+
+@pytest.mark.usefixtures("small_universe")
+def test_backtest_run_and_show(database: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["backtest", "show"]) == 1
+    assert "No stored backtest. Run 'backtest run'" in capsys.readouterr().out
+    assert cli.main(["backtest", "run"]) == 1
+    assert "No backtest: the benchmark is not in the price cache" in capsys.readouterr().out
+
+    cli.main(["prices", "update"])
+    capsys.readouterr()
+    assert cli.main(["scan", "run", "--no-update"]) == 0
+    assert "Backtest stored as run 1" in capsys.readouterr().out
+    store = AppStore(database.parent / "app.sqlite")
+    stored = store.latest_backtest()
+    store.close()
+    assert stored is not None
+    assert stored.as_of == FRIDAY
+
+    assert cli.main(["backtest", "run"]) == 0
+    output = capsys.readouterr().out
+    assert "Stored as backtest 2" in output
+    assert "After 60 sessions" in output
+    assert all(note in output for note in BACKTEST_NOTES)
+
+    # The figures of the first backtest are those of the second.
+    for kind, expected in {
+        "signals": ["Uptrend", "Relative strength"],
+        "groups": ["No active signal", "Trend + Breakout + Volume", "never occurred"],
+        "ratings": ["Timing rating: All groups", "Timing rating: Best entry", "90 to 100"],
+    }.items():
+        assert cli.main(["backtest", "show", "--kind", kind, "--date", "2024-06-14"]) == 0
+        output = capsys.readouterr().out
+        assert "Backtest as of 2024-06-14 (preset small)" in output
+        assert "After 20 sessions" in output
+        assert output.index("Baseline") < output.index("SPY itself") < output.index(expected[1])
+        for text in [*expected, "All days", *BACKTEST_NOTES]:
+            assert text in output
+        assert ("Rank correlation" in output) == (kind == "ratings")
+
+    assert cli.main(["backtest", "show", "--date", "2024-06-13"]) == 1
+    assert "No stored backtest for 2024-06-13" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("small_universe")
+def test_backtest_show_figures(database: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cli.main(["scan", "run"])
+    store = AppStore(database.parent / "app.sqlite")
+    stored = store.latest_backtest()
+    assert stored is not None
+    summaries = {
+        BASELINE: Summary(1000, 40, 0.01, 0.005, 0.5, -0.05, 0.02),
+        Subject(SubjectKind.SIGNAL, "T1"): Summary(30, 3, 0.03125, -0.00125, 0.625, -0.04, 0.02),
+        Subject(SubjectKind.SIGNAL, "B1"): Summary(29, 2, 0.77, 0.77, 0.77, -0.77, 0.77),
+    }
+    statistics = [
+        Statistic(subject, 5, Regime.MARKET_LOW, summary, summary.cases >= 30)
+        for subject, summary in summaries.items()
+    ]
+    store.save_backtest(replace(stored, statistics=statistics))
+    store.close()
+
+    capsys.readouterr()
+    assert cli.main(["backtest", "show", "--horizon", "5", "--regime", "market_low"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert "Days with market conditions below 50" in lines[1]
+    rows = {line.split("  ")[0]: line.split() for line in lines}
+    # Halves round away from zero: 3.125% is 3.13%.
+    assert rows["Uptrend"][1:] == [
+        *("30", "3", "+3.13%", "+2.13%", "-0.13%", "62.50%", "-4.00%", "+2.00%")
+    ]
+    assert " ".join(rows["Breakout"][1:]) == "29 2 fewer than 30 cases"
+    assert not any("77" in line for line in lines)
+
+
+@pytest.mark.usefixtures("small_universe")
+def test_backtest_stored_with_other_horizons(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["scan", "run"])
+    settings = tune(cli.load_settings(), "backtest", horizons=[10], default_horizon=10)
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    capsys.readouterr()
+    assert cli.main(["backtest", "show"]) == 1
+    assert "no figures for 10 sessions" in capsys.readouterr().out
 
 
 def test_api_schema(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
