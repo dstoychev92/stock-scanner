@@ -109,6 +109,46 @@ def test_no_swing_without_enough_bars_before() -> None:
     assert indicators.confirmed_swing_lows(series(4, 3, 4, 5, 6), 2)["price"].isna().all()
 
 
+@pytest.mark.parametrize(
+    ("later", "expected"),
+    [
+        ((5, 6, 4), (3, 3, 3)),  # the swing low holds
+        ((2, 5, 6), (2, 2, 2)),  # one lower low, then a recovery
+        ((5, 4, 1), (3, 3, 1)),  # today is the lowest
+    ],
+)
+def test_lowest_since_swing_low(later: tuple[float, ...], expected: tuple[float, ...]) -> None:
+    # The low of 3 is bar 3 and known on bar 5. The 1 before it does not count.
+    low = series(1, 9, 4, 3, 5, 5, *later)
+    swings = indicators.confirmed_swing_lows(low, side_bars=2)
+    lowest = indicators.lowest_since_swing_low(low, swings)
+    assert_values(lowest, *[NAN] * 5, 3, *expected)
+
+
+def test_lowest_since_swing_low_starts_again_at_a_new_swing_low() -> None:
+    low = series(9, 5, 9, 4, 9, 8, 9, 7.5)
+    lowest = indicators.lowest_since_swing_low(low, indicators.confirmed_swing_lows(low, 1))
+    # Known on bars 2, 4 and 6: the swing lows 5, 4 and 8. Bar 3 is below the first.
+    assert_values(lowest, NAN, NAN, 5, 4, 4, 4, 8, 7.5)
+
+
+def test_lowest_since_swing_low_is_the_minimum_from_its_bar() -> None:
+    random = np.random.default_rng(7)
+    low = series(*(100 + random.normal(0, 1, 400).cumsum()))
+    swings = indicators.confirmed_swing_lows(low, side_bars=5)
+    expected = [
+        NAN if np.isnan(position) else low.iloc[int(position) : day + 1].min()
+        for day, position in enumerate(swings["position"])
+    ]
+    assert_values(indicators.lowest_since_swing_low(low, swings), *expected)
+
+
+def test_lowest_since_swing_low_without_a_swing_low() -> None:
+    low = series(4, 3, 4, 5, 6)
+    lowest = indicators.lowest_since_swing_low(low, indicators.confirmed_swing_lows(low, 2))
+    assert lowest.isna().all()
+
+
 def test_values_at_positions() -> None:
     assert_values(indicators.values_at(series(7, 8, 9), series(NAN, 0, 1)), NAN, 7, 8)
 
