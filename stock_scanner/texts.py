@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from stock_scanner.config import Settings
+from stock_scanner.numeric import rounded
 
 QUALITY_NAME = "Quality"
 QUALITY_TEXT = (
@@ -74,3 +75,8 @@ def news_text(settings: Settings) -> str:
     return (
         f"News is downloaded only for the top {settings.company.enrich.top} stocks of each rating."
     )
+
+
+def invalidation_text(price: float) -> str:
+    """Return what the invalidation level of a stock means."""
+    return f"The setup fails on a close below {rounded(price, 2):,.2f}."
