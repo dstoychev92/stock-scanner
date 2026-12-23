@@ -1,0 +1,75 @@
+# Stock scanner: working rules
+
+`stock-scanner-brief.md` is the specification. Read it in full before changing
+anything. `PROGRESS.md` records the stages done, the decisions made and the next
+step; read it at the start of a session and update it at the end of every stage.
+
+## Scope
+
+- All project files live in this folder. Do not read, change or create anything
+  in sibling folders.
+- The app is a research aid. It never connects to a broker and never places
+  orders.
+
+## How the work is organised
+
+- Build one stage from the brief's "Build stages" list at a time. After each
+  stage: run the checks, summarise what was built and verified, then stop and
+  wait for the user's approval.
+- The lead session plans, decides, writes task briefs and reviews. Subagents
+  write the implementation, tests and checks. Each subagent brief is
+  self-contained: goal, relevant section of the brief, files to touch,
+  interfaces to respect, acceptance checks.
+- Every subagent result is reviewed before it is accepted: read the diff, run
+  the tests, compare with the brief.
+- If the brief is ambiguous or two parts conflict, ask the user. Do not guess.
+
+## Code standards
+
+- Python 3.11+. Type hints on every function. Docstrings on public functions.
+- Formatting and linting with ruff (`ruff format`, `ruff check`). No warnings
+  left in committed code.
+- pytest tests for every signal, every calculation and every simulation rule.
+  A stage is not done until its tests pass.
+- One module per responsibility: data access, signals, rating, backtest, AI
+  calls, storage, UI. The UI contains no calculation logic.
+- No duplicated logic: a shared calculation lives in one function used
+  everywhere.
+- All settings, weights and thresholds live in one config file. No magic
+  numbers in code.
+- External services (price data, news and fundamentals, AI model) each sit
+  behind one small interface so they can be replaced.
+- API keys only in `.env`. Never hard-code a key.
+- No AI model in the scan, enrich or backtest steps. Signals and statistics are
+  computed in code so they are exact and repeatable.
+- Tests do not call the network. External services are faked behind their
+  interfaces.
+
+## Data that must never be committed
+
+Everything the app writes at run time goes under `data/`, which is ignored:
+the database, the price cache, the history log, portfolio data, the AI
+paper-trading ledgers, the lessons file and logs. Reference data that ships
+with the app (for example universe member lists) lives outside `data/` and is
+committed.
+
+## Git rules
+
+- `main` is protected by convention: no direct feature work on it and no
+  force-push. History on `main` is never rewritten.
+- One branch and one pull request per feature. Branch names:
+  `stage-NN-short-name` for stage work, `fix/...` or `chore/...` otherwise.
+- Commits are small and named for what they do. The pull request description
+  says what was built, how it was verified, and any decision taken.
+- A pull request is merged only when ruff is clean and all tests pass. Do not
+  push code whose tests fail.
+- Before every push, check the staged files against `.gitignore`: no `.env`, no
+  database, no cached market data, nothing from the portfolio or AI-trading
+  ledgers.
+- At the end of every completed stage: update `PROGRESS.md`, commit with a
+  message naming the stage, push, and merge the stage's pull request.
+
+## Commands
+
+Filled in during stage 1, once the project skeleton exists (install, test,
+lint, run).

@@ -1,0 +1,65 @@
+# Secrets: API keys live only in .env
+.env
+.env.*
+!.env.example
+
+# Runtime data: nothing under data/ is ever committed.
+# This covers the local database, the price cache, the history log,
+# portfolio data, the AI paper-trading ledgers, the lessons file and logs.
+data/
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.parquet
+*.feather
+*.duckdb
+logs/
+*.log
+
+# User-local settings saved from the UI (defaults are committed separately)
+config/*.local.*
+.streamlit/secrets.toml
+
+# Portfolio and ledger exports
+exports/
+portfolio*.csv
+ledger*.csv
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python build and tool caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# OS files
+.DS_Store
+Thumbs.db
