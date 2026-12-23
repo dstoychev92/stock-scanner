@@ -1,22 +1,21 @@
-"""The daily scan: rates every stock of a preset from the cached prices.
+"""The daily scan: rates every stock of an analysed preset on the scan date.
 
 It downloads nothing and stores nothing.
 """
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from pathlib import Path
 
 import pandas as pd
 
+from stock_scanner.analysis import UniverseAnalysis
 from stock_scanner.config import Settings, UniverseFilterSettings
 from stock_scanner.eligibility import FILTER_TEXTS, failed_filters
-from stock_scanner.market_conditions import MarketDay, market_conditions, market_day
+from stock_scanner.market_conditions import MarketDay, market_day
 from stock_scanner.numeric import plain_value
 from stock_scanner.prices.adjust import adjusted_bars
-from stock_scanner.prices.store import PriceStore
 from stock_scanner.rating import (
     DEFAULT_VARIANT,
     ENTRY,
@@ -24,12 +23,9 @@ from stock_scanner.rating import (
     best_entry_group,
     buy_rating,
     entry_score,
-    group_scores,
     timing_contributions,
-    timing_ratings,
 )
-from stock_scanner.signals.engine import DETAIL_COLUMNS, compute_universe_signals
-from stock_scanner.universe import UNIVERSE_DIR, preset_members
+from stock_scanner.signals.engine import DETAIL_COLUMNS
 
 NO_DATA = "no_data"
 STALE = "stale"
@@ -42,10 +38,6 @@ EXCLUSION_REASONS = list(EXCLUSION_TEXTS)
 
 # Ratings that differ by less than this are equal; only rounding errors are that small.
 _SORT_DECIMALS = 6
-
-
-class ScanError(Exception):
-    """The cache does not hold what a scan needs."""
 
 
 @dataclass(frozen=True)
@@ -146,34 +138,15 @@ class ScanResult:
         return any(rating.timing_only for row in self.rows for rating in row.ratings.values())
 
 
-def run_scan(
-    store: PriceStore,
-    settings: Settings,
-    preset: str | None = None,
-    directory: Path = UNIVERSE_DIR,
-) -> ScanResult:
-    """Rate every stock of a preset on the newest date that the cache covers well.
+def run_scan(analysis: UniverseAnalysis, settings: Settings) -> ScanResult:
+    """Rate every stock of an analysed preset on the scan date.
 
     Args:
-        store: The price cache.
-        settings: Application settings.
-        preset: Preset name; the configured one if omitted.
-        directory: Folder with the member lists.
-
-    Raises:
-        ScanError: If the benchmark is not cached, or no date has enough bars.
+        analysis: The analysis of the preset; its `as_of` is the scan date.
+        settings: Application settings, the same as those of the analysis.
     """
-    members = preset_members(settings.universe, preset, directory).set_index("ticker")
-    benchmark_bars = store.load_bars(settings.universe.benchmark)
-    volatility_bars = store.load_bars(settings.market_conditions.volatility_index)
-    # Whole histories: with an earlier end date later splits would be missing.
-    bars = store.load_many(members.index)
-    scan_date = find_scan_date(bars, benchmark_bars, settings.scan.min_date_coverage)
-
-    signals = compute_universe_signals(bars, benchmark_bars, settings, details_until=scan_date)
-    conditions = market_conditions(signals, benchmark_bars, volatility_bars, settings)
-    groups = group_scores(signals.active)
-    timing = timing_ratings(groups, signals.eligible, settings.rating.group_weights)
+    members, bars, scan_date = analysis.members, analysis.bars, analysis.as_of
+    signals, groups = analysis.signals, analysis.groups
 
     day = pd.Timestamp(scan_date)
     earlier = _earlier_date(signals.eligible.index, day, settings.scan.change_sessions)
@@ -189,7 +162,7 @@ def run_scan(
             pd.DataFrame({name: points.loc[day] for name, points in parts[variant].items()}),
             entry_groups.get(variant),
         )
-        for variant, frame in timing.items()
+        for variant, frame in analysis.timing.items()
     }
     scores = pd.DataFrame(
         {
@@ -230,44 +203,17 @@ def run_scan(
     return ScanResult(
         scan_date=scan_date,
         created_at=datetime.now(UTC),
-        preset=preset or settings.universe.preset,
+        preset=analysis.preset,
         counts=ScanCounts(
             members=len(members),
             eligible=len(rows),
             excluded_by_reason={reason: by_reason[reason] for reason in EXCLUSION_REASONS},
         ),
-        market=market_day(conditions, scan_date, settings.signals),
+        market=market_day(analysis.conditions, scan_date, settings.signals),
         change_sessions=settings.scan.change_sessions,
         rows=sort_rows(rows, DEFAULT_VARIANT),
         excluded=sorted(excluded, key=lambda stock: stock.ticker),
     )
-
-
-def find_scan_date(
-    bars_by_ticker: Mapping[str, pd.DataFrame], benchmark_bars: pd.DataFrame, min_coverage: float
-) -> date:
-    """Return the newest date with a benchmark bar and bars for enough of the tickers.
-
-    The provider publishes the newest session for a few tickers first, so the newest
-    date in the cache may cover almost nothing.
-
-    Args:
-        bars_by_ticker: Bars of every ticker that has any.
-        benchmark_bars: Bars of the benchmark.
-        min_coverage: Share of the tickers that must have a bar on the date.
-
-    Raises:
-        ScanError: If there is no such date.
-    """
-    if benchmark_bars.empty:
-        raise ScanError("the benchmark is not in the price cache")
-    if not bars_by_ticker:
-        raise ScanError("no stock of the preset is in the price cache")
-    counts = Counter(day for bars in bars_by_ticker.values() for day in bars.index)
-    for day in benchmark_bars.index[::-1]:
-        if counts[day] / len(bars_by_ticker) >= min_coverage:
-            return day.date()
-    raise ScanError(f"no date has bars for {min_coverage:.0%} of the stocks and the benchmark")
 
 
 def sort_rows(rows: Iterable[ScanRow], variant: TimingVariant) -> list[ScanRow]:

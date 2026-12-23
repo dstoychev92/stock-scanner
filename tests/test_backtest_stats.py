@@ -1,0 +1,165 @@
+"""Subjects, the statistics of labelled cases, and how the results are named."""
+
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from stock_scanner.backtest.result import BacktestDefinition, BandMeasure, Regime
+from stock_scanner.backtest.stats import Cases, rank_correlation, summarise
+from stock_scanner.backtest.subjects import (
+    BASELINE,
+    BENCHMARK,
+    NO_SUBJECT,
+    Subject,
+    SubjectKind,
+    band_partition,
+    band_subjects,
+    group_key,
+    group_partition,
+    group_subjects,
+    signal_partitions,
+)
+from stock_scanner.backtest.texts import (
+    measure_name,
+    regime_name,
+    subject_name,
+    too_few_cases_text,
+)
+from stock_scanner.rating import TimingVariant, group_scores
+from stock_scanner.signals.definitions import SIGNALS, SignalGroup
+
+DEFINITION = BacktestDefinition((5, 20), 10, 30, 50.0, "SPY")
+ONE_DAY = pd.DatetimeIndex(["2024-06-14"])
+
+
+def active_on_one_day(signals_by_ticker: dict[str, list[str]]) -> dict[str, pd.DataFrame]:
+    return {
+        signal: pd.DataFrame(
+            {ticker: [signal in on] for ticker, on in signals_by_ticker.items()}, index=ONE_DAY
+        )
+        for signal in SIGNALS
+    }
+
+
+def test_summary_per_label() -> None:
+    returns = np.array([-0.5, -0.1, 0.0, 0.1, 0.2, 0.3])
+    cases = Cases(
+        returns=returns,
+        drops=np.array([-0.6, -0.2, 0, 0, -0.1, 0]),
+        benchmark_returns=np.array([0.1, np.nan, 0.3, 0.05, np.nan, 0.1]),
+        rows=np.arange(6),
+        columns=np.array([0, 1, 1, 0, 1, 2]),
+    )
+    first, empty, second, single = summarise(cases, np.array([0, 2, 0, 0, 0, 3]), 4)
+    assert (first.cases, first.stocks) == (4, 2)
+    assert first.mean_return == pytest.approx(-0.05)
+    assert first.median_return == pytest.approx(0.05)
+    assert first.positive_share == 0.5  # zero is not positive
+    assert first.mean_drop == pytest.approx(-0.7 / 4)
+    # The case with a return of 0.2 has no benchmark return, so three cases are left.
+    assert first.benchmark_mean_return == pytest.approx(0.45 / 3)
+    assert first.mean_excess_return == pytest.approx((-0.6 - 0.3 + 0.05) / 3)
+    assert first.beat_benchmark_share == pytest.approx(1 / 3)
+    assert (empty.cases, empty.stocks, empty.mean_return, empty.median_return) == (0, 0, None, None)
+    assert (empty.mean_excess_return, empty.beat_benchmark_share) == (None, None)
+    assert (second.median_return, second.benchmark_mean_return) == (-0.1, None)
+    assert (second.mean_excess_return, second.beat_benchmark_share) == (None, None)
+    assert (single.cases, single.median_return) == (1, 0.3)
+    # Cases with a negative label count nowhere.
+    [only] = summarise(cases, np.array([0, NO_SUBJECT, NO_SUBJECT, 0, NO_SUBJECT, 0]), 1)
+    assert (only.cases, only.median_return) == (3, 0.1)
+
+
+def test_rounding_errors_are_not_gains() -> None:
+    one = np.zeros(1, dtype=int)
+    cases = Cases(np.array([2e-16]), np.zeros(1), np.zeros(1), one, one)
+    [summary] = summarise(cases, one, 1)
+    assert (summary.positive_share, summary.beat_benchmark_share) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([0.1, 0.2, 0.9], 1),
+        ([0.9, 0.2, 0.1, -1], -1),
+        ([1, 3, 2, 4], 0.8),
+        ([0.1, 0.2], None),
+        ([], None),
+        ([0.1, 0.1, 0.1], None),
+    ],
+)
+def test_rank_correlation(values: list[float], expected: float | None) -> None:
+    result = rank_correlation(values)
+    assert result == (None if expected is None else pytest.approx(expected))
+
+
+def test_every_stock_day_has_one_combination_of_groups() -> None:
+    signals = {"NONE": [], "A": ["T1", "T4"], "B": ["R1", "T2", "V1"], "ALL": list(SIGNALS)}
+    partition = group_partition(group_scores(active_on_one_day(signals)))
+    subjects = [partition.subjects[label] for label in partition.labels[0]]
+    assert [subject.key for subject in subjects] == [
+        "none",
+        "trend",
+        "trend+volume+relative_strength",
+        "trend+breakout+pullback+momentum+volume+relative_strength",
+    ]
+    assert [subject_name(subject, DEFINITION) for subject in subjects[:3]] == [
+        "No active signal",
+        "Trend",
+        "Trend + Volume + Relative strength",
+    ]
+
+
+def test_group_combinations_are_complete() -> None:
+    subjects = group_subjects()
+    assert len(set(subjects)) == len(subjects) == 64
+    assert group_key({SignalGroup.VOLUME, SignalGroup.TREND}) == "trend+volume"
+
+
+def test_signal_partitions() -> None:
+    partitions = signal_partitions(active_on_one_day({"A": ["B1", "V1"], "B": ["V1"]}))
+    found = {partition.subjects[0].key: partition.labels[0].tolist() for partition in partitions}
+    assert list(found) == list(SIGNALS)
+    assert found["B1"] == [0, NO_SUBJECT]
+    assert found["V1"] == [0, 0]
+    assert found["T1"] == [NO_SUBJECT, NO_SUBJECT]
+
+
+@pytest.mark.parametrize("variant", list(TimingVariant))
+def test_rating_bands(variant: TimingVariant) -> None:
+    ratings = [0, 9.99, 10, 49.99999999999999, 50, 89.9, 99.9, 100, np.nan]
+    partition = band_partition(variant, pd.DataFrame([ratings]), 10)
+    assert partition.labels[0].tolist() == [0, 0, 1, 5, 5, 8, 9, 9, NO_SUBJECT]
+    assert partition.subjects == band_subjects(variant, 10)
+    names = [subject_name(subject, DEFINITION) for subject in partition.subjects]
+    assert (len(names), names[0], names[1], names[-1]) == (
+        10,
+        "0 to under 10",
+        "10 to under 20",
+        "90 to 100",
+    )
+
+
+def test_bands_of_the_variants_are_different_subjects() -> None:
+    all_groups, best_entry = (band_subjects(variant, 25) for variant in TimingVariant)
+    assert len(all_groups) == 4
+    assert not set(all_groups) & set(best_entry)
+
+
+def test_other_names() -> None:
+    assert subject_name(Subject(SubjectKind.SIGNAL, "B1"), DEFINITION) == "Breakout"
+    assert "Baseline" in subject_name(BASELINE, DEFINITION)
+    assert "SPY" in subject_name(BENCHMARK, DEFINITION)
+    assert [regime_name(regime, DEFINITION) for regime in Regime] == [
+        "All days",
+        "Days with market conditions at or above 50",
+        "Days with market conditions below 50",
+    ]
+    other_index = replace(DEFINITION, benchmark="QQQ")
+    assert [measure_name(measure, other_index) for measure in BandMeasure] == [
+        "mean return",
+        "return over QQQ in the same days",
+    ]
+    assert too_few_cases_text(DEFINITION) == "fewer than 30 cases"

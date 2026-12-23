@@ -45,6 +45,11 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "[market_conditions.weights]\nindex_trend = 0\nbreadth = 0\nhighs_lows = 0\n"
         "volatility = 0\n",
         "[scan]\nmin_date_coverage = 1.1\n",
+        "[backtest]\nhorizons = [20, 5]\n",
+        "[backtest]\nhorizons = [0, 20]\n",
+        "[backtest]\ndefault_horizon = 21\n",
+        "[backtest]\nband_width = 15\n",
+        "[backtest]\nmin_cases = 0\n",
         '[app]\nhost = "0.0.0.0"\n',
         "[app.charts.ranges.2y]\nname = 'x'\nmonths = 24\ninterval = 'day'\n",
     ],

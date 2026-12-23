@@ -286,6 +286,30 @@ class ScanSettings(_Section):
     change_sessions: int = Field(ge=1)
 
 
+class BacktestSettings(_Section):
+    """The statistics of past signals and ratings."""
+
+    horizons: list[Annotated[int, Field(ge=1)]] = Field(min_length=1)
+    default_horizon: int
+    band_width: int = Field(ge=1, le=100)
+    min_cases: int = Field(ge=1)
+    market_threshold: float = Field(ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _horizons_increase(self) -> "BacktestSettings":
+        if self.horizons != sorted(set(self.horizons)):
+            raise ValueError("horizons must be increasing")
+        if self.default_horizon not in self.horizons:
+            raise ValueError(f"default_horizon {self.default_horizon} is not one of the horizons")
+        return self
+
+    @model_validator(mode="after")
+    def _bands_cover_the_scale(self) -> "BacktestSettings":
+        if 100 % self.band_width:
+            raise ValueError("band_width must divide 100")
+        return self
+
+
 class StorageSettings(_Section):
     """Database files."""
 
@@ -360,6 +384,7 @@ class Settings(_Section):
     rating: RatingSettings
     market_conditions: MarketConditionSettings
     scan: ScanSettings
+    backtest: BacktestSettings
     storage: StorageSettings
     logging: LoggingSettings
     cli: CliSettings

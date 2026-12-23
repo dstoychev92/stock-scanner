@@ -182,9 +182,17 @@ volatility = 1.0
 min_date_coverage = 0.9      # the scan date is one on which this share of the stocks has a bar
 change_sessions = 5          # ratings are compared with those this many sessions earlier
 
+# Statistics of what happened after past signals, signal combinations and ratings.
+[backtest]
+horizons = [5, 20, 60]       # sessions from the day of the signal to the exit
+default_horizon = 20         # the one shown first
+band_width = 10              # rating points per band; must divide 100
+min_cases = 30               # figures based on fewer cases are not shown
+market_threshold = 50.0      # days with market conditions from here on count as good ones
+
 [storage]
 price_db = "data/prices.sqlite"   # can be rebuilt by downloading again
-app_db = "data/app.sqlite"        # scan results; cannot be rebuilt, only ever added to
+app_db = "data/app.sqlite"        # scans and backtests; cannot be rebuilt, only ever added to
 
 [logging]
 level = "INFO"

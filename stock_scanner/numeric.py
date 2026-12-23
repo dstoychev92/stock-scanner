@@ -40,6 +40,14 @@ def plain_value(value: object) -> object:
     return value.item() if isinstance(value, np.generic) else value
 
 
+def without_rounding_errors(values: np.ndarray) -> np.ndarray:
+    """Return values as they would be without the errors of binary arithmetic.
+
+    Use it before comparing a computed value with a limit that it can hit exactly.
+    """
+    return np.round(values, _EXACT_DECIMALS)
+
+
 def rounded(value: float, decimals: int = 0) -> float:
     """Round a number for display: halves go up, for negative numbers down (away from zero).
 

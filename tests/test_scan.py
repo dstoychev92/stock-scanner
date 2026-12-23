@@ -8,16 +8,15 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from stock_scanner.analysis import ScanError, analyse_universe, find_scan_date
 from stock_scanner.config import Settings
 from stock_scanner.eligibility import FILTER_NAMES
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.rating import TimingVariant, group_scores, timing_ratings
 from stock_scanner.scan import (
-    ScanError,
     ScanResult,
     ScanRow,
-    find_scan_date,
     rating_ranks,
     run_scan,
     sort_rows,
@@ -87,7 +86,7 @@ def cache(store: PriceStore) -> PriceStore:
 
 @pytest.fixture
 def result(cache: PriceStore, small: Settings, lists: Path) -> ScanResult:
-    return run_scan(cache, small, directory=lists)
+    return run_scan(analyse_universe(cache, small, directory=lists), small)
 
 
 def test_scan_date_is_the_newest_that_most_stocks_have(result: ScanResult) -> None:
@@ -166,7 +165,12 @@ def test_change_by_hand(cache: PriceStore, small: Settings, lists: Path) -> None
     closes = [50.0] * (SESSIONS - 4) + [60.0, 61.0, 62.0]
     cache.replace_history("FLAT", bars_from_closes(closes).assign(volume=VOLUME), date(2020, 1, 1))
     nobody_leads = tune(small, "signals.relative_strength", top_share=0.01)
-    rows = {row.ticker: row for row in run_scan(cache, nobody_leads, directory=lists).rows}
+    rows = {
+        row.ticker: row
+        for row in run_scan(
+            analyse_universe(cache, nobody_leads, directory=lists), nobody_leads
+        ).rows
+    }
     assert rows["FLAT"].signals == ["T1", "T2", "T4", "B2", "M3", "V1", "V2"]
     all_groups, best_entry = (rows["FLAT"].ratings[variant] for variant in (ALL, BEST))
     third = 100 / 3
@@ -193,7 +197,10 @@ def test_close_undoes_a_split_after_the_scan_date(
     bars = UNIVERSE["NEWER"].copy()
     bars.iloc[-1, bars.columns.get_loc("split_ratio")] = 2.0
     cache.replace_history("NEWER", bars, date(2020, 1, 1))
-    rows = {row.ticker: row for row in run_scan(cache, small, directory=lists).rows}
+    rows = {
+        row.ticker: row
+        for row in run_scan(analyse_universe(cache, small, directory=lists), small).rows
+    }
     assert rows["NEWER"].close == 2 * bars.at[SCAN_DATE, "close"]
 
 
@@ -232,7 +239,7 @@ def test_market_part(result: ScanResult) -> None:
 
 def test_scan_without_a_benchmark(store: PriceStore, small: Settings, lists: Path) -> None:
     with pytest.raises(ScanError, match="benchmark"):
-        run_scan(store, small, directory=lists)
+        run_scan(analyse_universe(store, small, directory=lists), small)
 
 
 # Storage

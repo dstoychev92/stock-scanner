@@ -1,4 +1,4 @@
-"""The daily pipeline: update the prices, rate all stocks, store the result.
+"""The daily pipeline: update the prices, rate all stocks, run the backtest, store both.
 
 Used by the command line and by the web app's background job.
 """
@@ -8,6 +8,9 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from stock_scanner.analysis import UniverseAnalysis, analyse_universe
+from stock_scanner.backtest.result import BacktestResult
+from stock_scanner.backtest.run import run_backtest
 from stock_scanner.config import Settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProvider
@@ -26,11 +29,15 @@ class PipelineResult:
     Attributes:
         run_id: Id of the stored scan.
         scan: The scan itself.
+        backtest_run_id: Id of the stored backtest.
+        backtest: The backtest itself, as of the scan date.
         update: The report of the price update; None if the run had none.
     """
 
     run_id: int
     scan: ScanResult
+    backtest_run_id: int
+    backtest: BacktestResult
     update: UpdateReport | None
 
 
@@ -43,7 +50,7 @@ def run_pipeline(
     on_progress: ProgressCallback | None = None,
     on_updated: Callable[[UpdateReport], None] | None = None,
 ) -> PipelineResult:
-    """Update the prices of a preset, scan it and store the scan.
+    """Update the prices of a preset, scan and backtest it, and store the results.
 
     After an unsuccessful update the cached prices are still worth a scan: its date
     says how old they are, and `PipelineResult.update` tells what went wrong.
@@ -67,11 +74,39 @@ def run_pipeline(
         update = update_price_cache(settings, provider, tickers, on_progress)
         if on_updated is not None:
             on_updated(update)
-    with closing(PriceStore(settings.storage.price_db)) as prices:
-        scan = run_scan(prices, settings, preset, directory)
+    analysis = _analyse(settings, preset, directory)
+    scan = run_scan(analysis, settings)
+    backtest = run_backtest(analysis, settings)
     with closing(AppStore(settings.storage.app_db)) as store:
         run_id = store.save_scan(scan)
-    return PipelineResult(run_id, scan, update)
+        backtest_run_id = store.save_backtest(backtest)
+    return PipelineResult(run_id, scan, backtest_run_id, backtest, update)
+
+
+def backtest_cached_prices(
+    settings: Settings, preset: str | None = None, directory: Path = UNIVERSE_DIR
+) -> tuple[int, BacktestResult]:
+    """Backtest a preset on the cached prices and store the result, without a scan.
+
+    Args:
+        settings: Application settings.
+        preset: Preset name; the configured one if omitted.
+        directory: Folder with the member lists.
+
+    Returns:
+        The id of the stored backtest and the backtest.
+
+    Raises:
+        ScanError: If the cache does not hold what an analysis needs.
+    """
+    backtest = run_backtest(_analyse(settings, preset, directory), settings)
+    with closing(AppStore(settings.storage.app_db)) as store:
+        return store.save_backtest(backtest), backtest
+
+
+def _analyse(settings: Settings, preset: str | None, directory: Path) -> UniverseAnalysis:
+    with closing(PriceStore(settings.storage.price_db)) as prices:
+        return analyse_universe(prices, settings, preset, directory)
 
 
 def make_price_provider(settings: Settings) -> PriceProvider:

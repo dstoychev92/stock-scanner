@@ -6,10 +6,13 @@ Unlike the price cache, this file cannot be rebuilt by downloading again.
 import json
 import sqlite3
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime
 from pathlib import Path
 
+from stock_scanner.backtest.result import BacktestDefinition, BacktestResult, Regime, Statistic
+from stock_scanner.backtest.stats import Summary
+from stock_scanner.backtest.subjects import Subject, SubjectKind
 from stock_scanner.market_conditions import MarketDay
 from stock_scanner.rating import TimingVariant
 from stock_scanner.scan import ExcludedStock, ScanCounts, ScanResult, ScanRow, StockRating
@@ -63,6 +66,45 @@ ALTER TABLE scan_results ADD COLUMN all_groups_contributions TEXT;
 ALTER TABLE scan_results ADD COLUMN all_groups_entry_group TEXT;
 ALTER TABLE scan_results ADD COLUMN best_entry_contributions TEXT;
 ALTER TABLE scan_results ADD COLUMN best_entry_entry_group TEXT;
+""",
+    # Backtests. Returns, drops and shares are fractions; NULL without any case.
+    """
+CREATE TABLE backtest_runs (
+    id INTEGER PRIMARY KEY,
+    as_of_date TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    preset TEXT NOT NULL,
+    horizons TEXT NOT NULL,
+    band_width INTEGER NOT NULL,
+    min_cases INTEGER NOT NULL,
+    market_threshold REAL NOT NULL,
+    benchmark TEXT NOT NULL
+);
+
+CREATE INDEX backtest_runs_by_date ON backtest_runs (as_of_date);
+
+CREATE TABLE backtest_statistics (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES backtest_runs (id),
+    subject_kind TEXT NOT NULL,
+    subject_key TEXT NOT NULL,
+    horizon INTEGER NOT NULL,
+    regime TEXT NOT NULL,
+    cases INTEGER NOT NULL,
+    stocks INTEGER NOT NULL,
+    mean_return REAL,
+    median_return REAL,
+    positive_share REAL,
+    mean_drop REAL,
+    benchmark_mean_return REAL,
+    enough_cases INTEGER NOT NULL,
+    UNIQUE (run_id, subject_kind, subject_key, horizon, regime)
+);
+""",
+    # The comparison with the benchmark per case. Rows stored before this step have none.
+    """
+ALTER TABLE backtest_statistics ADD COLUMN mean_excess_return REAL;
+ALTER TABLE backtest_statistics ADD COLUMN beat_benchmark_share REAL;
 """,
 ]
 
@@ -138,6 +180,86 @@ class AppStore:
             (scan_date.isoformat(),),
         )
 
+    def save_backtest(self, result: BacktestResult) -> int:
+        """Add a backtest as a new run, also if its date has one. Returns the run id."""
+        definition = result.definition
+        run = {
+            "as_of_date": result.as_of.isoformat(),
+            "created_at": result.created_at.isoformat(),
+            "preset": result.preset,
+            **asdict(definition),
+            "horizons": _to_json(definition.horizons),
+        }
+        with self._connection as connection:
+            run_id = int(_insert(connection, "backtest_runs", [run]) or 0)
+            _insert(
+                connection,
+                "backtest_statistics",
+                [
+                    {"run_id": run_id, **_statistic_columns(statistic)}
+                    for statistic in result.statistics
+                ],
+            )
+        return run_id
+
+    def latest_backtest(self) -> BacktestResult | None:
+        """Return the backtest that was added last; None if there is none."""
+        run = self._backtest_run(None)
+        return None if run is None else self._to_backtest(run)
+
+    def backtest_for_date(self, as_of: date) -> BacktestResult | None:
+        """Return the newest backtest of an as-of date; None if there is none."""
+        run = self._backtest_run(as_of)
+        return None if run is None else self._to_backtest(run)
+
+    def backtest_statistic(
+        self, subject: Subject, horizon: int, regime: Regime, as_of: date | None = None
+    ) -> Statistic | None:
+        """Return one statistic without loading the others; None if there is none.
+
+        Args:
+            subject: What the statistic is about.
+            horizon: Sessions from the case day to the exit.
+            regime: Which days count.
+            as_of: Look in the newest backtest of this date; in the latest if omitted.
+        """
+        run = self._backtest_run(as_of)
+        if run is None:
+            return None
+        row = self._connection.execute(
+            "SELECT * FROM backtest_statistics WHERE run_id = ? AND subject_kind = ?"
+            " AND subject_key = ? AND horizon = ? AND regime = ?",
+            (run["id"], subject.kind, subject.key, horizon, regime),
+        ).fetchone()
+        return None if row is None else _to_statistic(row)
+
+    def _backtest_run(self, as_of: date | None) -> sqlite3.Row | None:
+        """Return the row of the newest backtest, of a date or of all."""
+        return self._connection.execute(
+            "SELECT * FROM backtest_runs WHERE :day IS NULL OR as_of_date = :day"
+            " ORDER BY id DESC LIMIT 1",
+            {"day": as_of.isoformat() if as_of else None},
+        ).fetchone()
+
+    def _to_backtest(self, run: sqlite3.Row) -> BacktestResult:
+        # They were added in the order of the result.
+        rows = self._connection.execute(
+            "SELECT * FROM backtest_statistics WHERE run_id = ? ORDER BY id", (run["id"],)
+        )
+        return BacktestResult(
+            as_of=date.fromisoformat(run["as_of_date"]),
+            created_at=datetime.fromisoformat(run["created_at"]),
+            preset=run["preset"],
+            definition=BacktestDefinition(
+                horizons=tuple(json.loads(run["horizons"])),
+                band_width=run["band_width"],
+                min_cases=run["min_cases"],
+                market_threshold=run["market_threshold"],
+                benchmark=run["benchmark"],
+            ),
+            statistics=[_to_statistic(row) for row in rows],
+        )
+
     def _load(self, query: str, parameters: tuple[str, ...]) -> ScanResult | None:
         row = self._connection.execute(query, parameters).fetchone()
         if row is None:
@@ -209,6 +331,27 @@ def _excluded_columns(stock: ExcludedStock) -> dict[str, object]:
         "eligible": False,
         "exclusion_reasons": _to_json(stock.reasons),
     }
+
+
+def _statistic_columns(statistic: Statistic) -> dict[str, object]:
+    return {
+        "subject_kind": statistic.subject.kind,
+        "subject_key": statistic.subject.key,
+        "horizon": statistic.horizon,
+        "regime": statistic.regime,
+        **asdict(statistic.summary),
+        "enough_cases": statistic.enough_cases,
+    }
+
+
+def _to_statistic(row: sqlite3.Row) -> Statistic:
+    return Statistic(
+        subject=Subject(SubjectKind(row["subject_kind"]), row["subject_key"]),
+        horizon=row["horizon"],
+        regime=Regime(row["regime"]),
+        summary=Summary(**{field.name: row[field.name] for field in fields(Summary)}),
+        enough_cases=bool(row["enough_cases"]),
+    )
 
 
 def _to_run(row: sqlite3.Row) -> ScanRun:
