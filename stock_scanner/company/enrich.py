@@ -1,0 +1,138 @@
+"""Earnings dates and news of the stocks at the top of the ratings."""
+
+import logging
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import timedelta
+
+from stock_scanner.company.provider import (
+    CompanyDataError,
+    CompanyDataProvider,
+    KeyRefusedError,
+)
+from stock_scanner.company.refresh import Clock, FailureCounter, ProgressCallback, utc_now
+from stock_scanner.config import CompanySettings
+from stock_scanner.rating import TimingVariant
+from stock_scanner.scan import ScanResult, sort_rows
+from stock_scanner.storage.company_store import CompanyStore
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class EnrichReport:
+    """Result of one run.
+
+    Attributes:
+        calendar_entries: Entries of the calendar of the whole market; None if it failed.
+        calendar_error: Why it failed; None if it did not.
+        tickers: The tickers asked for.
+        completed: Tickers whose earnings dates and news were both fetched.
+        new_items: News items that were not stored before.
+        failed: Tickers of which a part failed, with the reason. The other part is stored.
+        abort_reason: Why the run stopped early; None if it did not.
+    """
+
+    calendar_entries: int | None
+    calendar_error: str | None
+    tickers: list[str]
+    completed: int
+    new_items: int
+    failed: dict[str, str]
+    abort_reason: str | None
+
+    @property
+    def unsuccessful(self) -> bool:
+        """Whether the run was aborted or left out the calendar of the whole market."""
+        return self.abort_reason is not None or self.calendar_error is not None
+
+
+def select_top_stocks(scan: ScanResult, top: int) -> list[str]:
+    """Return the tickers of the `top` stocks by each of the ratings, without duplicates.
+
+    That is between `top` and twice as many. Equal ratings are in the order in which every
+    list of the scan shows them.
+    """
+    best = [row.ticker for variant in TimingVariant for row in sort_rows(scan.rows, variant)[:top]]
+    return list(dict.fromkeys(best))
+
+
+def enrich_stocks(
+    tickers: Sequence[str],
+    provider: CompanyDataProvider,
+    store: CompanyStore,
+    settings: CompanySettings,
+    *,
+    now: Clock = utc_now,
+    on_progress: ProgressCallback | None = None,
+) -> EnrichReport:
+    """Fetch and store the calendar of the whole market, then earnings dates and news.
+
+    Args:
+        tickers: Canonical tickers; duplicates are ignored.
+        provider: Source of the dates and news.
+        store: Where they are kept.
+        settings: How far to look ahead and back, and when to give up.
+        now: Returns the current time.
+        on_progress: Called after every ticker with the finished and total tickers.
+    """
+    wanted = list(dict.fromkeys(tickers))
+    today = now().date()
+    news_start = today - timedelta(days=settings.enrich.news_days)
+
+    def add_dates(days: int, ticker: str | None = None) -> int:
+        end = today + timedelta(days=days)
+        dates = provider.fetch_earnings_dates(today, end, ticker)
+        store.add_earnings_dates(dates, now(), today, end, ticker)
+        return len(dates)
+
+    def add_news(ticker: str) -> int:
+        return store.add_news(ticker, provider.fetch_news(ticker, news_start, today), now())
+
+    counter = FailureCounter(settings.max_consecutive_failures)
+    calendar_entries = None
+    calendar_error = None
+    failed: dict[str, str] = {}
+    completed = new_items = 0
+    abort_reason = None
+
+    def attempt(step: Callable[[], int]) -> tuple[int | None, str | None]:
+        """Run one step; return its result, or None and the reason of the failure."""
+        nonlocal abort_reason
+        try:
+            result = step()
+        except KeyRefusedError as error:
+            abort_reason = str(error)
+            return None, abort_reason
+        except CompanyDataError as error:
+            abort_reason = counter.failure(error)
+            return None, str(error)
+        counter.success()
+        return result, None
+
+    # The dates of the single stocks come later, because the newest fetch counts.
+    calendar_entries, calendar_error = attempt(lambda: add_dates(settings.enrich.calendar_days))
+    for done, ticker in enumerate(wanted, start=1):
+        if abort_reason is not None:
+            break
+        _, problem = attempt(lambda ticker=ticker: add_dates(settings.enrich.earnings_days, ticker))
+        if abort_reason is None:
+            added, news_problem = attempt(lambda ticker=ticker: add_news(ticker))
+            new_items += added or 0
+            problem = problem or news_problem
+        if problem is None:
+            completed += 1
+        else:
+            logger.error("%s: earnings dates or news failed, %s", ticker, problem)
+            failed[ticker] = problem
+        if on_progress is not None:
+            on_progress(done, len(wanted))
+    return EnrichReport(
+        calendar_entries=calendar_entries,
+        calendar_error=calendar_error,
+        tickers=wanted,
+        completed=completed,
+        new_items=new_items,
+        failed=failed,
+        abort_reason=abort_reason,
+    )
