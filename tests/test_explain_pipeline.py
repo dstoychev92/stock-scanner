@@ -28,7 +28,7 @@ PRICES = ExplanationModelSettings(name="Fake", input_price=400, output_price=500
 
 
 def fake(model: FakeModel) -> SelectedModel:
-    return SelectedModel("anthropic", "fake-1", PRICES, model)
+    return SelectedModel("anthropic", "fake-1", "medium", PRICES, model)
 
 
 def test_explanations_come_last_and_use_the_final_scan(small: Settings, tmp_path: Path) -> None:

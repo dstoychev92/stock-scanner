@@ -11,6 +11,8 @@ from stock_scanner.explain.sample import SAMPLE_MODEL, SampleModel
 KEY_NAME = "ANTHROPIC_API_KEY"
 SAMPLE_PROVIDER = "sample"
 ANTHROPIC_PROVIDER = "anthropic"
+# Stored as the effort of the sample model, which has no such setting.
+NO_EFFORT = "none"
 
 
 @dataclass(frozen=True)
@@ -20,12 +22,14 @@ class SelectedModel:
     Attributes:
         provider: The name of the setting that chose it.
         model: Id of the model to ask for.
+        effort: How much it is asked to think; `NO_EFFORT` if it has no such setting.
         prices: Its prices; None if it costs nothing.
         writer: The writer itself.
     """
 
     provider: str
     model: str
+    effort: str
     prices: ExplanationModelSettings | None
     writer: ExplanationModel
 
@@ -44,7 +48,7 @@ def make_explanation_model(settings: Settings) -> SelectedModel | None:
         case "off":
             return None
         case "sample":
-            return SelectedModel(SAMPLE_PROVIDER, SAMPLE_MODEL, None, SampleModel())
+            return SelectedModel(SAMPLE_PROVIDER, SAMPLE_MODEL, NO_EFFORT, None, SampleModel())
         case "anthropic":
             key = read_api_key(KEY_NAME)
             # Imported here, so that the SDK is not even loaded unless the settings ask for it.
@@ -53,6 +57,7 @@ def make_explanation_model(settings: Settings) -> SelectedModel | None:
             return SelectedModel(
                 ANTHROPIC_PROVIDER,
                 explain.model,
+                explain.effort,
                 explain.models[explain.model],
                 AnthropicModel(make_client(key, explain), explain),
             )

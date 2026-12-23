@@ -201,6 +201,7 @@ CREATE TABLE explanations (
     ticker TEXT NOT NULL,
     provider TEXT NOT NULL,
     model TEXT NOT NULL,
+    effort TEXT NOT NULL,
     answered_by TEXT,
     prompt_version TEXT NOT NULL,
     fingerprint TEXT NOT NULL,

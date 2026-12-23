@@ -159,6 +159,7 @@ class _Writer:
             scan_date=self._scan_date,
             provider=self._model.provider,
             model=self._model.model,
+            effort=self._model.effort,
             prompt_version=PROMPT_VERSION,
             fingerprint=stock.fingerprint,
         )

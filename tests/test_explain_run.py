@@ -50,7 +50,7 @@ class Bench:
     now: datetime = NOW
 
     def run(self, writer: FakeModel, tickers: list[str] = ALL, **selected: object) -> ExplainReport:
-        choice = SelectedModel("anthropic", "fake-1", PRICES, writer)
+        choice = SelectedModel("anthropic", "fake-1", "medium", PRICES, writer)
         return explain_stocks(
             tickers,
             self.scan,
@@ -103,6 +103,11 @@ def test_a_stored_explanation_is_used_again(bench: Bench) -> None:
     report = bench.run(again)
     assert (report.written, report.reused) == (["BBB"], ["AAA", "CCC"])
     assert bench.run(again, model="fake-2").written == ALL
+    assert bench.run(again, effort="high").written == ALL
+    assert bench.run(again, effort="high").reused == ALL
+    record = bench.store.newest_explanation("AAA", bench.scan.scan_date)
+    assert record is not None
+    assert record.key.effort == "high"
 
 
 def test_reuse_is_possible_after_the_limit(bench: Bench) -> None:
@@ -227,11 +232,18 @@ def test_the_settings_choose_the_model(settings: Settings, monkeypatch: pytest.M
     assert default is not None
     assert isinstance(default.writer, SampleModel)
     assert (default.provider, default.model, default.prices) == ("sample", "sample", None)
+    assert default.effort == "none"
     assert choose("off") is None
     with pytest.raises(ApiKeyError, match="ANTHROPIC_API_KEY is not set"):
         choose("anthropic")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key")
     real = choose("anthropic")
     assert real is not None
+    assert real.effort == settings.explain.effort
+    thorough = make_explanation_model(
+        tune(settings, "explain", provider="anthropic", effort="high")
+    )
+    assert thorough is not None
+    assert thorough.effort == "high"
     assert (real.provider, real.model) == ("anthropic", settings.explain.model)
     assert real.prices == settings.explain.models[settings.explain.model]

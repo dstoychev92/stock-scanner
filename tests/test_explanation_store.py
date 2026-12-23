@@ -26,7 +26,7 @@ from tests.company_helpers import news_item
 from tests.explain_helpers import GOOD_ANSWER
 
 DAY = date(2024, 6, 14)
-KEY = ExplanationKey("AAA", DAY, "anthropic", "m", "1", "print")
+KEY = ExplanationKey("AAA", DAY, "anthropic", "m", "medium", "1", "print")
 MORNING = datetime(2026, 12, 23, 8, 0, tzinfo=UTC)
 
 
@@ -91,6 +91,7 @@ def test_newest_record_includes_failures(
         {"scan_date": date(2024, 6, 13)},
         {"provider": "sample"},
         {"model": "other"},
+        {"effort": "high"},
         {"prompt_version": "2"},
         {"fingerprint": "other"},
     ],

@@ -23,6 +23,7 @@ class ExplanationKey:
         scan_date: Date of the scan that is explained.
         provider: Who was asked: `sample` or `anthropic`.
         model: Id of the model that was asked for.
+        effort: How much the model was asked to think; `none` for the sample model.
         prompt_version: Version of the instructions.
         fingerprint: Fingerprint of the input document.
     """
@@ -31,6 +32,7 @@ class ExplanationKey:
     scan_date: date
     provider: str
     model: str
+    effort: str
     prompt_version: str
     fingerprint: str
 
@@ -112,7 +114,7 @@ class ExplanationStore:
         """Return the newest explanation with this key; None if there is none."""
         return self._newest(
             "ticker = :ticker AND scan_date = :scan_date AND provider = :provider"
-            " AND model = :model AND prompt_version = :prompt_version"
+            " AND model = :model AND effort = :effort AND prompt_version = :prompt_version"
             " AND fingerprint = :fingerprint AND failure IS NULL",
             {**asdict(key), "scan_date": key.scan_date.isoformat()},
         )
@@ -176,6 +178,7 @@ def _to_record(row: Row) -> ExplanationRecord:
             scan_date=date.fromisoformat(row["scan_date"]),
             provider=row["provider"],
             model=row["model"],
+            effort=row["effort"],
             prompt_version=row["prompt_version"],
             fingerprint=row["fingerprint"],
         ),
