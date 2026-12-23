@@ -2,7 +2,8 @@
 
 import argparse
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import pandas as pd
 from stock_scanner.analysis import ScanError
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.server import serve
+from stock_scanner.api_keys import ApiKeyError, read_api_key
 from stock_scanner.backtest.result import BacktestResult, BandMeasure, Regime, Statistic
 from stock_scanner.backtest.subjects import (
     BASELINE,
@@ -39,6 +41,12 @@ from stock_scanner.backtest.weight_study import (
     Weighting,
     WeightStudy,
 )
+from stock_scanner.company.enrich import EnrichReport, enrich_stocks, select_top_stocks
+from stock_scanner.company.figures import FIGURES, SCOPE_NAMES, FigureScope, FigureUnit
+from stock_scanner.company.finnhub_provider import KEY_NAME, FinnhubProvider
+from stock_scanner.company.overview import PresetQuality, figures_coverage, preset_quality
+from stock_scanner.company.provider import CompanyDataProvider, NewsItem
+from stock_scanner.company.refresh import RefreshReport, refresh_figures, utc_now
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.logging_setup import setup_logging
@@ -55,11 +63,13 @@ from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport
+from stock_scanner.quality import CompanyQuality, FigureScore
 from stock_scanner.rating import DEFAULT_VARIANT, VARIANTS, TimingVariant
 from stock_scanner.scan import ScanResult, StockRating, rating_ranks, sort_rows
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
@@ -77,10 +87,19 @@ def make_member_list_source(settings: Settings) -> MemberListSource:
     return WikipediaSource(settings.universe.refresh)
 
 
+def make_company_provider(settings: Settings) -> CompanyDataProvider:
+    """Create the source of company data; tests replace this function.
+
+    Raises:
+        ApiKeyError: If its key is not set.
+    """
+    return FinnhubProvider(settings.company.finnhub, read_api_key(KEY_NAME))
+
+
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
     groups = parser.add_subparsers(
-        required=True, metavar="{prices,universe,signals,scan,backtest,app,api}"
+        required=True, metavar="{prices,universe,signals,scan,backtest,company,app,api}"
     )
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
@@ -153,6 +172,27 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     )
     weights.add_argument("--preset", choices=sorted(settings.universe.presets))
     weights.set_defaults(command=_backtest_weights)
+
+    company = groups.add_parser("company", help="company figures, earnings dates and news")
+    companies = company.add_subparsers(required=True)
+    refresh_company = companies.add_parser("update", help="download missing and old figures")
+    refresh_company.add_argument("--preset", choices=sorted(settings.universe.presets))
+    refresh_company.add_argument("--limit", type=int, help="only the first N stocks of the preset")
+    refresh_company.add_argument(
+        "--tickers", help="exactly these tickers instead of a preset: A,B,C"
+    )
+    refresh_company.set_defaults(command=_company_update)
+    company_status = companies.add_parser("status", help="show how complete the figures are")
+    company_status.add_argument("--preset", choices=sorted(settings.universe.presets))
+    company_status.set_defaults(command=_company_status)
+    company_show = companies.add_parser("show", help="show the quality rating of some stocks")
+    company_show.add_argument("--tickers", required=True, help="tickers to show: A,B,C")
+    company_show.set_defaults(command=_company_show)
+    enrich = companies.add_parser("enrich", help="fetch earnings dates and news")
+    enrich.add_argument(
+        "--tickers", help="these tickers instead of the top stocks of the latest scan: A,B,C"
+    )
+    enrich.set_defaults(command=_company_enrich)
 
     app = groups.add_parser("app", help="start the app and open it in the browser")
     app.add_argument("--port", type=int, default=settings.app.port)
@@ -692,6 +732,205 @@ def _points(difference: float | None) -> str:
 
 def _percent(fraction: float | None, sign: str = "") -> str:
     return "-" if fraction is None else f"{rounded(100 * fraction, 2):{sign}.2f}%"
+
+
+def _company_update(settings: Settings, options: argparse.Namespace) -> int:
+    if options.tickers:
+        tickers = unique_tickers(options.tickers.split(","))
+    else:
+        members = preset_members(settings.universe, options.preset, UNIVERSE_DIR)["ticker"]
+        tickers = unique_tickers(members[: options.limit])
+    try:
+        provider = make_company_provider(settings)
+    except ApiKeyError as error:
+        print(error)
+        return 1
+    with closing(CompanyStore(settings.storage.app_db)) as store:
+        report = refresh_figures(
+            tickers,
+            provider,
+            store,
+            settings.company,
+            on_progress=_progress_every(settings.cli.company_progress_step),
+        )
+    _print_refresh_report(report)
+    return 1 if report.unsuccessful else 0
+
+
+def _progress_every(step: int) -> Callable[[int, int], None]:
+    """Return a progress printer that prints a line after every `step` tickers and at the end."""
+
+    def show(done: int, total: int) -> None:
+        if done % step == 0 or done == total:
+            _print_progress(done, total)
+
+    return show
+
+
+def _print_refresh_report(report: RefreshReport) -> None:
+    if report.abort_reason is not None:
+        print(f"ABORTED: {report.abort_reason}")
+    print(f"Tickers requested: {report.requested}")
+    print(f"  up to date:      {report.up_to_date}")
+    print(f"  fetched:         {report.fetched}")
+    print(f"  failed:          {len(report.failed)}")
+    print(f"  not attempted:   {len(report.not_attempted)}")
+    print(f"Duration:          {report.duration_seconds:.1f} s")
+    for ticker, reason in sorted(report.failed.items()):
+        print(f"Failed: {ticker}, {reason}")
+
+
+def _company_status(settings: Settings, options: argparse.Namespace) -> int:
+    members = preset_members(settings.universe, options.preset, UNIVERSE_DIR)["ticker"]
+    with closing(CompanyStore(settings.storage.app_db)) as store:
+        coverage = figures_coverage(store, members, settings, utc_now())
+    print(f"Stocks of preset {options.preset or settings.universe.preset}: {coverage.members}")
+    print(f"  with figures:    {coverage.with_figures}")
+    print(
+        f"  recent enough:   {coverage.usable} (at most {settings.company.max_age_days} days old)"
+    )
+    print(f"  due for update:  {coverage.due}")
+    if coverage.oldest and coverage.newest:
+        print(f"Downloaded:        {coverage.oldest:%Y-%m-%d} to {coverage.newest:%Y-%m-%d}")
+    print("Stocks with a value, among those recent enough:")
+    width = max(len(definition.name) for definition in FIGURES.values())
+    for figure, count in coverage.values.items():
+        share = _percent(count / coverage.usable) if coverage.usable else "-"
+        print(f"  {FIGURES[figure].name:<{width}} {count:>5}  {share:>7}")
+    print(f"Last download failed: {len(coverage.failures)}")
+    for reason, count in coverage.failure_reasons.items():
+        print(f"  {count:>5}  {reason}")
+    for failure in coverage.failures[: settings.cli.status_detail_limit]:
+        print(
+            f"  {failure.ticker:<12} failed {failure.consecutive_failures} times, "
+            f"last on {failure.failed_at:%Y-%m-%d}: {failure.reason}"
+        )
+    return 0
+
+
+def _company_show(settings: Settings, options: argparse.Namespace) -> int:
+    wanted = unique_tickers(options.tickers.split(","))
+    members = preset_members(settings.universe, directory=UNIVERSE_DIR).set_index("ticker")
+    moment = utc_now()
+    shown = 0
+    with closing(CompanyStore(settings.storage.app_db)) as store:
+        quality = preset_quality(store, members["sector"].to_dict(), settings, moment)
+        for ticker in wanted:
+            if ticker not in members.index:
+                print(f"{ticker}: not in the preset, in which figures are ranked")
+                continue
+            member = members.loc[ticker]
+            print(f"{ticker}: {member['name']} ({member['sector']})")
+            if ticker in quality.snapshots:
+                shown += 1
+                _print_quality(ticker, quality, member["sector"])
+            else:
+                print("  No recent figures. Run 'company update'.")
+            earnings = store.next_earnings(ticker, moment.date())
+            print(f"  Next earnings: {earnings.date if earnings else 'not known'}")
+            _print_news(store.news(ticker, settings.cli.company_news))
+    return 0 if shown else 1
+
+
+def _print_quality(ticker: str, quality: PresetQuality, sector: str) -> None:
+    rating = quality.ratings[ticker]
+    snapshot = quality.snapshots[ticker]
+    score = "none" if rating.rating is None else f"{rounded(rating.rating, 1):.1f} of 100"
+    print(f"  Quality rating: {score}, {rating.available} of {rating.total} figures available")
+    print(
+        f"  Downloaded {snapshot.fetched_at:%Y-%m-%d}, latest quarter "
+        f"{snapshot.periods.quarter or 'unknown'}, latest fiscal year "
+        f"{snapshot.periods.fiscal_year or 'unknown'}"
+    )
+    width = max(len(definition.name) for definition in FIGURES.values())
+    print(f"    {'':<{width}} {'Value':>10} {'Score':>6}  Ranked among")
+    for figure, entry in rating.figures.items():
+        definition = FIGURES[figure]
+        points = "-" if entry.score is None else f"{rounded(entry.score, 1):.1f}"
+        print(
+            f"    {definition.name:<{width}} {_figure_text(entry, definition.unit):>10} "
+            f"{points:>6}  {_group_text(entry, sector)}"
+        )
+    _print_sector_pe(rating, sector)
+
+
+def _figure_text(entry: FigureScore, unit: FigureUnit) -> str:
+    value = entry.value
+    if value is None:
+        return "-"
+    if unit == FigureUnit.SIGN:
+        return {1.0: "positive", 0.0: "zero", -1.0: "negative"}[value]
+    if unit == FigureUnit.MULTIPLE:
+        return f"{rounded(value, 2):,.2f}"
+    return _percent(value if unit == FigureUnit.SHARE else value / 100)
+
+
+def _group_text(entry: FigureScore, sector: str) -> str:
+    if entry.scope is None:
+        return ""
+    name = SCOPE_NAMES[entry.scope]
+    group = f"{name} {sector}" if entry.scope == FigureScope.SECTOR else name
+    return f"{group}, {entry.group_size} stocks"
+
+
+def _print_sector_pe(rating: CompanyQuality, sector: str) -> None:
+    if rating.sector_pe is None:
+        print("  Price to earnings of the sector: too few values for a median")
+        return
+    ratio = rating.pe_to_sector
+    print(
+        f"  Median price to earnings of {sector}: {rounded(rating.sector_pe, 2):.2f}, this stock "
+        + ("has none" if ratio is None else f"at {rounded(ratio, 2):.2f} times that")
+    )
+
+
+def _print_news(items: Sequence[NewsItem]) -> None:
+    print("  News:" if items else "  News: none stored")
+    for item in items:
+        print(f"    {item.published_at:%Y-%m-%d}  {item.headline} ({item.source})")
+        print(f"                {item.url}")
+
+
+def _company_enrich(settings: Settings, options: argparse.Namespace) -> int:
+    if options.tickers:
+        tickers = unique_tickers(options.tickers.split(","))
+    else:
+        with closing(AppStore(settings.storage.app_db)) as scans:
+            scan = scans.latest_scan()
+        if scan is None:
+            print("No stored scan to take the top stocks from. Run 'scan run' or give --tickers.")
+            return 1
+        tickers = select_top_stocks(scan, settings.company.enrich.top)
+        print(f"Top {settings.company.enrich.top} of each rating on {scan.scan_date}")
+    try:
+        provider = make_company_provider(settings)
+    except ApiKeyError as error:
+        print(error)
+        return 1
+    with closing(CompanyStore(settings.storage.app_db)) as store:
+        report = enrich_stocks(
+            tickers,
+            provider,
+            store,
+            settings.company,
+            on_progress=_progress_every(settings.cli.company_progress_step),
+        )
+    _print_enrich_report(report, settings)
+    return 1 if report.unsuccessful else 0
+
+
+def _print_enrich_report(report: EnrichReport, settings: Settings) -> None:
+    if report.abort_reason is not None:
+        print(f"ABORTED: {report.abort_reason}")
+    days = settings.company.enrich.calendar_days
+    if report.calendar_error is None:
+        print(f"Market calendar, next {days} days: {report.calendar_entries} entries")
+    else:
+        print(f"Market calendar, next {days} days: FAILED, {report.calendar_error}")
+    print(f"Stocks with earnings dates and news: {report.completed} of {len(report.tickers)}")
+    print(f"News items added: {report.new_items}")
+    for ticker, reason in sorted(report.failed.items()):
+        print(f"Failed: {ticker}, {reason}")
 
 
 def _app(settings: Settings, options: argparse.Namespace) -> int:
