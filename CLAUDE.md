@@ -186,10 +186,12 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   stores nothing.
 - `stock_scanner/backtest/`: what happened after past signals. `outcomes.py`
   forward returns and largest drops, `subjects.py` what is reported on and which
-  stock-days belong to it, `stats.py` the figures of a set of cases, `result.py`
-  the result with the comparison with the baseline and the rating validation,
-  `run.py` puts it together, `texts.py` names and the notes that every display
-  must show. Figures whose `enough_cases` is false are stored, but a display must
+  stock-days belong to it (also those of one stock today), `regimes.py` which
+  market regime a day belongs to, `validation.py` whether higher rating bands did
+  better, `stats.py` the figures of a set of cases, `result.py` the result
+  with the comparison with the baseline and the correlation of the rating bands,
+  `run.py` puts it together, `texts.py` names, sentences and the notes that every
+  display must show. Figures whose `enough_cases` is false are stored, but a display must
   not show them.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
 - `stock_scanner/pipeline.py`: the daily pipeline (update prices, scan,
@@ -214,16 +216,23 @@ In `web/src/`:
   `client.ts` (the only code that calls the API), `queries.ts` (hooks).
 - `app/`: routes, navigation (`sections.ts`), header, footer.
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
-  selection) and the form of it in the URL, `useScannerView.ts` keeps the two in
-  step, `filterStocks.ts` applies the filters. `StockBrowser.tsx` puts the page
+  selection) and the form of it in the URL, `filterStocks.ts` applies the filters. `StockBrowser.tsx` puts the page
   together: `Toolbar.tsx`, `ExclusionCounts.tsx`, `StockTable.tsx` (the virtualised table under
   `RatedTable.tsx` and `ExcludedTable.tsx`), `DetailsPanel.tsx` (the frame) and
-  `StockDetails.tsx` (its content).
+  `StockDetails.tsx` (its content), with `SimilarCases.tsx` for the backtest of the
+  stock's groups, rating bands and signals.
+- `features/backtest/`: the Backtest page. `view.ts` is its state and the form of it
+  in the URL, `statistics.ts` finds and orders the figures, `columns.ts` names and
+  formats them. `BacktestTables.tsx` puts the page together: `StatisticsTable.tsx`
+  with `DifferenceBar.tsx`, `RatingCheckSummary.tsx`, `BacktestNotes.tsx` (part of
+  every display of the figures). `RatingCheckMark.tsx` says beside a rating whether
+  the backtest confirms it.
 - `features/scanner/chart/`: the price chart. `drawChart.ts` is the only user of
   `lightweight-charts`, which is loaded when the first stock is selected; its
   colours are in `chartColors.ts`.
 - `components/`: shared pieces; `components/ui/` comes from shadcn/ui, without its
   shadows and with the colours of `index.css`.
 - `lib/`: `format.ts` is how numbers, dates and times are written, with the same
-  rounding as `rounded` in `stock_scanner/numeric.py`; small hooks.
-- `test/`: the fake API and the stocks of the tests.
+  rounding as `rounded` in `stock_scanner/numeric.py`; `useUrlView.ts` keeps the state of a page and the URL
+  in step; small hooks.
+- `test/`: the fake API, and the stocks and the backtest of the tests.
