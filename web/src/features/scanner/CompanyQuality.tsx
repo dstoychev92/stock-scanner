@@ -69,13 +69,13 @@ function Figures({ quality, sector, meta }: FiguresProps) {
         <thead>
           <tr className="border-b text-left [&>th]:py-1 [&>th]:font-medium">
             <th scope="col">Figure</th>
-            <th scope="col" className="w-17 text-right">
+            <th scope="col" className="w-16 text-right">
               Value
             </th>
-            <th scope="col" className="w-28 pl-4">
+            <th scope="col" className="w-24 pl-4">
               Score
             </th>
-            <th scope="col" className="w-48 pl-4">
+            <th scope="col" className="w-45 pl-4">
               Ranked among
             </th>
           </tr>
