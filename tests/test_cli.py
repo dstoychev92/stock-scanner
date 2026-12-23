@@ -17,6 +17,7 @@ from stock_scanner.prices.provider import PriceProviderError
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanRow
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.texts import ALL_TIMING_ONLY_TEXT
 from stock_scanner.universe import read_member_list
 from tests.helpers import (
     FakeProvider,
@@ -215,6 +216,8 @@ def test_scan_run_and_show(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["scan", "run"]) == 0
     output = capsys.readouterr().out
     assert "With the target session: 6 of 6" in output  # the price update came first
+    assert "NOTE: Company figures, earnings dates and news were not downloaded." in output
+    assert "FINNHUB_API_KEY is not set" in output
     assert "Stored as run 1" in output
     assert "Stocks: 4, rated: 3, excluded: 1" in output
     assert "traded_value      1" in output
@@ -224,7 +227,8 @@ def test_scan_run_and_show(capsys: pytest.CaptureFixture[str]) -> None:
     assert "Scan date: 2024-06-14 (preset small)" in output
     assert "33% of stocks above their 50-day average; index above its 200-day" in output
     assert "MKT flag (index above its long-term average): yes" in output
-    assert "timing-only" in output
+    assert ALL_TIMING_ONLY_TEXT in output
+    assert output.count("timing only  not known") == 3
     assert "All groups" in output
     assert "Best entry" in output
     assert "change over 5 sessions" in output
@@ -261,11 +265,11 @@ def test_scan_show_sorts_by_either_rating(
     capsys.readouterr()
     cli.main(["scan", "show"])
     output = capsys.readouterr().out
-    assert "Sorted by All groups" in output
+    assert "Buy ratings, sorted by All groups" in output
     assert output.index("Alpha") < output.index("Beta")
     cli.main(["scan", "show", "--sort", "best_entry"])
     output = capsys.readouterr().out
-    assert "Sorted by Best entry" in output
+    assert "Buy ratings, sorted by Best entry" in output
     assert output.index("Beta") < output.index("Alpha") < output.index("Gamma")
 
 
