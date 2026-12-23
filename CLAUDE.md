@@ -43,7 +43,16 @@ step; read it at the start of a session and update it at the end of every stage.
 - UI: React + TypeScript in `web/` talking to a thin local FastAPI layer. This
   replaces the brief's Streamlit and Plotly (decided by the user on 2026-12-23).
   The API and the screens contain no calculation logic; they serve and show
-  what the Python modules compute.
+  what the Python modules compute. Colours of ratings come from the API too.
+- The JSON shapes are defined once, in `stock_scanner/api/schemas.py`. The web
+  app's types are generated from them: after a change run `pnpm gen:api` in
+  `web/` and commit `web/openapi.json` and `web/src/api/schema.d.ts`. Never
+  declare an API type by hand or edit the generated files. A test fails when
+  they are out of date.
+- Names and descriptions of signals, ratings, reasons and figures live in the
+  Python definitions and reach the screens through `/api/meta`.
+- `web/`: ESLint, Prettier and the type check without warnings; Vitest tests
+  replace the network with `src/test/fakeApi.tsx`.
 - No AI model in the scan, enrich or backtest steps. Signals and statistics are
   computed in code so they are exact and repeatable.
 - Tests do not call the network. External services are faked behind their
@@ -100,6 +109,24 @@ uv run python -m stock_scanner.cli scan show          # the latest stored scan a
     --top N                     # number of stocks
     --sort best_entry           # or all_groups (the default)
     --date YYYY-MM-DD           # the newest scan of that date
+
+uv run python -m stock_scanner.cli app                # start the app and open the browser
+    --port N                    # another port than the configured one (8321)
+    --no-browser                # only start the server
+uv run python -m stock_scanner.cli api schema --out PATH   # write the OpenAPI document
+```
+
+The web app, from the folder `web/` (Node 24, pnpm):
+
+```
+pnpm install
+pnpm build        # into web/dist, which the `app` command serves; restart the app after
+pnpm dev          # dev server with reload; needs `app --no-browser` running for /api
+pnpm test         # Vitest
+pnpm lint         # ESLint and Prettier check
+pnpm format       # Prettier
+pnpm typecheck    # TypeScript, and whether the generated API types are current
+pnpm gen:api      # write openapi.json and generate the API types from it
 ```
 
 ## Module map
@@ -137,5 +164,32 @@ uv run python -m stock_scanner.cli scan show          # the latest stored scan a
 - `stock_scanner/signals/engine.py`: all signals of one ticker or of the whole
   universe, for every day of the history. No look-ahead: a value on a day uses
   only bars up to that day; `tests/test_universe_signals.py` checks it.
+- `stock_scanner/rating.py`: group scores, both timing ratings, the buy rating
+  and its colour.
+- `stock_scanner/market_conditions.py`: the market conditions number, and the
+  names of its components and figures.
+- `stock_scanner/scan.py`: rates a preset on the scan date; the exclusion
+  reasons. Downloads and stores nothing.
+- `stock_scanner/charts.py`: bars, averages and levels of a price chart.
+- `stock_scanner/pipeline.py`: the daily pipeline (update prices, scan, store),
+  used by `scan run` and by the background job.
+- `stock_scanner/jobs.py`: runs the pipeline in a worker thread, one at a time,
+  with its status.
+- `stock_scanner/storage/sqlite.py`: opens and migrates a database file.
+  Connections belong to one thread: open them where they are used.
+- `stock_scanner/storage/app_store.py`: stored scans, `data/app.sqlite`.
+- `stock_scanner/about.py`: application name, version and the disclaimer.
+- `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
+  results to shapes, `routes.py` the endpoints, `app.py` puts the app together
+  and serves `web/dist`, `server.py` runs it.
 - `stock_scanner/logging_setup.py`: console and rotating log file.
 - `stock_scanner/cli.py`: argument parsing and printing only.
+
+In `web/src/`:
+
+- `api/`: `schema.d.ts` (generated), `types.ts` (short names for it),
+  `client.ts` (the only code that calls the API), `queries.ts` (hooks).
+- `app/`: routes, navigation (`sections.ts`), header, footer.
+- `features/scanner/`: the Scanner page.
+- `components/`: shared pieces; `components/ui/` comes from shadcn/ui.
+- `lib/format.ts`: how numbers, dates and times are written.
