@@ -11,11 +11,17 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 2 | Signals, score and a plain results table | Done and approved (2026-12-23), pull requests 2 to 5; layout for 1600 px in 6 |
 | 9b | Alerts for held stocks (added by the user, see below) | Not started |
 | 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
-| 4 | Fundamentals, earnings dates and news for the top 20 | Done (2026-12-23) in pull requests 10 and 11, waiting for the user's approval |
-| 5 to 14 | See "Build stages" in the brief | Not started |
+| 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
+| 5 | Explanation step with the Claude API, including the scoreable outlook | In progress (started 2026-12-24) |
+| 6 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: wait for the user's approval of stage 4, then stage 5 (explanation
-step with the Claude API; needs `ANTHROPIC_API_KEY` in `.env`).
+Next step: stage 5 in two pull requests: 5a the explanation engine (input,
+prompt, checks of the answer, storage, pipeline phase, commands), 5b the screens.
+
+Rule from the user (2026-12-23), in force until the user lifts it: no call that
+spends Claude API credit. The key is in `.env` (the user put it there), but
+`[explain] provider` stays `"sample"` and nobody, lead or subagent, runs the real
+Anthropic client, not even to try it. Everything is tested against fakes.
 
 ## Decisions
 
@@ -47,6 +53,24 @@ Answers from the user during stage 2 (2026-12-23):
   calculation and storage behind a thin local API; the screens are a React +
   TypeScript app in `web/` (Vite, Tailwind with shadcn/ui, TanStack Table,
   Lightweight Charts for prices).
+
+Answers from the user for stage 5 (2026-12-23 and 2026-12-24):
+
+- Paying for the explanations: the app uses an API key of a Claude Console
+  account, billed separately from any Claude plan. Estimated at about 1 USD per
+  trading day on Claude Sonnet 5.6 for about 25 stocks. The user's Team plan has
+  a monthly API credit, but only its owner can link it; the user created a key
+  in their own Console account instead.
+- Models: Claude Sonnet 5.6 (the default, as in the brief), Claude Haiku 5.5 and
+  Claude Opus 5.6 can be chosen in the settings.
+- While real calls are off, the app shows sample explanations written by code
+  from the same input, marked as samples and never counted in a track record.
+- The base rate beside an outlook comes from the past days with the same active
+  signal groups as the stock has today; all stock-days when there are fewer
+  than the minimum number of cases.
+- The invalidation level is the nearest support: the highest of the latest swing
+  low, the breakout level (when a breakout signal is active) and the average the
+  stock bounced from (when a pullback signal is active) that lies below the close.
 
 Design decisions taken by the lead:
 
