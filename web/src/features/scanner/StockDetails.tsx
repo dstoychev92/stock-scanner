@@ -64,10 +64,11 @@ export function StockDetails({
           </Button>
         )}
       </header>
-      {/* The key puts another stock's details back at the top. */}
+      {/* The key puts another stock's details back at the top. Relative, so that the
+          texts for screen readers inside do not make the page itself scroll. */}
       <div
         key={row.ticker}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3"
       >
         <section aria-label="Ratings" className="flex flex-col gap-1">
           <dl className="flex flex-wrap gap-x-8 gap-y-1">

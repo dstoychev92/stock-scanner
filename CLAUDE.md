@@ -44,6 +44,8 @@ step; read it at the start of a session and update it at the end of every stage.
   replaces the brief's Streamlit and Plotly (decided by the user on 2026-12-23).
   The API and the screens contain no calculation logic; they serve and show
   what the Python modules compute. Colours of ratings come from the API too.
+- The app is designed for windows at least 1600 px wide. Narrower windows must
+  stay usable down to about 1280 px but are not optimised.
 - The JSON shapes are defined once, in `stock_scanner/api/schemas.py`. The web
   app's types are generated from them: after a change run `pnpm gen:api` in
   `web/` and commit `web/openapi.json` and `web/src/api/schema.d.ts`. Never

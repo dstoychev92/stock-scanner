@@ -23,7 +23,7 @@ interface RatedTableProps {
   empty: ReactNode
 }
 
-/** The rated stocks in the chosen order. A narrow table leaves out some columns. */
+/** The rated stocks in the chosen order. A narrow table leaves out the sector, then the signals. */
 export function RatedTable({
   scan,
   meta,
@@ -84,7 +84,7 @@ function ratedColumns(
       accessorFn: (row) => row.ratings[rankBy].rank,
       cell: ({ row }) => row.original.ratings[rankBy].rank,
       meta: {
-        className: "w-13 text-right text-muted-foreground tabular-nums",
+        className: "w-12 text-right text-muted-foreground tabular-nums",
       },
     },
     {
@@ -95,7 +95,9 @@ function ratedColumns(
       cell: ({ row }) => (
         <StockName ticker={row.original.ticker} name={row.original.name} />
       ),
-      meta: { className: "", sortBy: "ticker" },
+      // Takes what the others leave. In a table with more room than the names need, all
+      // columns have a width and share the rest in proportion.
+      meta: { className: "@6xl:w-80", sortBy: "ticker" },
     },
     {
       id: "sector",
@@ -108,7 +110,7 @@ function ratedColumns(
         </div>
       ),
       meta: {
-        className: "hidden w-28 @2xl:table-cell @5xl:w-48",
+        className: "hidden w-42 @4xl:table-cell",
         sortBy: "sector",
       },
     },
@@ -119,7 +121,7 @@ function ratedColumns(
       sortFn: "basic",
       cell: ({ row }) => formatPrice(row.original.close),
       meta: {
-        className: "hidden w-19 text-right tabular-nums @md:table-cell",
+        className: "w-18 text-right tabular-nums",
         sortBy: "close",
       },
     },
@@ -129,7 +131,7 @@ function ratedColumns(
         header: () => (
           <span className="leading-4 whitespace-nowrap">
             {name}
-            <span className="block text-[11px] font-normal text-muted-foreground @max-md:hidden">
+            <span className="block text-[11px] font-normal text-muted-foreground">
               {sessions}-session change
             </span>
           </span>
@@ -144,7 +146,7 @@ function ratedColumns(
             sessions={sessions}
           />
         ),
-        meta: { className: "w-22 @md:w-32", sortBy: "rating" },
+        meta: { className: "w-30", sortBy: "rating" },
       })
     ),
     {
@@ -153,7 +155,7 @@ function ratedColumns(
       cell: ({ row }) => (
         <SignalTags signals={meta.signals} active={row.original.signals} />
       ),
-      meta: { className: "hidden w-40 @xl:table-cell @5xl:w-64" },
+      meta: { className: "hidden w-53 @2xl:table-cell" },
     },
   ]
 }

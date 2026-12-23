@@ -40,7 +40,7 @@ export function PriceChart({ chart, meta }: PriceChartProps) {
         role="img"
         aria-label={`Price chart of ${chart.ticker}`}
         // As wide as the panel, whose padding is 3.
-        className="-mx-3 mt-1 h-99"
+        className="-mx-3 mt-1 h-110"
       />
     </>
   )

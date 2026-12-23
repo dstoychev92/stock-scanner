@@ -10,12 +10,11 @@ import { cn } from "@/lib/utils"
 
 import { SelectedRowContext } from "./selectedRow"
 
-// How many tags fit in the column, whose width in `RatedTable` follows the table's.
-const FIT_NARROW = 6
-const FIT_WIDE = 10
+// How many tags fit in the column, whose width is in `RatedTable`.
+const FIT = 9
 
 const TAG =
-  "block w-5.5 rounded-xs bg-muted text-center text-[11px] leading-4 text-muted-foreground tabular-nums"
+  "block w-5 rounded-xs bg-muted text-center text-[11px] leading-4 text-muted-foreground tabular-nums"
 
 interface SignalTagsProps {
   /** All signals, ordered by group. */
@@ -27,12 +26,12 @@ interface SignalTagsProps {
 /** The active signals on one line, as small tags with their meaning in a tooltip. */
 export function SignalTags({ signals, active }: SignalTagsProps) {
   const shown = signals.filter(({ id }) => active.includes(id))
-  const narrow = tagsBeforeRest(shown.length, FIT_NARROW)
-  const wide = tagsBeforeRest(shown.length, FIT_WIDE)
+  // All of them if they fit, else one less than fits: the last place is for the "+n".
+  const tags = shown.length <= FIT ? shown : shown.slice(0, FIT - 1)
   return (
     <ul className="flex gap-0.5">
-      {shown.slice(0, wide).map(({ id, name, description }, index) => (
-        <li key={id} className={cn(index >= narrow && "hidden @5xl:list-item")}>
+      {tags.map(({ id, name, description }) => (
+        <li key={id}>
           <Tooltip>
             <TooltipTrigger asChild>
               <span className={TAG}>{id}</span>
@@ -45,23 +44,13 @@ export function SignalTags({ signals, active }: SignalTagsProps) {
           </Tooltip>
         </li>
       ))}
-      {narrow < shown.length && (
-        <li className="@5xl:hidden">
-          <Rest count={shown.length - narrow} signals={shown} />
-        </li>
-      )}
-      {wide < shown.length && (
-        <li className="hidden @5xl:list-item">
-          <Rest count={shown.length - wide} signals={shown} />
+      {tags.length < shown.length && (
+        <li>
+          <Rest count={shown.length - tags.length} signals={shown} />
         </li>
       )}
     </ul>
   )
-}
-
-/** All of them if they fit, else one less than fits: the last place is for the "+n". */
-function tagsBeforeRest(count: number, fit: number): number {
-  return count <= fit ? count : fit - 1
 }
 
 interface RestProps {
