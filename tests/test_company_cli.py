@@ -107,7 +107,7 @@ def test_update_status_and_show(
     assert "-3.25%" in second
     assert "Next earnings: not known" in second
     assert "News: none stored" in second
-    assert "No recent figures. Run 'company update'." in last
+    assert "No company figures are stored for this stock. Run 'company update'." in last
     assert "XXX: not in the preset" in last
 
 
@@ -213,7 +213,7 @@ def test_old_figures_are_not_shown(
     refresh_figures(["AAA"], provider, store, app_settings.company, now=lambda: long_ago)
     store.close()
     assert cli.main(["company", "show", "--tickers", "AAA"]) == 1
-    assert "No recent figures" in capsys.readouterr().out
+    assert "The company figures are too old" in capsys.readouterr().out
 
 
 def test_scan_run_downloads_company_data_and_show_prints_it(
@@ -227,7 +227,8 @@ def test_scan_run_downloads_company_data_and_show_prints_it(
     assert sorted(phases, key=output.index) == phases
     assert output.index("Stored as run 1") < output.index("Downloading company figures")
     assert output.index("Rating again") < output.index("Stored as run 2")
-    assert "Timing only: 2 of 3 rated stocks" in output
+    assert "Timing only, without a quality rating: 2 of 3 rated stocks" in output
+    assert "BBB is timing only: No company figures are stored for this stock." in output
 
     assert cli.main(["scan", "show"]) == 0
     lines = capsys.readouterr().out.splitlines()

@@ -243,7 +243,7 @@ describe("the table", () => {
       mark?.focus()
     })
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Timing only. The timing alone."
+      "Timing only. None are stored."
     )
   })
 
@@ -606,13 +606,11 @@ describe("the details", () => {
   it("say that a rating is timing-only", async () => {
     await open("?stock=BRK.B")
     const ratings = screen.getByRole("region", { name: "Ratings" })
-    expect(ratings).toHaveTextContent(
-      "25 = timing 25 alone. There are no usable company figures."
-    )
+    expect(ratings).toHaveTextContent("25 = timing 25 alone. None are stored.")
     expect(ratings).not.toHaveTextContent("from quality")
     const quality = screen.getByRole("region", { name: "Company quality" })
     expect(quality).toHaveTextContent(
-      "There are no usable company figures for BRK.B."
+      /^Company qualityNo quality rating. None are stored.$/
     )
   })
 
@@ -678,6 +676,22 @@ describe("the company quality", () => {
     expect(section()).toHaveTextContent(
       "Too few companies in Materials have a price to earnings for a median."
     )
+  })
+})
+
+describe("too few company figures", () => {
+  it("are listed with the reason instead of a rating", async () => {
+    await open("?stock=BBB")
+    const section = screen.getByRole("region", { name: "Company quality" })
+    expect(section).toHaveTextContent("No quality rating. Only 1 of 4 figures.")
+    expect(within(section).queryByRole("img")).toBeNull()
+    expect(within(section).getAllByRole("row")).toHaveLength(5)
+    expect(screen.getByRole("region", { name: "Ratings" })).toHaveTextContent(
+      "0 = timing 0 alone. Only 1 of 4 figures."
+    )
+    expect(
+      within(row("BBB")).getByRole("img", { name: "Quality: not available" })
+    ).toHaveAttribute("title", "Only 1 of 4 figures.")
   })
 })
 

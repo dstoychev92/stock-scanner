@@ -1,6 +1,7 @@
 """Buy ratings made of timing and quality, the earnings flag, and what is stored of them."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from stock_scanner.scan import (
 )
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
-from tests.company_helpers import NOW, TODAY, FakeCompanyProvider, earnings_on, with_metrics
+from tests.company_helpers import NOW, SOUND, TODAY, FakeCompanyProvider, earnings_on, with_metrics
 
 ALL, BEST = TimingVariant.ALL_GROUPS, TimingVariant.BEST_ENTRY
 DAY = timedelta(days=1)
@@ -71,7 +72,8 @@ def quality_of(earlier: dict[str, float] | None = None, **ratings: float | None)
         )
         for ticker, rating in ratings.items()
     }
-    return QualityForScan(current, earlier or {})
+    reasons = {ticker: "No rating." for ticker, rating in ratings.items() if rating is None}
+    return QualityForScan(current, earlier or {}, reasons)
 
 
 def rate(scan: ScanResult, quality: QualityForScan, settings: Settings) -> dict[str, ScanRow]:
@@ -96,6 +98,7 @@ def test_buy_rating_and_its_parts(settings: Settings) -> None:
         assert (rating.timing_points, rating.quality_points) == (timing, None)
     assert rows["B"].quality is not None
     assert rows["C"].quality is None
+    assert [rows[t].timing_only_reason for t in "AB"] == [None, "No rating."]
 
 
 def test_ranks_and_order_use_the_buy_rating(settings: Settings) -> None:
@@ -181,6 +184,28 @@ def test_figures_that_are_too_old_do_not_count(companies: CompanyStore, settings
     result = scan_quality(companies, {"A": "Tech"}, settings, NOW, TODAY - 7 * DAY)
     assert result.current == {}
     assert list(result.earlier) == ["A"]
+
+
+def test_reasons_for_no_quality_rating(companies: CompanyStore, settings: Settings) -> None:
+    none = dict.fromkeys(SOUND.metrics)
+    few = replace(SOUND, metrics={**none, "revenueGrowthTTMYoy": 1.0}, annual={}, quarterly={})
+    enough = replace(few, metrics={**none, "peTTM": 9.0, "revenueGrowthTTMYoy": 1.0})
+    enough = replace(enough, quarterly=SOUND.quarterly)
+    provider = FakeCompanyProvider({"FEW": few, "ENOUGH": enough, "OLD": SOUND})
+    refresh_figures(["OLD"], provider, companies, settings.company, now=lambda: NOW - 22 * DAY)
+    refresh_figures(["FEW", "ENOUGH"], provider, companies, settings.company, now=lambda: NOW)
+    sectors = dict.fromkeys(["FEW", "ENOUGH", "OLD", "NEVER"], "Tech")
+    quality = scan_quality(companies, sectors, settings, NOW, None)
+    # Revenue growth and the surprise; ENOUGH also has the price, the cash flow and the debt.
+    available = {ticker: entry.quality.available for ticker, entry in quality.current.items()}
+    assert available == {"FEW": 2, "ENOUGH": 5}
+    assert quality.current["FEW"].quality.rating is None
+    assert quality.current["ENOUGH"].quality.rating is not None
+    assert quality.reasons == {
+        "FEW": "Only 2 of 9 figures available (at least 5 needed).",
+        "OLD": "The company figures are too old: downloaded on 2026-12-01, usable for 21 days.",
+        "NEVER": "No company figures are stored for this stock.",
+    }
 
 
 # Earnings dates. 25 December 2026 is a Friday, so the exchange is closed for three days.

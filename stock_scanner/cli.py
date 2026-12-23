@@ -437,8 +437,8 @@ def _print_scan_header(result: ScanResult) -> None:
         print(ALL_TIMING_ONLY_TEXT)
     elif result.timing_only_count:
         print(
-            f"Timing only: {result.timing_only_count} of {len(result.rows)} rated stocks, which "
-            "have no usable company figures."
+            f"Timing only, without a quality rating: {result.timing_only_count} of "
+            f"{len(result.rows)} rated stocks"
         )
 
 
@@ -452,13 +452,17 @@ def _print_scan_table(result: ScanResult, sort: TimingVariant, top: int) -> None
     )
     print(f"{'Rank':>4}  {'Ticker':<7} {'Name':<28} {'Sector':<24} {'Close':>10}  {names}  Signals")
     ranks = rating_ranks(result.rows, sort)
-    for row in sort_rows(result.rows, sort)[:top]:
+    shown = sort_rows(result.rows, sort)[:top]
+    for row in shown:
         ratings = "  ".join(f"{_rating_text(row.ratings[v]):>14}" for v in TimingVariant)
         print(
             f"{ranks[row.ticker]:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
             f"{rounded(row.close, 2):>10,.2f}  {ratings}  {_quality_text(row):<11}  "
             f"{_earnings_text(row.earnings):<24}  {' '.join(row.signals)}"
         )
+    for row in shown:
+        if row.timing_only_reason is not None:
+            print(f"{row.ticker} is timing only: {row.timing_only_reason}")
 
 
 def _rating_text(rating: StockRating) -> str:
@@ -884,7 +888,7 @@ def _company_show(settings: Settings, options: argparse.Namespace) -> int:
                 shown += 1
                 _print_quality(ticker, quality, member["sector"])
             else:
-                print("  No recent figures. Run 'company update'.")
+                print(f"  {quality.reasons[ticker]} Run 'company update'.")
             earnings = store.next_earnings(ticker, moment.date())
             print(f"  Next earnings: {earnings.date if earnings else 'not known'}")
             _print_news(store.news(ticker, settings.cli.company_news))
@@ -896,6 +900,8 @@ def _print_quality(ticker: str, quality: PresetQuality, sector: str) -> None:
     snapshot = quality.snapshots[ticker]
     score = "none" if rating.rating is None else f"{rounded(rating.rating, 1):.1f} of 100"
     print(f"  Quality rating: {score}, {rating.available} of {rating.total} figures available")
+    if ticker in quality.reasons:
+        print(f"  The buy rating is timing only. {quality.reasons[ticker]}")
     print(
         f"  Downloaded {snapshot.fetched_at:%Y-%m-%d}, latest quarter "
         f"{snapshot.periods.quarter or 'unknown'}, latest fiscal year "

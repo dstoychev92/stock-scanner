@@ -154,6 +154,7 @@ function ratedColumns(
             rating={row.original.ratings[id]}
             sessions={sessions}
             meta={meta}
+            timingOnlyReason={row.original.timing_only_reason}
           />
         ),
         meta: { className: "w-30", sortBy: "rating" },
@@ -198,7 +199,7 @@ function QualityCell({ row, meta }: { row: ScanRow; meta: Meta }) {
       <span
         role="img"
         aria-label={`${meta.quality.name}: not available`}
-        title="No usable company figures"
+        title={row.timing_only_reason ?? undefined}
         className="inline-block w-8 text-center text-muted-foreground"
       >
         {DASH}

@@ -9,6 +9,12 @@ from stock_scanner.company.figures import FIGURES, PE_FIGURE, has_loss
 from stock_scanner.config import Settings
 from stock_scanner.quality import CompanyQuality, DatedQuality, QualityForScan, rate_quality
 from stock_scanner.storage.company_store import CompanySnapshot, CompanyStore, FetchFailure
+from stock_scanner.texts import (
+    NO_FIGURES_TEXT,
+    NO_WEIGHT_TEXT,
+    few_figures_text,
+    old_figures_text,
+)
 
 
 @dataclass(frozen=True)
@@ -18,10 +24,12 @@ class PresetQuality:
     Attributes:
         snapshots: The snapshot of every member that has one recent enough to be used.
         ratings: The rating of every member, also of those without a snapshot.
+        reasons: Why the members without a rating have none, as a sentence.
     """
 
     snapshots: dict[str, CompanySnapshot]
     ratings: dict[str, CompanyQuality]
+    reasons: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -95,7 +103,7 @@ def scan_quality(
         for ticker, snapshot in now.snapshots.items()
     }
     if earlier is None:
-        return QualityForScan(current, {})
+        return QualityForScan(current, {}, now.reasons)
     snapshots = {
         **store.earliest_snapshots(moment.astimezone(UTC).date()),
         **store.newest_snapshots(earlier),
@@ -103,7 +111,9 @@ def scan_quality(
     past = _rate(snapshots, sectors, settings, datetime.combine(earlier, time.max, UTC))
     ratings = {ticker: entry.rating for ticker, entry in past.ratings.items()}
     return QualityForScan(
-        current, {ticker: rating for ticker, rating in ratings.items() if rating is not None}
+        current,
+        {ticker: rating for ticker, rating in ratings.items() if rating is not None},
+        now.reasons,
     )
 
 
@@ -123,7 +133,27 @@ def _rate(
         ticker: snapshots[ticker].figures if ticker in snapshots else {} for ticker in sectors
     }
     losses = {ticker for ticker, entry in snapshots.items() if has_loss(entry.fundamentals)}
-    return PresetQuality(snapshots, rate_quality(figures, sectors, settings.quality, losses))
+    ratings = rate_quality(figures, sectors, settings.quality, losses)
+    reasons = {
+        ticker: _reason(rating, stored.get(ticker), ticker in snapshots, settings)
+        for ticker, rating in ratings.items()
+        if rating.rating is None
+    }
+    return PresetQuality(snapshots, ratings, reasons)
+
+
+def _reason(
+    quality: CompanyQuality, snapshot: CompanySnapshot | None, is_usable: bool, settings: Settings
+) -> str:
+    """Return why a company has no quality rating. The only place that decides it."""
+    if snapshot is None:
+        return NO_FIGURES_TEXT
+    if not is_usable:
+        return old_figures_text(snapshot.fetched_at.date(), settings.company.max_age_days)
+    needed = settings.quality.min_figures
+    if quality.available < needed:
+        return few_figures_text(quality.available, quality.total, needed)
+    return NO_WEIGHT_TEXT
 
 
 def figures_coverage(

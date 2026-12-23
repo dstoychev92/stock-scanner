@@ -351,8 +351,8 @@ class QualityOut(BaseModel):
     """The company quality of a stock. `figures` holds all of them, by id.
 
     `sector_pe` is the median price to earnings of the sector and `pe_to_sector` the
-    company's own divided by it. `quarter` and `fiscal_year` are the ends of the newest
-    reporting periods in the figures.
+    company's own divided by it. `rating` is null with too few figures.
+    `quarter` and `fiscal_year` are the ends of the newest reporting periods in the figures.
     """
 
     rating: float | None
@@ -391,6 +391,7 @@ class ScanRowOut(BaseModel):
     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
     its band in each timing rating, then its active signals. `quality` is null without
     usable company figures, `earnings` in scans stored before it was recorded.
+    `timing_only_reason` is a sentence for stocks without a quality rating, else null.
     """
 
     ticker: str
@@ -403,6 +404,7 @@ class ScanRowOut(BaseModel):
     details: dict[str, float | bool | None]
     backtest_subjects: list[SubjectRef]
     quality: QualityOut | None
+    timing_only_reason: str | None
     earnings: EarningsOut | None
 
 

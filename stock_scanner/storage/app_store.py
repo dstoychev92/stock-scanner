@@ -188,6 +188,7 @@ ALTER TABLE scan_results ADD COLUMN best_entry_timing_points REAL;
 ALTER TABLE scan_results ADD COLUMN best_entry_quality_points REAL;
 ALTER TABLE scan_results ADD COLUMN quality TEXT;
 ALTER TABLE scan_results ADD COLUMN earnings TEXT;
+ALTER TABLE scan_results ADD COLUMN timing_only_reason TEXT;
 """,
 ]
 
@@ -396,6 +397,7 @@ def _row_columns(row: ScanRow) -> dict[str, object]:
         "signals": _to_json(row.signals),
         "details": _to_json(row.details),
         "quality": None if row.quality is None else _to_json(asdict(row.quality)),
+        "timing_only_reason": row.timing_only_reason,
         "earnings": None if row.earnings is None else _to_json(asdict(row.earnings)),
     }
 
@@ -463,6 +465,7 @@ def _to_scan_row(row: sqlite3.Row) -> ScanRow:
         signals=json.loads(row["signals"]),
         details=json.loads(row["details"]),
         quality=None if row["quality"] is None else _to_quality(json.loads(row["quality"])),
+        timing_only_reason=row["timing_only_reason"],
         earnings=None if row["earnings"] is None else _to_earnings(json.loads(row["earnings"])),
     )
 

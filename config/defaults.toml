@@ -171,6 +171,7 @@ lightness_percent = 58
 # the other companies. Names and meaning of the figures: stock_scanner/company/figures.py.
 [quality]
 min_group_size = 10          # a sector with fewer values is ranked in the whole preset
+min_figures = 5              # a company with fewer available figures gets no quality rating
 
 [quality.weights]
 revenue_growth = 1.0

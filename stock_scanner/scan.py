@@ -101,6 +101,8 @@ class ScanRow:
         details: The values behind the signals (`DETAIL_COLUMNS`); None where unknown.
         quality: The company quality; None without figures recent enough to be used.
         earnings: The next earnings report; None in scans stored before it was recorded.
+        timing_only_reason: Why there is no quality rating, as a sentence; None if there is
+            one, and in scans stored before it was recorded.
     """
 
     ticker: str
@@ -113,6 +115,7 @@ class ScanRow:
     details: dict[str, float | bool | None]
     quality: DatedQuality | None = None
     earnings: NextEarnings | None = None
+    timing_only_reason: str | None = None
 
     @property
     def timing_only(self) -> bool:
@@ -278,6 +281,7 @@ def rate_scan(
             row,
             ratings={str(variant): ratings[variant][row.ticker] for variant in ratings},
             quality=quality.current.get(row.ticker),
+            timing_only_reason=quality.reasons.get(row.ticker),
         )
         for row in scan.rows
     ]

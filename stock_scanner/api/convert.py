@@ -234,6 +234,10 @@ def _row(
         details=row.details,
         backtest_subjects=[_subject_ref(subject) for subject in subjects],
         quality=None if row.quality is None else _quality(row.quality, colors),
+        # Scans stored before the reason was recorded have none.
+        timing_only_reason=(row.timing_only_reason or TIMING_ONLY_TEXT)
+        if row.timing_only
+        else None,
         earnings=None if row.earnings is None else EarningsOut(**asdict(row.earnings)),
     )
 

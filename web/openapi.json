@@ -1693,7 +1693,7 @@
           "fiscal_year"
         ],
         "title": "QualityOut",
-        "description": "The company quality of a stock. `figures` holds all of them, by id.\n\n`sector_pe` is the median price to earnings of the sector and `pe_to_sector` the\ncompany's own divided by it. `quarter` and `fiscal_year` are the ends of the newest\nreporting periods in the figures."
+        "description": "The company quality of a stock. `figures` holds all of them, by id.\n\n`sector_pe` is the median price to earnings of the sector and `pe_to_sector` the\ncompany's own divided by it. `rating` is null with too few figures.\n`quarter` and `fiscal_year` are the ends of the newest reporting periods in the figures."
       },
       "RatingCheckOut": {
         "properties": {
@@ -2081,6 +2081,17 @@
               }
             ]
           },
+          "timing_only_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timing Only Reason"
+          },
           "earnings": {
             "anyOf": [
               {
@@ -2104,10 +2115,11 @@
           "details",
           "backtest_subjects",
           "quality",
+          "timing_only_reason",
           "earnings"
         ],
         "title": "ScanRowOut",
-        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each timing rating, then its active signals. `quality` is null without\nusable company figures, `earnings` in scans stored before it was recorded."
+        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each timing rating, then its active signals. `quality` is null without\nusable company figures, `earnings` in scans stored before it was recorded.\n`timing_only_reason` is a sentence for stocks without a quality rating, else null."
       },
       "ScanRunOut": {
         "properties": {

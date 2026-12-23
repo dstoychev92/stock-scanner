@@ -30,7 +30,7 @@ from stock_scanner.signals.definitions import SIGNALS, SignalGroup
 from stock_scanner.signals.engine import DETAIL_COLUMNS
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
-from stock_scanner.texts import CHANGE_TEXT
+from stock_scanner.texts import CHANGE_TEXT, NO_FIGURES_TEXT, TIMING_ONLY_TEXT
 from tests.company_helpers import SOUND, FakeCompanyProvider, earnings_on, news_item, with_metrics
 from tests.helpers import FakeProvider, bars_from_closes, scan_bars, tune, with_small_universe
 
@@ -169,6 +169,7 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
                 "quality_points": None,
             }
         assert sent["quality"] is None
+        assert sent["timing_only_reason"] == NO_FIGURES_TEXT
         assert sent["earnings"] == {"date": None, "sessions": None, "soon": False}
         timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
         subjects = stock_subjects(row.group_scores, timing, row.signals, 10)
@@ -199,6 +200,16 @@ def test_unknown_values_are_null(client: TestClient, scan: ScanResult, small: Se
     assert body["market_regime"] is None
     sent = body["market"]
     assert sent["score"] is sent["color"] is sent["mkt"] is None
+
+
+def test_timing_only_reason_of_an_old_scan(
+    client: TestClient, scan: ScanResult, small: Settings
+) -> None:
+    rows = [replace(row, timing_only_reason=None) for row in scan.rows]
+    with closing(AppStore(small.storage.app_db)) as store:
+        store.save_scan(replace(scan, rows=rows))
+    [first, *_] = client.get("/api/scan/latest").json()["rows"]
+    assert first["timing_only_reason"] == TIMING_ONLY_TEXT
 
 
 def test_no_backtest_is_stored(client: TestClient) -> None:
@@ -427,6 +438,8 @@ def test_scan_with_company_data(client: TestClient, rated: ScanResult, small: Se
         "loss": False,
     }
     assert rows["BBB"]["quality"] is None
+    assert rows["BBB"]["timing_only_reason"] == NO_FIGURES_TEXT
+    assert rows["AAA"]["timing_only_reason"] is None
     assert rows["BBB"]["ratings"]["all_groups"]["timing_only"]
     assert rows["BBB"]["earnings"]["date"] is None
     # The backtest is about timing, so the bands are those of the timing ratings.

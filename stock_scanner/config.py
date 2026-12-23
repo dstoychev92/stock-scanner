@@ -285,7 +285,14 @@ class QualitySettings(_Section):
     """How company figures become a quality rating."""
 
     min_group_size: int = Field(ge=1)
+    min_figures: int = Field(ge=1)
     weights: QualityWeights
+
+    @model_validator(mode="after")
+    def _enough_figures_exist(self) -> "QualitySettings":
+        if self.min_figures > len(QualityWeights.model_fields):
+            raise ValueError("min_figures must not be above the number of figures")
+        return self
 
 
 class FigureSettings(_Section):

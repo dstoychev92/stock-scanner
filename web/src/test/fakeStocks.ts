@@ -150,6 +150,7 @@ export const ROWS: ScanRow[] = [
       "V1",
     ]),
     quality: ALL_FIGURES,
+    timing_only_reason: null,
     earnings: { date: "2026-12-24", sessions: 3, soon: true },
   },
   {
@@ -166,6 +167,7 @@ export const ROWS: ScanRow[] = [
     details: {},
     backtest_subjects: subjects("trend", 50, 70, ["T1"]),
     quality: A_LOSS,
+    timing_only_reason: null,
     earnings: { date: "2027-02-10", sessions: 34, soon: false },
   },
   {
@@ -179,6 +181,7 @@ export const ROWS: ScanRow[] = [
     details: {},
     backtest_subjects: subjects("volume", 20, 20, ["V1"]),
     quality: null,
+    timing_only_reason: "None are stored.",
     earnings: { date: null, sessions: null, soon: false },
   },
   {
@@ -191,7 +194,8 @@ export const ROWS: ScanRow[] = [
     signals: [],
     details: {},
     backtest_subjects: subjects("none", 0, 20, []),
-    quality: null,
+    quality: { ...A_LOSS, rating: null, color: null, available: 1 },
+    timing_only_reason: "Only 1 of 4 figures.",
     earnings: null,
   },
 ]

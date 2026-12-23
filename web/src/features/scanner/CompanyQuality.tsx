@@ -28,7 +28,7 @@ export function CompanyQuality({ row, meta }: CompanyQualityProps) {
     <section aria-label="Company quality" className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <h3 className="font-semibold">Company quality</h3>
-        {quality && (
+        {quality?.rating != null && (
           <>
             <RatingChip
               label={meta.quality.name}
@@ -41,13 +41,10 @@ export function CompanyQuality({ row, meta }: CompanyQualityProps) {
           </>
         )}
       </div>
-      {quality ? (
-        <Figures quality={quality} sector={row.sector} meta={meta} />
-      ) : (
-        <p className="text-muted-foreground">
-          There are no usable company figures for {row.ticker}.
-        </p>
+      {row.timing_only_reason !== null && (
+        <p>No quality rating. {row.timing_only_reason}</p>
       )}
+      {quality && <Figures quality={quality} sector={row.sector} meta={meta} />}
     </section>
   )
 }

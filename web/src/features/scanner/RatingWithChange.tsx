@@ -11,6 +11,8 @@ interface RatingWithChangeProps {
   /** The sessions that the change is over. */
   sessions: number
   meta: Meta
+  /** Why the rating is timing-only, if it is. */
+  timingOnlyReason: string | null
 }
 
 /** A buy rating on its chip, and how much it changed lately. */
@@ -19,6 +21,7 @@ export function RatingWithChange({
   rating,
   sessions,
   meta,
+  timingOnlyReason,
 }: RatingWithChangeProps) {
   const change =
     rating.buy_change === null ? UNKNOWN : formatChange(rating.buy_change)
@@ -31,7 +34,6 @@ export function RatingWithChange({
       isTimingOnly={rating.timing_only}
     />
   )
-  const { timing_only: timingOnly } = meta.buy_rating
   return (
     <span className="inline-flex items-center gap-1.5">
       {rating.timing_only ? (
@@ -39,7 +41,8 @@ export function RatingWithChange({
           className="inline-flex"
           text={
             <span>
-              <strong>{timingOnly.name}.</strong> {timingOnly.description}
+              <strong>{meta.buy_rating.timing_only.name}.</strong>{" "}
+              {timingOnlyReason}
             </span>
           }
         >

@@ -32,6 +32,7 @@ export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
                 rating={row.ratings[id]}
                 sessions={sessions}
                 meta={meta}
+                timingOnlyReason={row.timing_only_reason}
               />
               <span className="ml-auto">
                 <RatingCheckMark variant={id} />
@@ -40,6 +41,7 @@ export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
             <BuyRatingSum
               rating={row.ratings[id]}
               quality={row.quality?.rating ?? null}
+              timingOnlyReason={row.timing_only_reason}
               meta={meta}
             />
           </div>
@@ -56,14 +58,20 @@ export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
 interface BuyRatingSumProps {
   rating: Rating
   quality: number | null
+  timingOnlyReason: string | null
   meta: Meta
 }
 
 /** One line: the buy rating as the sum of the points from timing and from quality. */
-function BuyRatingSum({ rating, quality, meta }: BuyRatingSumProps) {
+function BuyRatingSum({
+  rating,
+  quality,
+  timingOnlyReason,
+  meta,
+}: BuyRatingSumProps) {
   const { timing_points: timing, quality_points: fromQuality } = rating
   const { buy_rating: buy } = meta
-  let sum = `= timing ${formatPoints(rating.timing)} alone. There are no usable company figures.`
+  let sum = `= timing ${formatPoints(rating.timing)} alone. ${timingOnlyReason ?? ""}`
   if (!rating.timing_only) {
     sum =
       timing === null || fromQuality === null || quality === null

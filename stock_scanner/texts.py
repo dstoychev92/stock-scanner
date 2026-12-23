@@ -1,6 +1,7 @@
 """What the screens say about buy ratings, company quality, earnings dates and news."""
 
 from dataclasses import dataclass
+from datetime import date
 
 from stock_scanner.config import Settings
 
@@ -26,12 +27,27 @@ TIMING_ONLY_NAME = "Timing only"
 TIMING_ONLY_TEXT = (
     "Without usable company figures, the buy rating of a stock is its timing rating alone."
 )
+NO_FIGURES_TEXT = "No company figures are stored for this stock."
+NO_WEIGHT_TEXT = "None of the available figures has a weight in the quality rating."
 ALL_TIMING_ONLY_TEXT = (
     "There are no usable company figures for any stock of this scan, so every buy rating is the "
     "timing rating alone."
 )
 
 EARNINGS_FLAG = "EARN"
+
+
+def old_figures_text(downloaded: date, max_age_days: int) -> str:
+    """Return why figures that were downloaded long ago give no quality rating."""
+    return (
+        f"The company figures are too old: downloaded on {downloaded}, "
+        f"usable for {max_age_days} days."
+    )
+
+
+def few_figures_text(available: int, total: int, needed: int) -> str:
+    """Return why a company with few figures has no quality rating."""
+    return f"Only {available} of {total} figures available (at least {needed} needed)."
 
 
 @dataclass(frozen=True)

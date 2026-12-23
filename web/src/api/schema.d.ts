@@ -724,8 +724,8 @@ export interface components {
          * @description The company quality of a stock. `figures` holds all of them, by id.
          *
          *     `sector_pe` is the median price to earnings of the sector and `pe_to_sector` the
-         *     company's own divided by it. `quarter` and `fiscal_year` are the ends of the newest
-         *     reporting periods in the figures.
+         *     company's own divided by it. `rating` is null with too few figures.
+         *     `quarter` and `fiscal_year` are the ends of the newest reporting periods in the figures.
          */
         QualityOut: {
             /** Rating */
@@ -894,6 +894,7 @@ export interface components {
          *     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
          *     its band in each timing rating, then its active signals. `quality` is null without
          *     usable company figures, `earnings` in scans stored before it was recorded.
+         *     `timing_only_reason` is a sentence for stocks without a quality rating, else null.
          */
         ScanRowOut: {
             /** Ticker */
@@ -918,6 +919,8 @@ export interface components {
             /** Backtest Subjects */
             backtest_subjects: components["schemas"]["SubjectRef"][];
             quality: components["schemas"]["QualityOut"] | null;
+            /** Timing Only Reason */
+            timing_only_reason: string | null;
             earnings: components["schemas"]["EarningsOut"] | null;
         };
         /**
