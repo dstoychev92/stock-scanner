@@ -84,6 +84,14 @@ def year_high(close: pd.Series, settings: BreakoutSettings) -> pd.Series:
     return close > previous_highest_close(close, settings.year_high_sessions)
 
 
+def year_low(close: pd.Series, settings: BreakoutSettings) -> pd.Series:
+    """Return whether the close is below every close of the previous year.
+
+    The mirror image of B2. Not a buy signal; the market conditions count it.
+    """
+    return year_high(-close, settings)
+
+
 def latest_breakout(
     breakouts: pd.Series, levels: pd.Series, settings: BreakoutSettings
 ) -> pd.DataFrame:

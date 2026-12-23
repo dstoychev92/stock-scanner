@@ -39,6 +39,12 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "[signals]\nsma_short = 50\n",
         "[signals.breakout]\nretest_max_sessions = 2\n",
         "[signals.momentum]\nmacd_fast = 26\n",
+        "[rating]\ntiming_weight = 0\n",
+        "[rating.group_weights]\ntrend = 0\nvolume = 0\nrelative_strength = 0\nentry = 0\n",
+        '[market_conditions]\nvolatility_index = "^VXN"\n',
+        "[market_conditions.weights]\nindex_trend = 0\nbreadth = 0\nhighs_lows = 0\n"
+        "volatility = 0\n",
+        "[scan]\nmin_date_coverage = 1.1\n",
     ],
 )
 def test_invalid_values_are_rejected(tmp_path: Path, text: str) -> None:
