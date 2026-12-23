@@ -73,6 +73,9 @@ adjustment_tolerance = 0.0001
 # If one of this many newest sessions is missing while a later one is there, nothing
 # after the gap is stored and the next run asks again. Older gaps are accepted.
 gap_grace_sessions = 5
+# A repeated full download that starts more than this many calendar days later than
+# the cached history (or than the requested start, if later) is refused.
+history_shrink_tolerance_days = 10
 
 [prices.retry]
 max_attempts = 4             # total tries, the first one included

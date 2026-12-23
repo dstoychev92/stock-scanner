@@ -105,7 +105,8 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
 - `stock_scanner/prices/store.py`: the price cache, `data/prices.sqlite`. A
   change to its tables is a new step at the end of the migration list.
 - `stock_scanner/prices/updater.py`: decides what to download, retries, detects
-  splits, dividends and missing sessions, aborts when the provider is down.
+  splits, dividends and missing sessions, refuses a full history much shorter
+  than the cached one, aborts when the provider is down.
 - `stock_scanner/prices/coverage.py`: what the cache holds, and which tickers
   look stale or thin.
 - `stock_scanner/logging_setup.py`: console and rotating log file.

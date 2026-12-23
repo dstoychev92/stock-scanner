@@ -345,12 +345,29 @@ class _UpdateRun:
             self._fail(ticker, "the new history starts after a recent missing session")
             return
         cached = self._cached.get(ticker)
+        if cached and self._history_shrank(cached, bars):
+            self._fail(
+                ticker,
+                f"provider returned a history starting {bars.index[0].date()}, "
+                f"cache starts {cached.first_date}; cache kept",
+            )
+            return
         self._rows_written += self._store.replace_history(ticker, bars, self._history_start)
         if cached:
             self._refetched += 1
         else:
             self._updated += 1
         self._note_stored(ticker, bars)
+
+    def _history_shrank(self, cached: TickerStatus, bars: pd.DataFrame) -> bool:
+        """Return whether a new full history starts much later than it should.
+
+        The history window moves on every day, so a cache that is older than the
+        requested start is not expected back in full.
+        """
+        expected = max(pd.Timestamp(cached.first_date), pd.Timestamp(self._history_start))
+        tolerance = pd.Timedelta(days=self._settings.history_shrink_tolerance_days)
+        return bool(bars.index[0] > expected + tolerance)
 
     def _before_recent_gap(self, ticker: str, bars: pd.DataFrame) -> pd.DataFrame:
         """Drop the bars after a missing session that may still be published.

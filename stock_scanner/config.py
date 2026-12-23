@@ -106,6 +106,7 @@ class PriceSettings(_Section):
     batch_delay_seconds: float = Field(ge=0)
     adjustment_tolerance: float = Field(gt=0, lt=1)
     gap_grace_sessions: int = Field(ge=1)
+    history_shrink_tolerance_days: int = Field(ge=0)
     retry: RetrySettings
     yfinance: YFinanceSettings
 

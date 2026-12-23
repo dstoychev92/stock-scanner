@@ -15,6 +15,7 @@ from tests.helpers import FakeProvider, Request, make_bars, weekdays_between
 
 WEDNESDAY = date(2024, 6, 12)
 FRIDAY = date(2024, 6, 14)
+JUNE_24 = date(2024, 6, 24)
 FULL_START = date(2014, 6, 12)  # ten years before Wednesday
 CLOSES = {
     "2024-06-10": 100.0,
@@ -46,6 +47,7 @@ def prices(settings: Settings) -> PriceSettings:
             "batch_delay_seconds": 1.0,
             "history_years": 10,
             "gap_grace_sessions": 3,
+            "history_shrink_tolerance_days": 10,
         }
     )
 
@@ -395,6 +397,45 @@ def test_history_with_only_bars_after_the_gap_keeps_the_cache(
     report = update(provider, ["A"], FRIDAY)
     assert list(report.failed) == ["A"]
     assert closes(store, "A") == [100, 101, 102]
+
+
+# A full download that replaces a cached history.
+
+
+def test_much_shorter_history_does_not_replace_the_cache(update: Update, store: PriceStore) -> None:
+    long = {"2014-06-12": 50.0} | CLOSES
+    update(FakeProvider({"A": make_bars(long)}), ["A"], WEDNESDAY)
+    # Thursday directly follows the cached Wednesday, so this is not a gap.
+    provider = FakeProvider({"A": make_bars({"2024-06-13": 103.0, "2024-06-14": 104.0})})
+    report = update(provider, ["A"], FRIDAY)
+    reason = "provider returned a history starting 2024-06-13, cache starts 2014-06-12; cache kept"
+    assert report.failed == {"A": reason}
+    assert report.refetched == 0
+    assert closes(store, "A") == [50, 100, 101, 102]
+    status = store.statuses()["A"]
+    assert (status.last_error, status.consecutive_failures) == (reason, 0)
+
+
+def test_history_window_that_moved_on_is_accepted(update: Update, store: PriceStore) -> None:
+    before = make_bars({"2010-01-04": 40.0, "2014-06-16": 50.0} | CLOSES)
+    store.replace_history("A", before[before.index <= "2024-06-12"], date(2010, 1, 1))
+    split = make_bars(
+        {"2010-01-04": 20.0, "2014-06-16": 25.0} | CLOSES, split_ratio={"2024-06-13": 2.0}
+    )
+    report = update(FakeProvider({"A": split}), ["A"], FRIDAY)
+    assert (report.refetched, report.failed) == (1, {})
+    assert closes(store, "A") == [25, 100, 101, 102, 103, 104]
+
+
+@pytest.mark.parametrize(("first_day", "accepted"), [("2024-06-20", True), ("2024-06-21", False)])
+def test_shrink_tolerance_is_inclusive(
+    update: Update, store: PriceStore, first_day: str, accepted: bool
+) -> None:
+    store.replace_history("A", make_bars({"2024-06-10": 1.0, "2024-06-19": 2.0}), FULL_START)
+    days = {str(day): 3.0 for day in weekdays_between(date.fromisoformat(first_day), JUNE_24)}
+    report = update(FakeProvider({"A": make_bars(days)}), ["A"], JUNE_24, gap_grace_sessions=1)
+    assert (report.refetched == 1) is accepted
+    assert (list(report.failed) == []) is accepted
 
 
 # Provider down: three attempts per batch, and two failed batches abort the run.
