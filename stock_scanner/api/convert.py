@@ -8,18 +8,28 @@ from stock_scanner.api.schemas import (
     BacktestDefinitionOut,
     BacktestResponse,
     BarOut,
+    BuyRatingInfo,
     ChartRangeInfo,
     ChartResponse,
+    CompanyFigureInfo,
+    CompanyStatusResponse,
+    DescribedName,
     DetailInfo,
+    EarningsOut,
     EntryScoreInfo,
     ExcludedStockOut,
     FigureInfo,
+    FigureScoreOut,
+    FlagInfo,
     LevelsOut,
     MarketOut,
     MeasureInfo,
     MetaResponse,
     MovingAverageOut,
     NamedItem,
+    NewsItemOut,
+    NewsResponse,
+    QualityOut,
     RatingCheckOut,
     RatingOut,
     RatingsOut,
@@ -53,6 +63,7 @@ from stock_scanner.backtest.subjects import (
 )
 from stock_scanner.backtest.texts import (
     BACKTEST_NOTES,
+    CHECK_SCOPE_NOTE,
     CHECK_TEXTS,
     check_text,
     measure_name,
@@ -64,17 +75,25 @@ from stock_scanner.backtest.texts import (
 )
 from stock_scanner.backtest.validation import RatingCheck, check_rating
 from stock_scanner.charts import PriceChart
+from stock_scanner.company.figures import FIGURES, SCOPE_NAMES
+from stock_scanner.company.overview import FiguresCoverage
+from stock_scanner.company.provider import NewsItem
+from stock_scanner.company.texts import figures_notice
 from stock_scanner.config import ChartRangeId, RatingColorSettings, Settings
 from stock_scanner.jobs import JobStatus
 from stock_scanner.market_conditions import COMPONENT_NAMES, MarketDay, figure_descriptions
 from stock_scanner.numeric import plain_value
+from stock_scanner.quality import DatedQuality
 from stock_scanner.rating import (
     DEFAULT_VARIANT,
     ENTRY,
     ENTRY_GROUPS,
     ENTRY_NAME,
+    QUALITY,
+    TIMING,
     VARIANTS,
     TimingVariant,
+    buy_weights,
     rating_color,
 )
 from stock_scanner.scan import (
@@ -88,6 +107,18 @@ from stock_scanner.scan import (
 from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
 from stock_scanner.signals.engine import detail_descriptions
 from stock_scanner.storage.app_store import ScanRun
+from stock_scanner.texts import (
+    ALL_TIMING_ONLY_TEXT,
+    BUY_RATING_NAME,
+    BUY_RATING_TEXT,
+    CHANGE_TEXT,
+    QUALITY_NAME,
+    QUALITY_TEXT,
+    TIMING_ONLY_NAME,
+    TIMING_ONLY_TEXT,
+    earnings_flag,
+    news_text,
+)
 
 
 def meta_response(settings: Settings) -> MetaResponse:
@@ -98,6 +129,13 @@ def meta_response(settings: Settings) -> MetaResponse:
         disclaimer=DISCLAIMER,
         variants=[VariantInfo(id=variant, **asdict(info)) for variant, info in VARIANTS.items()],
         default_variant=DEFAULT_VARIANT,
+        buy_rating=_buy_rating_info(settings),
+        quality=DescribedName(name=QUALITY_NAME, description=QUALITY_TEXT),
+        company_figures=[CompanyFigureInfo(**asdict(figure)) for figure in FIGURES.values()],
+        figure_scopes=_named(SCOPE_NAMES),
+        earnings_flag=FlagInfo(**asdict(earnings_flag(settings))),
+        news=news_text(settings),
+        news_shown=settings.app.news.shown,
         signal_groups=[SignalGroupInfo(id=group, name=name) for group, name in GROUP_NAMES.items()],
         entry_score=EntryScoreInfo(id=ENTRY, name=ENTRY_NAME, groups=list(ENTRY_GROUPS)),
         signals=[SignalInfo(**asdict(signal)) for signal in SIGNALS.values()],
@@ -112,7 +150,21 @@ def meta_response(settings: Settings) -> MetaResponse:
     )
 
 
-def _named(names: dict[str, str]) -> list[NamedItem]:
+def _buy_rating_info(settings: Settings) -> BuyRatingInfo:
+    weights = buy_weights(settings.rating)
+    return BuyRatingInfo(
+        name=BUY_RATING_NAME,
+        description=BUY_RATING_TEXT,
+        timing_weight=weights[TIMING],
+        quality_weight=weights[QUALITY],
+        change=CHANGE_TEXT,
+        timing_only=DescribedName(name=TIMING_ONLY_NAME, description=TIMING_ONLY_TEXT),
+        all_timing_only=ALL_TIMING_ONLY_TEXT,
+        check_scope=CHECK_SCOPE_NOTE,
+    )
+
+
+def _named(names: Mapping[str, str]) -> list[NamedItem]:
     return [NamedItem(id=item, name=name) for item, name in names.items()]
 
 
@@ -127,6 +179,7 @@ def scan_response(scan: ScanResult, settings: Settings) -> ScanResponse:
         counts=_counts(scan.counts),
         change_sessions=scan.change_sessions,
         timing_only=scan.timing_only,
+        timing_only_count=scan.timing_only_count,
         market=_market(scan.market, colors),
         market_regime=regime_of_day(scan.market.score, settings.backtest.market_threshold),
         rows=[_row(row, colors, ranks, settings.backtest.band_width) for row in scan.rows],
@@ -180,6 +233,25 @@ def _row(
         signals=row.signals,
         details=row.details,
         backtest_subjects=[_subject_ref(subject) for subject in subjects],
+        quality=None if row.quality is None else _quality(row.quality, colors),
+        earnings=None if row.earnings is None else EarningsOut(**asdict(row.earnings)),
+    )
+
+
+def _quality(entry: DatedQuality, colors: RatingColorSettings) -> QualityOut:
+    quality = entry.quality
+    return QualityOut(
+        rating=quality.rating,
+        color=rating_color(quality.rating, colors),
+        available=quality.available,
+        total=quality.total,
+        figures={
+            name: FigureScoreOut(**asdict(figure)) for name, figure in quality.figures.items()
+        },
+        sector_pe=quality.sector_pe,
+        pe_to_sector=quality.pe_to_sector,
+        fetched_at=entry.fetched_at,
+        **asdict(entry.periods),
     )
 
 
@@ -281,6 +353,45 @@ def _rating_check(check: RatingCheck, definition: BacktestDefinition) -> RatingC
 def status_response(status: JobStatus) -> ScanStatusResponse:
     """Return the status of the pipeline job."""
     return ScanStatusResponse(**asdict(status))
+
+
+def news_response(ticker: str, items: list[NewsItem], total: int) -> NewsResponse:
+    """Return news items for the screen, with links to web pages only."""
+    return NewsResponse(
+        ticker=ticker,
+        total=total,
+        items=[
+            NewsItemOut(
+                headline=item.headline,
+                source=item.source,
+                published_at=item.published_at,
+                link=item.url if item.url.startswith(("https://", "http://")) else None,
+                summary=item.summary,
+            )
+            for item in items
+        ],
+    )
+
+
+def company_status_response(
+    coverage: FiguresCoverage, key_problem: str | None, settings: Settings
+) -> CompanyStatusResponse:
+    """Return what is stored about the companies.
+
+    Args:
+        coverage: The stored figures of the preset.
+        key_problem: Why there is no key for the downloads; None if there is one.
+        settings: Application settings.
+    """
+    return CompanyStatusResponse(
+        members=coverage.members,
+        with_figures=coverage.with_figures,
+        due=coverage.due,
+        oldest=coverage.oldest,
+        newest=coverage.newest,
+        key_configured=key_problem is None,
+        notice=figures_notice(coverage, key_problem, settings.company),
+    )
 
 
 def chart_response(ticker: str, chart_range: ChartRangeId, chart: PriceChart) -> ChartResponse:

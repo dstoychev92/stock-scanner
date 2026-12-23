@@ -307,6 +307,77 @@
           }
         }
       }
+    },
+    "/api/stocks/{ticker}/news": {
+      "get": {
+        "summary": "Stock News",
+        "description": "Return the stored news of a stock, newest first.",
+        "operationId": "stock_news",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/company/status": {
+      "get": {
+        "summary": "Company Status",
+        "description": "Return how complete and how old the stored company figures are.",
+        "operationId": "company_status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -513,6 +584,54 @@
         "title": "BarOut",
         "description": "One bar, adjusted for splits and dividends."
       },
+      "BuyRatingInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "timing_weight": {
+            "type": "number",
+            "title": "Timing Weight"
+          },
+          "quality_weight": {
+            "type": "number",
+            "title": "Quality Weight"
+          },
+          "change": {
+            "type": "string",
+            "title": "Change"
+          },
+          "timing_only": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "all_timing_only": {
+            "type": "string",
+            "title": "All Timing Only"
+          },
+          "check_scope": {
+            "type": "string",
+            "title": "Check Scope"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "timing_weight",
+          "quality_weight",
+          "change",
+          "timing_only",
+          "all_timing_only",
+          "check_scope"
+        ],
+        "title": "BuyRatingInfo",
+        "description": "What a buy rating is made of.\n\nThe weights are shares of 1. `change` explains its change, `timing_only` the mark of a\nstock without a quality rating, `all_timing_only` that of a scan without any.\n`check_scope` says what the check of a rating covers."
+      },
       "ChartInterval": {
         "type": "string",
         "enum": [
@@ -606,6 +725,129 @@
         "title": "CheckOutcome",
         "description": "What all measures together say about a rating."
       },
+      "CompanyFigureInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/FigureUnit"
+          },
+          "higher_is_better": {
+            "type": "boolean",
+            "title": "Higher Is Better"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/FigureScope"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "unit",
+          "higher_is_better",
+          "scope"
+        ],
+        "title": "CompanyFigureInfo",
+        "description": "A company figure of the quality rating.\n\n`scope` is what it is ranked among by default; a stock's figure has the one that counted."
+      },
+      "CompanyStatusResponse": {
+        "properties": {
+          "members": {
+            "type": "integer",
+            "title": "Members"
+          },
+          "with_figures": {
+            "type": "integer",
+            "title": "With Figures"
+          },
+          "due": {
+            "type": "integer",
+            "title": "Due"
+          },
+          "oldest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest"
+          },
+          "newest": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest"
+          },
+          "key_configured": {
+            "type": "boolean",
+            "title": "Key Configured"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          }
+        },
+        "type": "object",
+        "required": [
+          "members",
+          "with_figures",
+          "due",
+          "oldest",
+          "newest",
+          "key_configured",
+          "notice"
+        ],
+        "title": "CompanyStatusResponse",
+        "description": "What is stored about the companies of the preset.\n\n`due` counts the stocks whose figures are missing or old enough to be downloaded again.\n`oldest` and `newest` are download times. `notice` says in words what is missing and\nwhat the next scan will do about it; null if nothing is."
+      },
+      "DescribedName": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "DescribedName",
+        "description": "Something with a name and an explanation."
+      },
       "DetailInfo": {
         "properties": {
           "id": {
@@ -638,6 +880,45 @@
         ],
         "title": "DetailKind",
         "description": "What sort of value a detail is, so that a screen can format it."
+      },
+      "EarningsOut": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessions"
+          },
+          "soon": {
+            "type": "boolean",
+            "title": "Soon"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "sessions",
+          "soon"
+        ],
+        "title": "EarningsOut",
+        "description": "The next earnings report after the scan date; `date` is null if none is known.\n\n`sessions` counts from the scan date: 1 is the next session. `soon` is the earnings flag."
       },
       "EntryScoreInfo": {
         "properties": {
@@ -758,6 +1039,111 @@
         "title": "FigureKind",
         "description": "What sort of value a raw figure is, so that a screen can format it."
       },
+      "FigureScope": {
+        "type": "string",
+        "enum": [
+          "preset",
+          "sector"
+        ],
+        "title": "FigureScope",
+        "description": "Which companies a figure is compared with."
+      },
+      "FigureScoreOut": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FigureScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Size"
+          },
+          "loss": {
+            "type": "boolean",
+            "title": "Loss"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "score",
+          "scope",
+          "group_size",
+          "loss"
+        ],
+        "title": "FigureScoreOut",
+        "description": "One company figure of a stock. Without a value it has no score, except for a loss.\n\n`loss` marks a price to earnings that has no value because the company makes a loss.\n`scope` and `group_size` are the companies it was ranked among."
+      },
+      "FigureUnit": {
+        "type": "string",
+        "enum": [
+          "percent",
+          "share",
+          "sign",
+          "multiple"
+        ],
+        "title": "FigureUnit",
+        "description": "What the number of a figure means."
+      },
+      "FlagInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "id"
+        ],
+        "title": "FlagInfo",
+        "description": "A flag that is shown beside a rating and does not change it. `id` is its short form."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -795,10 +1181,14 @@
         "type": "string",
         "enum": [
           "updating_prices",
-          "scanning"
+          "scanning",
+          "enriching",
+          "backtesting",
+          "refreshing_figures",
+          "rating_again"
         ],
         "title": "JobPhase",
-        "description": "What a running job is doing."
+        "description": "What a running pipeline is doing, in this order."
       },
       "JobState": {
         "type": "string",
@@ -973,6 +1363,37 @@
           "default_variant": {
             "$ref": "#/components/schemas/TimingVariant"
           },
+          "buy_rating": {
+            "$ref": "#/components/schemas/BuyRatingInfo"
+          },
+          "quality": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "company_figures": {
+            "items": {
+              "$ref": "#/components/schemas/CompanyFigureInfo"
+            },
+            "type": "array",
+            "title": "Company Figures"
+          },
+          "figure_scopes": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "type": "array",
+            "title": "Figure Scopes"
+          },
+          "earnings_flag": {
+            "$ref": "#/components/schemas/FlagInfo"
+          },
+          "news": {
+            "type": "string",
+            "title": "News"
+          },
+          "news_shown": {
+            "type": "integer",
+            "title": "News Shown"
+          },
           "signal_groups": {
             "items": {
               "$ref": "#/components/schemas/SignalGroupInfo"
@@ -1031,6 +1452,13 @@
           "disclaimer",
           "variants",
           "default_variant",
+          "buy_rating",
+          "quality",
+          "company_figures",
+          "figure_scopes",
+          "earnings_flag",
+          "news",
+          "news_shown",
           "signal_groups",
           "entry_score",
           "signals",
@@ -1090,6 +1518,182 @@
         ],
         "title": "NamedItem",
         "description": "Something with an id used in the data and a name for the screen."
+      },
+      "NewsItemOut": {
+        "properties": {
+          "headline": {
+            "type": "string",
+            "title": "Headline"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "headline",
+          "source",
+          "published_at",
+          "link",
+          "summary"
+        ],
+        "title": "NewsItemOut",
+        "description": "A news item. `link` is null if the source gave no web address."
+      },
+      "NewsResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NewsItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "total",
+          "items"
+        ],
+        "title": "NewsResponse",
+        "description": "The newest stored news of a stock, newest first, and how many items are stored."
+      },
+      "QualityOut": {
+        "properties": {
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "available": {
+            "type": "integer",
+            "title": "Available"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "figures": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FigureScoreOut"
+            },
+            "type": "object",
+            "title": "Figures"
+          },
+          "sector_pe": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sector Pe"
+          },
+          "pe_to_sector": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pe To Sector"
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fetched At"
+          },
+          "quarter": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quarter"
+          },
+          "fiscal_year": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rating",
+          "color",
+          "available",
+          "total",
+          "figures",
+          "sector_pe",
+          "pe_to_sector",
+          "fetched_at",
+          "quarter",
+          "fiscal_year"
+        ],
+        "title": "QualityOut",
+        "description": "The company quality of a stock. `figures` holds all of them, by id.\n\n`sector_pe` is the median price to earnings of the sector and `pe_to_sector` the\ncompany's own divided by it. `quarter` and `fiscal_year` are the ends of the newest\nreporting periods in the figures."
       },
       "RatingCheckOut": {
         "properties": {
@@ -1202,6 +1806,28 @@
                 "type": "null"
               }
             ]
+          },
+          "timing_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timing Points"
+          },
+          "quality_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Points"
           }
         },
         "type": "object",
@@ -1214,10 +1840,12 @@
           "timing_change",
           "buy_change",
           "contributions",
-          "entry_group"
+          "entry_group",
+          "timing_points",
+          "quality_points"
         ],
         "title": "RatingOut",
-        "description": "One variant of a stock's rating.\n\n`color` belongs to `buy`, and so does `rank`: 1 is the highest rating of the scan, and\nequal ratings share the better rank. The changes are over the scan's `change_sessions`.\n\n`contributions` are the points that each part adds to `timing`, by the id of a signal\ngroup or of the entry score; null in scans stored before they were recorded.\n`entry_group` is the group that gave the entry score, the first one if several are\nequal; null for a variant without an entry score."
+        "description": "One variant of a stock's rating.\n\n`color` belongs to `buy`, and so does `rank`: 1 is the highest rating of the scan, and\nequal ratings share the better rank. The changes are over the scan's `change_sessions`.\n\n`contributions` are the points that each part adds to `timing`, by the id of a signal\ngroup or of the entry score; null in scans stored before they were recorded.\n`entry_group` is the group that gave the entry score, the first one if several are\nequal; null for a variant without an entry score.\n\n`timing_points` and `quality_points` add up to `buy`. The second is null if the rating is\n`timing_only`, and both are in scans stored before they were recorded."
       },
       "RatingsOut": {
         "properties": {
@@ -1328,6 +1956,10 @@
             "type": "boolean",
             "title": "Timing Only"
           },
+          "timing_only_count": {
+            "type": "integer",
+            "title": "Timing Only Count"
+          },
           "market": {
             "$ref": "#/components/schemas/MarketOut"
           },
@@ -1364,13 +1996,14 @@
           "counts",
           "change_sessions",
           "timing_only",
+          "timing_only_count",
           "market",
           "market_regime",
           "rows",
           "excluded"
         ],
         "title": "ScanResponse",
-        "description": "A stored scan. `rows` are sorted by the default rating, highest first.\n\n`market_regime` is the backtest's regime that the scan date belongs to; null if the\nmarket conditions are unknown."
+        "description": "A stored scan. `rows` are sorted by the default rating, highest first.\n\n`market_regime` is the backtest's regime that the scan date belongs to; null if the\nmarket conditions are unknown. `timing_only` tells that no stock has a quality rating,\n`timing_only_count` how many have none."
       },
       "ScanRowOut": {
         "properties": {
@@ -1437,6 +2070,26 @@
             },
             "type": "array",
             "title": "Backtest Subjects"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QualityOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earnings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EarningsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -1449,10 +2102,12 @@
           "group_scores",
           "signals",
           "details",
-          "backtest_subjects"
+          "backtest_subjects",
+          "quality",
+          "earnings"
         ],
         "title": "ScanRowOut",
-        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each rating, then its active signals."
+        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each timing rating, then its active signals. `quality` is null without\nusable company figures, `earnings` in scans stored before it was recorded."
       },
       "ScanRunOut": {
         "properties": {
@@ -1518,6 +2173,17 @@
               }
             ]
           },
+          "phase_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Name"
+          },
           "done": {
             "anyOf": [
               {
@@ -1563,6 +2229,17 @@
             ],
             "title": "Scan Date"
           },
+          "backtest_run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backtest Run Id"
+          },
           "warning": {
             "anyOf": [
               {
@@ -1573,6 +2250,13 @@
               }
             ],
             "title": "Warning"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notices"
           },
           "error": {
             "anyOf": [
@@ -1614,11 +2298,14 @@
         "required": [
           "state",
           "phase",
+          "phase_name",
           "done",
           "total",
           "run_id",
           "scan_date",
+          "backtest_run_id",
           "warning",
+          "notices",
           "error",
           "started_at",
           "finished_at"

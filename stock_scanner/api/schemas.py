@@ -12,9 +12,11 @@ from pydantic import AwareDatetime, BaseModel
 from stock_scanner.backtest.result import BandMeasure, Regime
 from stock_scanner.backtest.subjects import SubjectKind
 from stock_scanner.backtest.validation import CheckOutcome, Verdict
+from stock_scanner.company.figures import FigureScope, FigureUnit
 from stock_scanner.config import ChartInterval, ChartRangeId
-from stock_scanner.jobs import JobPhase, JobState
+from stock_scanner.jobs import JobState
 from stock_scanner.market_conditions import FigureKind
+from stock_scanner.pipeline import JobPhase
 from stock_scanner.rating import TimingVariant
 from stock_scanner.signals.definitions import SignalGroup
 from stock_scanner.signals.engine import DetailKind
@@ -83,6 +85,49 @@ class FigureInfo(BaseModel):
     kind: FigureKind
 
 
+class CompanyFigureInfo(BaseModel):
+    """A company figure of the quality rating.
+
+    `scope` is what it is ranked among by default; a stock's figure has the one that counted.
+    """
+
+    id: str
+    name: str
+    description: str
+    unit: FigureUnit
+    higher_is_better: bool
+    scope: FigureScope
+
+
+class DescribedName(BaseModel):
+    """Something with a name and an explanation."""
+
+    name: str
+    description: str
+
+
+class FlagInfo(DescribedName):
+    """A flag that is shown beside a rating and does not change it. `id` is its short form."""
+
+    id: str
+
+
+class BuyRatingInfo(DescribedName):
+    """What a buy rating is made of.
+
+    The weights are shares of 1. `change` explains its change, `timing_only` the mark of a
+    stock without a quality rating, `all_timing_only` that of a scan without any.
+    `check_scope` says what the check of a rating covers.
+    """
+
+    timing_weight: float
+    quality_weight: float
+    change: str
+    timing_only: DescribedName
+    all_timing_only: str
+    check_scope: str
+
+
 class DetailInfo(BaseModel):
     """A value behind the signals, in the `details` of a stock."""
 
@@ -104,6 +149,13 @@ class MetaResponse(BaseModel):
     disclaimer: str
     variants: list[VariantInfo]
     default_variant: TimingVariant
+    buy_rating: BuyRatingInfo
+    quality: DescribedName
+    company_figures: list[CompanyFigureInfo]
+    figure_scopes: list[NamedItem]
+    earnings_flag: FlagInfo
+    news: str
+    news_shown: int
     signal_groups: list[SignalGroupInfo]
     entry_score: EntryScoreInfo
     signals: list[SignalInfo]
@@ -262,6 +314,9 @@ class RatingOut(BaseModel):
     group or of the entry score; null in scans stored before they were recorded.
     `entry_group` is the group that gave the entry score, the first one if several are
     equal; null for a variant without an entry score.
+
+    `timing_points` and `quality_points` add up to `buy`. The second is null if the rating is
+    `timing_only`, and both are in scans stored before they were recorded.
     """
 
     rank: int
@@ -274,6 +329,53 @@ class RatingOut(BaseModel):
     buy_change: float | None
     contributions: dict[str, float] | None
     entry_group: SignalGroup | None
+    timing_points: float | None
+    quality_points: float | None
+
+
+class FigureScoreOut(BaseModel):
+    """One company figure of a stock. Without a value it has no score, except for a loss.
+
+    `loss` marks a price to earnings that has no value because the company makes a loss.
+    `scope` and `group_size` are the companies it was ranked among.
+    """
+
+    value: float | None
+    score: float | None
+    scope: FigureScope | None
+    group_size: int | None
+    loss: bool
+
+
+class QualityOut(BaseModel):
+    """The company quality of a stock. `figures` holds all of them, by id.
+
+    `sector_pe` is the median price to earnings of the sector and `pe_to_sector` the
+    company's own divided by it. `quarter` and `fiscal_year` are the ends of the newest
+    reporting periods in the figures.
+    """
+
+    rating: float | None
+    color: str | None
+    available: int
+    total: int
+    figures: dict[str, FigureScoreOut]
+    sector_pe: float | None
+    pe_to_sector: float | None
+    fetched_at: AwareDatetime
+    quarter: date | None
+    fiscal_year: date | None
+
+
+class EarningsOut(BaseModel):
+    """The next earnings report after the scan date; `date` is null if none is known.
+
+    `sessions` counts from the scan date: 1 is the next session. `soon` is the earnings flag.
+    """
+
+    date: date | None
+    sessions: int | None
+    soon: bool
 
 
 class RatingsOut(BaseModel):
@@ -287,7 +389,8 @@ class ScanRowOut(BaseModel):
     """A rated stock. `close` is the price at which it really traded.
 
     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
-    its band in each rating, then its active signals.
+    its band in each timing rating, then its active signals. `quality` is null without
+    usable company figures, `earnings` in scans stored before it was recorded.
     """
 
     ticker: str
@@ -299,6 +402,8 @@ class ScanRowOut(BaseModel):
     signals: list[str]
     details: dict[str, float | bool | None]
     backtest_subjects: list[SubjectRef]
+    quality: QualityOut | None
+    earnings: EarningsOut | None
 
 
 class ExcludedStockOut(BaseModel):
@@ -315,7 +420,8 @@ class ScanResponse(BaseModel):
     """A stored scan. `rows` are sorted by the default rating, highest first.
 
     `market_regime` is the backtest's regime that the scan date belongs to; null if the
-    market conditions are unknown.
+    market conditions are unknown. `timing_only` tells that no stock has a quality rating,
+    `timing_only_count` how many have none.
     """
 
     scan_date: date
@@ -324,6 +430,7 @@ class ScanResponse(BaseModel):
     counts: ScanCountsOut
     change_sessions: int
     timing_only: bool
+    timing_only_count: int
     market: MarketOut
     market_regime: Regime | None
     rows: list[ScanRowOut]
@@ -354,14 +461,55 @@ class ScanStatusResponse(BaseModel):
 
     state: JobState
     phase: JobPhase | None
+    phase_name: str | None
     done: int | None
     total: int | None
     run_id: int | None
     scan_date: date | None
+    backtest_run_id: int | None
     warning: str | None
+    notices: list[str]
     error: str | None
     started_at: datetime | None
     finished_at: datetime | None
+
+
+# Company data
+
+
+class NewsItemOut(BaseModel):
+    """A news item. `link` is null if the source gave no web address."""
+
+    headline: str
+    source: str
+    published_at: AwareDatetime
+    link: str | None
+    summary: str
+
+
+class NewsResponse(BaseModel):
+    """The newest stored news of a stock, newest first, and how many items are stored."""
+
+    ticker: str
+    total: int
+    items: list[NewsItemOut]
+
+
+class CompanyStatusResponse(BaseModel):
+    """What is stored about the companies of the preset.
+
+    `due` counts the stocks whose figures are missing or old enough to be downloaded again.
+    `oldest` and `newest` are download times. `notice` says in words what is missing and
+    what the next scan will do about it; null if nothing is.
+    """
+
+    members: int
+    with_figures: int
+    due: int
+    oldest: AwareDatetime | None
+    newest: AwareDatetime | None
+    key_configured: bool
+    notice: str | None
 
 
 # Charts

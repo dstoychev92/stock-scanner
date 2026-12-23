@@ -13,7 +13,11 @@ from stock_scanner.about import APP_NAME, app_version
 from stock_scanner.api.routes import api_router
 from stock_scanner.config import REPO_ROOT, Settings
 from stock_scanner.jobs import PipelineJob
-from stock_scanner.pipeline import make_price_provider
+from stock_scanner.pipeline import (
+    CompanyProviderFactory,
+    make_company_provider,
+    make_price_provider,
+)
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.universe import UNIVERSE_DIR
 
@@ -31,6 +35,7 @@ def create_app(
     settings: Settings,
     *,
     make_provider: Callable[[Settings], PriceProvider] = make_price_provider,
+    make_company: CompanyProviderFactory = make_company_provider,
     universe_dir: Path = UNIVERSE_DIR,
     web_dist: Path = WEB_DIST,
 ) -> FastAPI:
@@ -39,6 +44,7 @@ def create_app(
     Args:
         settings: Application settings.
         make_provider: Creates the price source for a price update; Yahoo if omitted.
+        make_company: Creates the source of company data; Finnhub if omitted.
         universe_dir: Folder with the member lists.
         web_dist: Folder with the built web app. It is looked for only once, here.
     """
@@ -52,8 +58,8 @@ def create_app(
     )
     # Other names would let a web page reach the app through a name that it controls.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
-    job = PipelineJob(settings, make_provider, universe_dir)
-    app.include_router(api_router(settings, job))
+    job = PipelineJob(settings, make_provider, universe_dir, make_company)
+    app.include_router(api_router(settings, job, universe_dir))
     app.state.job = job
 
     if (web_dist / "index.html").is_file():
