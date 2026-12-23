@@ -6,6 +6,7 @@ import { RatingChip } from "@/components/RatingChip"
 import { DASH, formatPrice } from "@/lib/format"
 
 import { EarningsTag } from "./EarningsTag"
+import { ExplanationTag } from "./ExplanationTag"
 import { RatingWithChange } from "./RatingWithChange"
 import { SignalTags } from "./SignalTags"
 import { StockName } from "./StockName"
@@ -98,7 +99,12 @@ function ratedColumns(
         <StockName
           ticker={row.original.ticker}
           name={row.original.name}
-          flag={<EarningsTag earnings={row.original.earnings} meta={meta} />}
+          flags={
+            <>
+              <EarningsTag earnings={row.original.earnings} meta={meta} />
+              <ExplanationTag row={row.original} meta={meta} />
+            </>
+          }
         />
       ),
       // Takes what the others leave. In a table with more room than the names need, all

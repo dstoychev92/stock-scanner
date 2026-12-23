@@ -1,17 +1,22 @@
 import { useState } from "react"
 
 import { useNews } from "@/api/queries"
-import type { Meta, News, NewsItem } from "@/api/types"
+import type { Explanation, Meta, News } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { formatCount, formatLocalTime } from "@/lib/format"
+
+import { ExplainedText } from "./ExplainedText"
+import { NewsLink } from "./NewsLink"
+import { NewsSourceLine } from "./NewsSourceLine"
 
 interface NewsSectionProps {
   ticker: string
   meta: Meta
+  explanation: Explanation | null
 }
 
-/** The newest stored news of a stock. */
-export function NewsSection({ ticker, meta }: NewsSectionProps) {
+/** What the explanation says about the news of a stock, and the newest stored items. */
+export function NewsSection({ ticker, meta, explanation }: NewsSectionProps) {
   const [limit, setLimit] = useState(meta.news_shown)
   const { data: news, error } = useNews(ticker, limit)
   let content = <p className="text-muted-foreground">Loading the news…</p>
@@ -33,10 +38,38 @@ export function NewsSection({ ticker, meta }: NewsSectionProps) {
     )
   }
   return (
-    <section aria-label="News" className="flex flex-col gap-1">
+    <section aria-label="News" className="flex flex-col gap-2">
       <h3 className="font-semibold">News</h3>
+      {explanation && <ExplainedNews explanation={explanation} meta={meta} />}
       {content}
     </section>
+  )
+}
+
+function ExplainedNews({
+  explanation,
+  meta,
+}: {
+  explanation: Explanation
+  meta: Meta
+}) {
+  const { summary, claims } = explanation.news
+  return (
+    <ExplainedText explanation={explanation} meta={meta}>
+      <p>{summary}</p>
+      {claims.length > 0 && (
+        <ul className="list-disc pl-4">
+          {claims.map(({ text, sources }, index) => (
+            <li key={index}>
+              {text}
+              {sources.map((source, place) => (
+                <NewsSourceLine key={place} source={source} />
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </ExplainedText>
   )
 }
 
@@ -63,7 +96,13 @@ function Items({ news, meta, onMore }: ItemsProps) {
             key={`${item.published_at} ${item.link ?? item.headline}`}
             className="py-1"
           >
-            <Headline item={item} />
+            <p>
+              <NewsLink
+                headline={item.headline}
+                link={item.link}
+                title={item.summary}
+              />
+            </p>
             <p className="text-xs text-muted-foreground">
               {item.source} ·{" "}
               <time dateTime={item.published_at} className="tabular-nums">
@@ -84,20 +123,5 @@ function Items({ news, meta, onMore }: ItemsProps) {
         </div>
       )}
     </>
-  )
-}
-
-function Headline({ item }: { item: NewsItem }) {
-  if (item.link === null) return <p title={item.summary}>{item.headline}</p>
-  return (
-    <a
-      href={item.link}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={item.summary}
-      className="underline-offset-2 hover:underline"
-    >
-      {item.headline}
-    </a>
   )
 }

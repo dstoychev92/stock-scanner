@@ -1,5 +1,6 @@
 import type {
   CompanyFigure,
+  Explanation,
   FigureScore,
   Meta,
   Quality,
@@ -16,13 +17,20 @@ import {
   formatScore,
 } from "@/lib/format"
 
+import { ExplainedText } from "./ExplainedText"
+
 interface CompanyQualityProps {
   row: ScanRow
   meta: Meta
+  explanation: Explanation | null
 }
 
 /** The quality rating of a company with all figures behind it. */
-export function CompanyQuality({ row, meta }: CompanyQualityProps) {
+export function CompanyQuality({
+  row,
+  meta,
+  explanation,
+}: CompanyQualityProps) {
   const { quality } = row
   return (
     <section aria-label="Company quality" className="flex flex-col gap-2">
@@ -41,6 +49,11 @@ export function CompanyQuality({ row, meta }: CompanyQualityProps) {
           </>
         )}
       </div>
+      {explanation && (
+        <ExplainedText explanation={explanation} meta={meta}>
+          <p>{explanation.company_quality}</p>
+        </ExplainedText>
+      )}
       {row.timing_only_reason !== null && (
         <p>No quality rating. {row.timing_only_reason}</p>
       )}

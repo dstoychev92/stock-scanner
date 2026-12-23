@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
+  formatAdjustment,
   formatChange,
   formatCorrelation,
   formatCount,
@@ -46,6 +47,8 @@ describe("format", () => {
     expect(formatChange(-4.25)).toBe("-4.3")
     expect(formatChange(-0.01)).toBe("0.0")
     expect(formatChange(null)).toBe("–")
+    expect(formatAdjustment(5)).toBe("+5")
+    expect(formatAdjustment(-10)).toBe("-10")
     expect(formatPrice(1250.5)).toBe("1,250.50")
     expect(formatPrice(null)).toBe("–")
     expect(formatVolume(1_234_567)).toBe("1.2M")

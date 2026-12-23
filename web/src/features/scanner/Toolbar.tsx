@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Toggle } from "@/components/ui/toggle"
 import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
 import { formatCount } from "@/lib/format"
 
@@ -58,7 +59,7 @@ export function Toolbar({
   return (
     <section
       aria-label="Filters"
-      className="flex flex-wrap items-center gap-x-3 gap-y-2"
+      className="flex flex-wrap items-center gap-x-2 gap-y-2"
     >
       <Choice
         label="List"
@@ -93,7 +94,7 @@ export function Toolbar({
         <Input
           type="search"
           aria-label="Search by ticker or company name"
-          placeholder="Ticker or company"
+          placeholder="Ticker or name"
           className="h-7 pl-7 text-[13px] md:text-[13px]"
           value={view.search}
           onChange={(event) => {
@@ -127,8 +128,21 @@ export function Toolbar({
           }}
         />
       )}
+      {!view.showExcluded && (
+        <Toggle
+          size="sm"
+          variant="outline"
+          pressed={view.withExplanation}
+          onPressedChange={(withExplanation) => {
+            onChange({ withExplanation })
+          }}
+          className="font-normal text-muted-foreground data-[state=on]:font-medium data-[state=on]:text-foreground"
+        >
+          With explanation
+        </Toggle>
+      )}
       {/* Together, so that the count never wraps to a line of its own. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
         {!view.showExcluded && (
           <MinRatingInput
             value={view.minRating}

@@ -7,6 +7,11 @@ import type { ScannerView } from "./view"
 // A rating of 50 may arrive as 49.999999999999: smaller differences are rounding errors.
 const RATING_TOLERANCE = 1e-6
 
+/** Whether there is an explanation to read, and not only a failed attempt. */
+export function hasExplanation(row: ScanRow): boolean {
+  return row.explanation?.state === "written"
+}
+
 export function filterRated(
   rows: ScanRow[],
   view: ScannerView,
@@ -18,6 +23,7 @@ export function filterRated(
   return filterMembers(rows, view).filter(
     (row) =>
       row.ratings[view.rankBy].buy >= view.minRating - RATING_TOLERANCE &&
+      (!view.withExplanation || hasExplanation(row)) &&
       (view.group === null || row.signals.some((id) => inGroup.has(id)))
   )
 }

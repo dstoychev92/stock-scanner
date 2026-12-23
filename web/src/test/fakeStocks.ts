@@ -101,7 +101,7 @@ function ranked(
   return { value, score, scope, group_size: size, loss: false }
 }
 
-/** AAA and CCC have a quality rating; the others are timing-only. In the order of "All groups". By "Best entry" it is CCC, AAA, then BBB and BRK.B. */
+/** AAA and CCC have a quality rating and an explanation (that of CCC is a sample); the others are timing-only. In the order of "All groups". By "Best entry" it is CCC, AAA, then BBB and BRK.B. */
 export const ROWS: ScanRow[] = [
   {
     ticker: "AAA",
@@ -152,6 +152,8 @@ export const ROWS: ScanRow[] = [
     quality: ALL_FIGURES,
     timing_only_reason: null,
     earnings: { date: "2026-12-24", sessions: 3, soon: true },
+    invalidation: { price: 1201.456, name: "20-day average" },
+    explanation: { state: "written", is_sample: false, points: -10 },
   },
   {
     ticker: "CCC",
@@ -169,6 +171,8 @@ export const ROWS: ScanRow[] = [
     quality: A_LOSS,
     timing_only_reason: null,
     earnings: { date: "2027-02-10", sessions: 34, soon: false },
+    invalidation: { price: 18, name: "Swing low" },
+    explanation: { state: "written", is_sample: true, points: 0 },
   },
   {
     ticker: "BRK.B",
@@ -183,6 +187,8 @@ export const ROWS: ScanRow[] = [
     quality: null,
     timing_only_reason: "None are stored.",
     earnings: { date: null, sessions: null, soon: false },
+    invalidation: { price: 450, name: "Swing low" },
+    explanation: { state: "failed", is_sample: false, points: null },
   },
   {
     ticker: "BBB",
@@ -197,6 +203,8 @@ export const ROWS: ScanRow[] = [
     quality: { ...A_LOSS, rating: null, color: null, available: 1 },
     timing_only_reason: "Only 1 of 4 figures.",
     earnings: null,
+    invalidation: null,
+    explanation: null,
   },
 ]
 

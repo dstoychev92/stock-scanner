@@ -8,6 +8,7 @@ import type {
   Chart,
   ChartRange,
   CompanyStatus,
+  ExplanationAnswer,
   Meta,
   News,
   Scan,
@@ -70,6 +71,18 @@ export const api = {
     answer(
       client.GET("/api/stocks/{ticker}/news", {
         params: { path: { ticker }, query: { limit } },
+        signal,
+      })
+    ),
+
+  explanation: (
+    ticker: string,
+    scanDate: string,
+    signal?: AbortSignal
+  ): Promise<ExplanationAnswer> =>
+    answer(
+      client.GET("/api/stocks/{ticker}/explanation", {
+        params: { path: { ticker }, query: { scan_date: scanDate } },
         signal,
       })
     ),

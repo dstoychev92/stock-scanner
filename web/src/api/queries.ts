@@ -20,6 +20,7 @@ const keys = {
   status: ["scan-status"],
   charts: ["chart"],
   news: ["news"],
+  explanations: ["explanation"],
   companyStatus: ["company-status"],
   runScan: ["run-scan"],
 }
@@ -78,6 +79,14 @@ export function useNews(ticker: string, limit: number) {
   })
 }
 
+/** The explanation of a stock for the scan of a date, or why there is none. */
+export function useExplanation(ticker: string, scanDate: string) {
+  return useQuery({
+    queryKey: [...keys.explanations, ticker, scanDate],
+    queryFn: ({ signal }) => api.explanation(ticker, scanDate, signal),
+  })
+}
+
 /** How complete and how old the stored company figures are. */
 export function useCompanyStatus() {
   return useQuery({
@@ -96,15 +105,22 @@ export function useScanStatus() {
       const status = await api.scanStatus(signal)
       const isNew = (id: "run_id" | "backtest_run_id") =>
         before && status[id] !== null && status[id] !== before[id]
-      const reload = (...outdated: string[][]) => {
-        for (const queryKey of outdated) {
-          void queryClient.invalidateQueries({ queryKey })
+      const outdated = new Set<string[]>()
+      // A run can store a second scan, with the company figures that it downloaded.
+      if (isNew("run_id")) {
+        outdated.add(keys.latestScan).add(keys.charts).add(keys.news)
+      }
+      if (isNew("backtest_run_id")) outdated.add(keys.latestBacktest)
+      if (before && before.state !== status.state) {
+        outdated.add(keys.companyStatus)
+        // The explanations are written last, after the scan that lists them was stored.
+        if (before.state === "running") {
+          outdated.add(keys.latestScan).add(keys.explanations)
         }
       }
-      // A run can store a second scan, with the company figures that it downloaded.
-      if (isNew("run_id")) reload(keys.latestScan, keys.charts, keys.news)
-      if (isNew("backtest_run_id")) reload(keys.latestBacktest)
-      if (before && before.state !== status.state) reload(keys.companyStatus)
+      for (const queryKey of outdated) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
       return status
     },
     staleTime: 0,

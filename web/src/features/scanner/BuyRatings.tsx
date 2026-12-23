@@ -1,7 +1,7 @@
 import type { Meta, Rating, ScanRow } from "@/api/types"
 import { Hint } from "@/components/Hint"
 import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
-import { formatPoints, formatWeight } from "@/lib/format"
+import { formatPoints, formatPrice, formatWeight } from "@/lib/format"
 
 import { RatingWithChange } from "./RatingWithChange"
 import { SelectedRowContext } from "./selectedRow"
@@ -13,9 +13,10 @@ interface BuyRatingsProps {
   sessions: number
 }
 
-/** Both buy ratings of a stock, each with the two parts that it is the sum of. */
+/** Both buy ratings of a stock with their parts, and the level at which its setup fails. */
 export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
-  const { buy_rating: buy, variants } = meta
+  const { buy_rating: buy, variants, invalidation: term } = meta
+  const level = row.invalidation
   return (
     <section aria-label="Ratings" className="flex flex-col gap-1.5">
       <h3 className="sr-only">Ratings</h3>
@@ -50,6 +51,19 @@ export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
       <p className="text-xs text-muted-foreground">
         <Hint text={buy.description}>{buy.name}</Hint> with its{" "}
         <Hint text={buy.change}>change</Hint> over {sessions} sessions.
+      </p>
+      <p>
+        <Hint text={term.description}>{term.name}</Hint>:{" "}
+        {level ? (
+          <>
+            <span className="font-medium tabular-nums">
+              {formatPrice(level.price)}
+            </span>{" "}
+            ({level.name})
+          </>
+        ) : (
+          <span className="text-muted-foreground">{term.none}</span>
+        )}
       </p>
     </section>
   )
