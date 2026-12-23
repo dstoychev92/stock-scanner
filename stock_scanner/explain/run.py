@@ -25,6 +25,7 @@ from stock_scanner.explain.report import ExplainReport, StopReason
 from stock_scanner.explain.schema import answer_schema
 from stock_scanner.explain.selection import SAMPLE_PROVIDER, SelectedModel
 from stock_scanner.explain.texts import NOT_RATED_TEXT, cap_text
+from stock_scanner.history.recall import past_entries
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import (
@@ -32,6 +33,7 @@ from stock_scanner.storage.explanation_store import (
     ExplanationRecord,
     ExplanationStore,
 )
+from stock_scanner.storage.history_store import HistoryStore
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +47,7 @@ def explain_stocks(
     companies: CompanyStore,
     settings: Settings,
     *,
+    history: HistoryStore | None = None,
     now: Clock = utc_now,
     on_progress: ProgressCallback | None = None,
 ) -> ExplainReport:
@@ -63,6 +66,7 @@ def explain_stocks(
         store: Where they are kept.
         companies: Holds the news.
         settings: Application settings.
+        history: Holds the earlier entries about the stocks; None to give the model none.
         now: Returns the current time.
         on_progress: Called after every ticker with the finished and total tickers.
     """
@@ -82,7 +86,14 @@ def explain_stocks(
             failed[ticker] = NOT_RATED_TEXT
         else:
             news = companies.news(ticker, settings.explain.max_news)
-            stock = build_input(scan, rows[ticker], backtest, news, settings)
+            earlier = (
+                ()
+                if history is None
+                else past_entries(
+                    history, ticker, scan.scan_date, settings.history.entries_for_explanation
+                )
+            )
+            stock = build_input(scan, rows[ticker], backtest, news, settings, earlier)
             if store.reusable(writer.key(stock)) is not None:
                 reused.append(ticker)
             else:

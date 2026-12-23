@@ -791,7 +791,7 @@ export interface components {
          * @description What a running pipeline is doing, in this order.
          * @enum {string}
          */
-        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "refreshing_figures" | "rating_again" | "explaining";
+        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history";
         /**
          * JobState
          * @description Where a job stands.

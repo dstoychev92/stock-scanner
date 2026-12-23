@@ -107,10 +107,17 @@ def rank_correlation(values: Sequence[float]) -> float | None:
     1 means that every value is higher than the one before, -1 that every one is lower.
     None with fewer than three values, or if all are equal.
     """
-    if len(values) < _MIN_RANKED_VALUES or len(set(values)) == 1:
+    return rank_correlation_between(range(len(values)), values)
+
+
+def rank_correlation_between(first: Sequence[float], second: Sequence[float]) -> float | None:
+    """Return the Spearman rank correlation of pairs of values; equal values share a rank.
+
+    None with fewer than three pairs, or if all values on one side are equal.
+    """
+    if len(first) < _MIN_RANKED_VALUES or len(set(first)) == 1 or len(set(second)) == 1:
         return None
-    ranks = pd.Series(values).rank()
-    return float(ranks.corr(pd.Series(range(len(values)), dtype=float)))
+    return float(pd.Series(first, dtype=float).rank().corr(pd.Series(second, dtype=float).rank()))
 
 
 def _medians(values: np.ndarray, labels: np.ndarray, numbers: np.ndarray) -> np.ndarray:

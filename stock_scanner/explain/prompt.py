@@ -4,7 +4,7 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.schema import MAX_PROBABILITY, MAX_RISKS, MIN_PROBABILITY, MIN_RISKS
 
 # Stored with every explanation. Change it with every change of the text below.
-PROMPT_VERSION = "1"
+PROMPT_VERSION = "2"
 
 
 def system_prompt(settings: Settings) -> str:
@@ -44,7 +44,14 @@ results. "notes" are the limits of these statistics.
 like this one ended above and below. "fallback" means that all stock-days are counted, because \
 too few had the same signal groups.
 - news: recent items, each with an id.
-- history: earlier entries about this stock; empty if there are none.
+- history: what this scanner logged about the stock on earlier scan dates, the newest first; \
+empty if there is nothing. "close" is the price of that day, before any later split. "assessment" \
+is what was written then: the news adjustment and the outlook with the base rate shown beside it; \
+null if nothing was written. "outcome" says how that outlook ended; null means that it is not \
+known. One wrong outlook proves little: an outlook of 65% is expected to fail about one time \
+in three. If "is_sample" is true, the assessment is a stand-in that code derived from the base \
+rate. It is not your earlier view or that of any model, so do not refer to it as one and draw \
+nothing from it. Use the history to say what has changed since then, where that matters.
 
 # Rules for all texts
 

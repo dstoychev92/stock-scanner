@@ -1,8 +1,8 @@
 """The application's own records in SQLite. Append-only: nothing is updated or deleted.
 
 Unlike the price cache, this file cannot be rebuilt by downloading again. `AppStore` holds
-the scans and backtests; in the same file, the company data belongs to `CompanyStore` and the
-written explanations to `ExplanationStore`.
+the scans and backtests; in the same file, the company data belongs to `CompanyStore`, the
+written explanations to `ExplanationStore` and the history log to `HistoryStore`.
 """
 
 import json
@@ -219,6 +219,91 @@ CREATE INDEX explanations_by_stock ON explanations (ticker, scan_date);
 """,
     """
 CREATE INDEX explanations_by_scan ON explanations (scan_date);
+""",
+    # The history log and what happened afterwards (`HistoryStore`). The triggers refuse every
+    # change. Those on INSERT are for INSERT OR REPLACE, which would delete a row unnoticed.
+    """
+CREATE TABLE history_log (
+    id INTEGER PRIMARY KEY,
+    logged_at TEXT NOT NULL,
+    scan_date TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    source TEXT NOT NULL,
+    track TEXT NOT NULL,
+    scan_run_id INTEGER REFERENCES scan_runs (id),
+    top_group INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    sector TEXT NOT NULL,
+    close REAL,
+    all_groups_timing REAL,
+    all_groups_base REAL,
+    all_groups_final REAL,
+    best_entry_timing REAL,
+    best_entry_base REAL,
+    best_entry_final REAL,
+    quality REAL,
+    news_adjustment INTEGER,
+    group_scores TEXT NOT NULL,
+    signals TEXT NOT NULL,
+    exclusion_reasons TEXT NOT NULL,
+    invalidation_price REAL,
+    invalidation_source TEXT,
+    market_score REAL,
+    headlines TEXT NOT NULL,
+    explanation_id INTEGER REFERENCES explanations (id),
+    provider TEXT,
+    model TEXT,
+    answered_by TEXT,
+    effort TEXT,
+    prompt_version TEXT,
+    explanation TEXT,
+    base_rates TEXT,
+    CHECK ((explanation IS NULL) = (explanation_id IS NULL)),
+    CHECK ((explanation IS NULL) = (base_rates IS NULL)),
+    CHECK ((explanation IS NULL) = (news_adjustment IS NULL))
+);
+
+CREATE INDEX history_log_by_stock ON history_log (ticker, scan_date);
+CREATE INDEX history_log_by_date ON history_log (scan_date);
+
+CREATE TRIGGER history_log_no_update BEFORE UPDATE ON history_log
+BEGIN SELECT RAISE(ABORT, 'the history log is append-only'); END;
+
+CREATE TRIGGER history_log_no_delete BEFORE DELETE ON history_log
+BEGIN SELECT RAISE(ABORT, 'the history log is append-only'); END;
+
+CREATE TRIGGER history_log_no_replace BEFORE INSERT ON history_log
+WHEN EXISTS (SELECT 1 FROM history_log WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'the history log is append-only'); END;
+
+CREATE TABLE history_outcomes (
+    id INTEGER PRIMARY KEY,
+    ticker TEXT NOT NULL,
+    scan_date TEXT NOT NULL,
+    horizon INTEGER NOT NULL,
+    target_date TEXT NOT NULL,
+    state TEXT NOT NULL,
+    start_close REAL,
+    end_close REAL,
+    return_percent REAL,
+    reason TEXT,
+    filled_at TEXT NOT NULL,
+    UNIQUE (ticker, scan_date, horizon),
+    CHECK ((return_percent IS NULL) <> (reason IS NULL))
+);
+
+CREATE TRIGGER history_outcomes_no_update BEFORE UPDATE ON history_outcomes
+BEGIN SELECT RAISE(ABORT, 'outcomes are append-only'); END;
+
+CREATE TRIGGER history_outcomes_no_delete BEFORE DELETE ON history_outcomes
+BEGIN SELECT RAISE(ABORT, 'outcomes are append-only'); END;
+
+CREATE TRIGGER history_outcomes_no_replace BEFORE INSERT ON history_outcomes
+WHEN EXISTS (
+    SELECT 1 FROM history_outcomes WHERE id = NEW.id
+        OR (ticker = NEW.ticker AND scan_date = NEW.scan_date AND horizon = NEW.horizon)
+)
+BEGIN SELECT RAISE(ABORT, 'outcomes are append-only'); END;
 """,
 ]
 

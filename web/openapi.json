@@ -1702,7 +1702,9 @@
           "backtesting",
           "refreshing_figures",
           "rating_again",
-          "explaining"
+          "filling_outcomes",
+          "explaining",
+          "recording_history"
         ],
         "title": "JobPhase",
         "description": "What a running pipeline is doing, in this order."

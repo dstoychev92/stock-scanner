@@ -9,7 +9,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from stock_scanner.backtest.regimes import regime_of_day
@@ -43,6 +43,10 @@ from stock_scanner.explain.texts import (
     STATISTICS_LAYOUT_TEXT,
     SUBJECT_KIND_NAMES,
 )
+from stock_scanner.history.entry import LoggedExplanation
+from stock_scanner.history.outcomes import Outcome, direction_came_true
+from stock_scanner.history.recall import PastEntry
+from stock_scanner.history.texts import exclusion_text
 from stock_scanner.invalidation import InvalidationLevel, invalidation_level
 from stock_scanner.market_conditions import (
     COMPONENT_NAMES,
@@ -60,7 +64,7 @@ from stock_scanner.texts import EARNINGS_FLAG, invalidation_text
 
 # The decimals that the screens show.
 _PRICE = 2
-_POINTS = 1
+RATING_DECIMALS = 1
 _RETURN = 2
 _SHARE = 1
 _WHOLE = 0
@@ -97,6 +101,7 @@ def build_input(
     backtest: BacktestResult,
     news: Iterable[NewsItem],
     settings: Settings,
+    history: Sequence[PastEntry] = (),
 ) -> StockInput:
     """Build the document about one stock of a scan.
 
@@ -107,6 +112,7 @@ def build_input(
         news: Stored news items of the stock. Of those not older than `[company.enrich]
             news_days` before the scan date, the newest `[explain] max_news` are used.
         settings: Application settings.
+        history: Earlier log entries of the stock, the newest first (`past_entries`).
     """
     timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
     signals = [signal for signal in SIGNALS if signal in row.signals]
@@ -118,7 +124,7 @@ def build_input(
         if (rate := base_rate(backtest, groups, horizon)) is not None
     }
     level = invalidation_level(row.close, row.signals, row.details, settings.signals)
-    items = _numbered(news, scan, settings)
+    items = numbered_news(news, scan.scan_date, settings)
     document = {
         "scan_date": scan.scan_date.isoformat(),
         "ticker": row.ticker,
@@ -144,8 +150,7 @@ def build_input(
             "min": settings.explain.adjustment_min,
             "max": settings.explain.adjustment_max,
         },
-        # Stage 6 puts the stock's recent entries of the history log here.
-        "history": [],
+        "history": [_past_entry(past) for past in history],
     }
     text = json.dumps(
         document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
@@ -180,16 +185,16 @@ def _ratings(row: ScanRow, change_sessions: int) -> dict[str, Any]:
             {
                 "rating": VARIANTS[variant].name,
                 "description": VARIANTS[variant].description,
-                "buy": _number(rating.buy, _POINTS),
-                "timing": _number(rating.timing, _POINTS),
-                "buy_change": _number(rating.buy_change, _POINTS),
-                "timing_change": _number(rating.timing_change, _POINTS),
+                "buy": _number(rating.buy, RATING_DECIMALS),
+                "timing": _number(rating.timing, RATING_DECIMALS),
+                "buy_change": _number(rating.buy_change, RATING_DECIMALS),
+                "timing_change": _number(rating.timing_change, RATING_DECIMALS),
                 "timing_only": rating.timing_only,
             }
             for variant in TimingVariant
             for rating in [row.ratings[variant]]
         ],
-        "quality": _number(quality, _POINTS),
+        "quality": _number(quality, RATING_DECIMALS),
         "timing_only_reason": row.timing_only_reason,
         "change_sessions": change_sessions,
         "group_scores": {
@@ -264,7 +269,7 @@ def _earnings(earnings: NextEarnings | None) -> dict[str, Any] | None:
 def _quality(entry: DatedQuality) -> dict[str, Any]:
     quality, periods = entry.quality, entry.periods
     return {
-        "rating": _number(quality.rating, _POINTS),
+        "rating": _number(quality.rating, RATING_DECIMALS),
         "figures_available": quality.available,
         "figures_total": quality.total,
         "latest_quarter": periods.quarter and periods.quarter.isoformat(),
@@ -410,11 +415,59 @@ def _rate(rate: BaseRate) -> dict[str, Any]:
     }
 
 
-def _numbered(
-    news: Iterable[NewsItem], scan: ScanResult, settings: Settings
+def _past_entry(past: PastEntry) -> dict[str, Any]:
+    entry, written = past.entry, past.entry.explanation
+    return {
+        "scan_date": entry.scan_date.isoformat(),
+        "close": _number(entry.close, _PRICE),
+        "buy_ratings": [
+            {
+                "rating": VARIANTS[variant].name,
+                "base": _number(rating.base, RATING_DECIMALS),
+                "news_adjustment": entry.adjustment,
+                "final": _number(rating.final, RATING_DECIMALS),
+            }
+            for variant in TimingVariant
+            if (rating := entry.ratings.get(variant)) is not None
+        ],
+        "not_rated_because": [exclusion_text(reason) for reason in entry.exclusion_reasons],
+        "active_signals": list(entry.signals),
+        "assessment": None if written is None else _past_assessment(written, past.outcome),
+    }
+
+
+def _past_assessment(written: LoggedExplanation, outcome: Outcome | None) -> dict[str, Any]:
+    outlook, adjustment = written.content.outlook, written.content.news_adjustment
+    return {
+        "written_by": written.answered_by or written.model,
+        "is_sample": written.is_sample,
+        "news_adjustment": {"points": adjustment.points, "reason": adjustment.reason},
+        "outlook": {
+            "direction": outlook.direction,
+            "probability_percent": outlook.probability_percent,
+            "horizon_sessions": outlook.horizon_sessions,
+            "base_rate": None if outlook.base_rate is None else _rate(outlook.base_rate),
+        },
+        "outcome": None
+        if outcome is None
+        else {
+            "return_percent": _number(outcome.return_percent, _RETURN),
+            "direction_came_true": direction_came_true(outlook.direction, outcome.return_percent),
+        },
+    }
+
+
+def numbered_news(
+    news: Iterable[NewsItem], scan_date: date, settings: Settings
 ) -> dict[str, NewsItem]:
-    """Return the news items to use by the id they get in the document, newest first."""
-    first_day = scan.scan_date - timedelta(days=settings.company.enrich.news_days)
+    """Return the news items to use by the id they get in the document, newest first.
+
+    Args:
+        news: Stored news items of one stock.
+        scan_date: The date that is explained.
+        settings: How far back items go, and how many are used.
+    """
+    first_day = scan_date - timedelta(days=settings.company.enrich.news_days)
     recent = sorted(
         (item for item in news if item.published_at.date() >= first_day),
         key=lambda item: (item.published_at, item.provider_id),

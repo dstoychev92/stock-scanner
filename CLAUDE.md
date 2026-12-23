@@ -105,7 +105,7 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
-uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations
+uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
     --no-company                # download no company figures, earnings dates or news
@@ -140,6 +140,12 @@ uv run python -m stock_scanner.cli explain run        # write the missing explan
 uv run python -m stock_scanner.cli explain show       # stored explanations of the latest scan
     --tickers "AAPL,JPM"        # required
 uv run python -m stock_scanner.cli explain status     # provider, model, prices, cost today and per day
+
+uv run python -m stock_scanner.cli history log        # log the latest stored scan and fill in due outcomes, no scan
+uv run python -m stock_scanner.cli history show       # what was logged about a stock and what happened afterwards
+    --tickers "AAPL,JPM"        # required
+uv run python -m stock_scanner.cli history status     # how much is logged, which outcomes are awaited
+uv run python -m stock_scanner.cli track show         # how good the outlooks were, against the base rate
 
 uv run python -m stock_scanner.cli app                # start the app and open the browser
     --port N                    # another port than the configured one (8321)
@@ -236,7 +242,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   names of its components and figures.
 - `stock_scanner/invalidation.py`: the invalidation level, the nearest support below the close.
   It uses the lowest low since the swing low, not the swing low, which can be broken already.
-- `stock_scanner/explain/`: the written explanations, the last step and the only one with an AI
+- `stock_scanner/explain/`: the written explanations, the only step with an AI
   model. `provider.py` the model interface and its errors, `schema.py` the answer of a model,
   `explanation.py` the checked explanation as stored, `base_rate.py`, `inputs.py` the input
   document and its fingerprint, `prompt.py` the instructions (raise `PROMPT_VERSION` with every
@@ -266,7 +272,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   not show them.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
 - `stock_scanner/pipeline.py`: the daily pipeline and the names of its phases, used by
-  `scan run` and by the background job. The scan is stored before the long download of
+  `scan run` and by the background job. Outcomes are filled in before the explanations,
+  which are given them; the history log is last. The scan is stored before the long download of
   company figures; new figures give a second scan. Problems with company data become
   notices and never stop a run.
 - `stock_scanner/jobs.py`: runs the pipeline in a worker thread, one at a time,
@@ -281,6 +288,23 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   Append-only: the provider has no history of its figures, so this is the record.
 - `stock_scanner/storage/explanation_store.py`: explanations and failed tries with their cost, in
   the same file and with the same migration list. Append-only.
+- `stock_scanner/history/`: the history log. `entry.py` the snapshot of one assessed
+  stock, `record.py` who gets an entry on a run (top stocks, and tracked ones for
+  `track_sessions` sessions) and what is in it, `outcomes.py` the rules of the return
+  after a scan date, `fill.py` stores those that the cached prices decide, `recall.py`
+  the earlier entries that an explanation is given (never of the same scan date, no
+  outcome decided later), `status.py`, `texts.py`.
+- `stock_scanner/storage/history_store.py`: log entries and outcomes, in `data/app.sqlite`.
+  The database itself refuses every change and deletion (triggers). What becomes known
+  later goes into the outcomes, never into the log.
+- `stock_scanner/track_record/`: how good the outlooks were, as pure functions on
+  entries and outcomes. `cases.py` which outlooks count (samples never do for a model;
+  the first of a day by a model counts), `figures.py` hit rate, calibration, Brier
+  score, news adjustment, `record.py` puts it together, `texts.py` names and the notes
+  that every display must show. Unlike in the backtest, figures with `enough_cases`
+  false are shown, with their number and marked.
+  An outlook of an AI model that was logged late (`late_after_sessions`) never counts; the
+  base rate alone is not subject to this.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes (a sample explanation loses its marker in each text there and gets one

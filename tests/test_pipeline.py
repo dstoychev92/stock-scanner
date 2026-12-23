@@ -101,6 +101,7 @@ def test_pipeline_updates_scans_and_saves(small: Settings, tmp_path: Path) -> No
         "scan 1",
         JobPhase.BACKTESTING,
         "backtest 1",
+        JobPhase.RECORDING_HISTORY,
     ]
     assert result.notices == []
     with closing(AppStore(small.storage.app_db)) as store:
@@ -304,6 +305,7 @@ def test_company_phases_in_order(
         (4, 4),
         JobPhase.RATING_AGAIN,
         "scan 2",
+        JobPhase.RECORDING_HISTORY,
     ]
     assert (result.run_id, result.notices, len(analyses)) == (2, [], 1)
 

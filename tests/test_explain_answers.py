@@ -36,7 +36,7 @@ from tests.helpers import tune
 SmallScan = tuple[ScanResult, BacktestResult]
 
 # The version of the instructions, and the SHA-256 of their text with the default settings.
-PINNED_PROMPT = ("1", "57c3b9bc0255a49f367b137e2c308006ce95fc6f3bb3c2f098f4295fdb9c3dff")
+PINNED_PROMPT = ("2", "f582fa350033150e3b2f25a71421e1f83c1dd9f1f3f35763390d2425471559d4")
 
 
 @pytest.fixture

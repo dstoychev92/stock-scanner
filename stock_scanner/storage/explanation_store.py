@@ -3,7 +3,7 @@
 Failures are kept too, because a request without a usable answer also costs money.
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from sqlite3 import Row
@@ -51,6 +51,7 @@ class ExplanationRecord:
         attempts: Number of answers asked for.
         usage: The tokens of all attempts.
         cost_usd: What they cost.
+        id: Its number in the store; None before it is stored. It is not compared.
     """
 
     key: ExplanationKey
@@ -62,6 +63,7 @@ class ExplanationRecord:
     attempts: int
     usage: Usage
     cost_usd: float
+    id: int | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -227,4 +229,5 @@ def _to_record(row: Row) -> ExplanationRecord:
         attempts=row["attempts"],
         usage=Usage(row["input_tokens"], row["output_tokens"]),
         cost_usd=row["cost_usd"],
+        id=row["id"],
     )
