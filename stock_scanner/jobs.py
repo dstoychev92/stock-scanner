@@ -10,6 +10,7 @@ from threading import Lock, Thread
 
 from stock_scanner.config import Settings
 from stock_scanner.explain.selection import ModelFactory
+from stock_scanner.explain.texts import explain_summary
 from stock_scanner.pipeline import (
     PHASE_NAMES,
     CompanyProviderFactory,
@@ -51,6 +52,8 @@ class JobStatus:
         warning: Set if a successful job had to use older prices than it asked for.
         notices: What was skipped or failed in the download of company data and with the
             explanations.
+        explanations: What a successful job wrote about the top stocks and what that cost, in
+            plain words; None if it wrote no explanations.
         error: Why a job failed.
         started_at: Start of the job.
         finished_at: End of the job.
@@ -66,6 +69,7 @@ class JobStatus:
     backtest_run_id: int | None = None
     warning: str | None = None
     notices: tuple[str, ...] = ()
+    explanations: str | None = None
     error: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -175,6 +179,9 @@ class PipelineJob:
             scan_date=result.scan.scan_date,
             warning=_update_warning(result.update),
             notices=tuple(result.notices),
+            explanations=None
+            if result.explanations is None
+            else explain_summary(result.explanations),
             finished_at=datetime.now(UTC),
         )
 

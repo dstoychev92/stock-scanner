@@ -1,18 +1,39 @@
 """What the user is told about the explanations, and the fixed sentences in their input."""
 
 from stock_scanner.backtest.subjects import SubjectKind
+from stock_scanner.config import Settings
 from stock_scanner.explain.explanation import Explanation, Outlook
 from stock_scanner.explain.report import ExplainReport, StopReason
 from stock_scanner.numeric import rounded
 from stock_scanner.rating import AdjustedRating
+from stock_scanner.texts import FlagDescription
 
 # In every text of the stand-in, so that no part of it can pass for the work of an AI model.
 SAMPLE_MARKER = "Sample text, not written by the AI model."
+
+EXPLANATION_NAME = "Explanation"
+WHY_TITLE = "Why this rating"
+OUTLOOK_TITLE = "Outlook"
+RISKS_TITLE = "Risks"
+ADJUSTMENT_NAME = "News adjustment"
+NO_ADJUSTMENT_TEXT = "The news does not change the ratings."
+EXPLANATION_FLAG = FlagDescription(
+    "AI",
+    "Explained by the AI model",
+    "The AI model wrote an explanation and an outlook for this stock. The details show them.",
+)
+SAMPLE_FLAG = FlagDescription(
+    "SAMPLE",
+    "Sample explanation",
+    "This stock has a sample explanation, written by code and not by the AI model. The details "
+    "show it.",
+)
 
 CASE_TEXT = (
     "A case is one stock on one past day. Entry at the open of the next session, exit at the "
     "close the given number of sessions after the day of the case."
 )
+BASE_RATE_NAME = "Base rate"
 BASE_RATE_NOTE = (
     "The base rate counts past cases that were entered at the open of the next session and left "
     "at the close the given number of sessions after the day of the case. The outlook is "
@@ -44,7 +65,36 @@ SUBJECT_KIND_NAMES = {
 SWITCHED_OFF_TEXT = "Explanations are switched off in the settings ([explain] provider)."
 NO_BACKTEST_TEXT = "No explanations were written: there is no stored backtest. Run 'scan run'."
 NOT_RATED_TEXT = "not rated in this scan"
-NO_LEVEL_TEXT = "There is no support level below the close, so there is no invalidation level."
+
+
+def not_written_text(settings: Settings) -> str:
+    """Return why a stock has no explanation when none was asked for."""
+    if settings.explain.provider == "off":
+        return SWITCHED_OFF_TEXT
+    return (
+        f"No explanation is stored. A scan run writes them only for the top "
+        f"{settings.company.enrich.top} stocks of each rating."
+    )
+
+
+def failed_text(reason: str) -> str:
+    """Return what is shown in place of an explanation that could not be written."""
+    return f"No explanation could be written: {reason.strip().rstrip('.')}."
+
+
+def written_by_text(model_name: str | None) -> str:
+    """Return who wrote an explanation; `model_name` is None for a sample."""
+    return "Sample written by code" if model_name is None else f"Written by {model_name}"
+
+
+def adjustment_description(settings: Settings) -> str:
+    """Return what the news adjustment is."""
+    explain = settings.explain
+    return (
+        f"The points, from {explain.adjustment_min:+d} to {explain.adjustment_max:+d}, by which "
+        "the news about a company changes its buy ratings. The base is the rating without them. "
+        "The final rating stays between 0 and 100."
+    )
 
 
 def no_model_key_text(problem: str) -> str:
@@ -77,6 +127,21 @@ def explain_notice(report: ExplainReport) -> str | None:
     return " ".join(parts) or None
 
 
+def explain_summary(report: ExplainReport) -> str:
+    """Return in one sentence or two what a run wrote and what that cost."""
+    counts = {
+        "written": report.written,
+        "stored already": report.reused,
+        "failed": report.failed,
+        "not attempted": report.not_attempted,
+    }
+    parts = [f"{len(tickers)} {name}" for name, tickers in counts.items() if tickers]
+    done = ", ".join(parts) or "none written"
+    if report.is_sample:
+        return f"Sample explanations: {done}. Samples are written by code and cost nothing."
+    return f"Explanations: {done}. This run cost {usd(report.cost_usd)}."
+
+
 _STOP_TEXTS = {
     StopReason.KEY: "The key of the AI model does not work.",
     StopReason.BAD_REQUEST: "The AI service does not accept the request.",
@@ -94,17 +159,20 @@ def outlook_text(outlook: Outlook) -> str:
 
 
 def base_rate_text(outlook: Outlook) -> str:
-    """Return the base rate that belongs beside an outlook, with its number of cases."""
+    """Return the base rate that belongs beside an outlook, with its number of cases.
+
+    To be shown after `BASE_RATE_NAME`.
+    """
     rate = outlook.base_rate
     if rate is None:
-        return "Base rate: unknown, the backtest has too few cases."
+        return "unknown, the backtest has too few cases."
     percent = f"{rounded(rate.percent(outlook.direction), 1):.1f}%"
     days = (
         "all stock-days, because too few had the same active signal groups"
         if rate.fallback
         else f"past days with the same active signal groups ({rate.past_days})"
     )
-    return f"Base rate: {percent} of {rate.cases:,} cases, from {days}."
+    return f"{percent} of {rate.cases:,} cases, from {days}."
 
 
 def adjustment_text(rating: AdjustedRating, explanation: Explanation) -> str:

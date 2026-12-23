@@ -8,7 +8,7 @@ from datetime import date, datetime
 from pathlib import Path
 from sqlite3 import Row
 
-from stock_scanner.explain.explanation import Explanation
+from stock_scanner.explain.explanation import Explanation, ExplanationState
 from stock_scanner.explain.provider import Usage
 from stock_scanner.storage.app_store import open_app_database
 from stock_scanner.storage.sqlite import insert_rows, moment_text
@@ -62,6 +62,21 @@ class ExplanationRecord:
     attempts: int
     usage: Usage
     cost_usd: float
+
+
+@dataclass(frozen=True)
+class ExplanationSummary:
+    """What a list of stocks says about the explanation of one.
+
+    Attributes:
+        state: `written` if there is any explanation, else `failed`.
+        provider: Who wrote it, or was asked for it.
+        points: The news adjustment; None after a failure.
+    """
+
+    state: ExplanationState
+    provider: str
+    points: int | None
 
 
 @dataclass(frozen=True)
@@ -132,6 +147,28 @@ class ExplanationStore:
             "ticker = :ticker AND scan_date = :day",
             {"ticker": ticker, "day": scan_date.isoformat()},
         )
+
+    def summaries(self, scan_date: date) -> dict[str, ExplanationSummary]:
+        """Return the summary of every stock with a record for a scan date, by ticker.
+
+        Like the stock itself shows it: the newest explanation, or the newest failure of a
+        stock without any. One query, which does not load the documents.
+        """
+        rows = self._connection.execute(
+            "SELECT ticker, provider, failure IS NOT NULL AS failed,"
+            " json_extract(explanation, '$.news_adjustment.points') AS points"
+            " FROM explanations WHERE scan_date = ? ORDER BY failed DESC, id",
+            (scan_date.isoformat(),),
+        )
+        # Of several rows of a stock, the last one stays.
+        return {
+            row["ticker"]: ExplanationSummary(
+                ExplanationState.FAILED if row["failed"] else ExplanationState.WRITTEN,
+                row["provider"],
+                row["points"],
+            )
+            for row in rows
+        }
 
     def cost_of_day(self, day: date) -> float:
         """Return what all requests of a day (UTC) cost in USD."""

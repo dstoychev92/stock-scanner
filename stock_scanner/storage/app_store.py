@@ -217,6 +217,9 @@ CREATE TABLE explanations (
 
 CREATE INDEX explanations_by_stock ON explanations (ticker, scan_date);
 """,
+    """
+CREATE INDEX explanations_by_scan ON explanations (scan_date);
+""",
 ]
 
 
@@ -289,16 +292,29 @@ class AppStore:
         rows = self._connection.execute("SELECT * FROM scan_runs ORDER BY id")
         return [_to_run(row) for row in rows]
 
+    def find_run(self, scan_date: date | None = None) -> ScanRun | None:
+        """Return the newest run, of a date or of all, without its stocks; None if none is."""
+        row = self._connection.execute(
+            "SELECT * FROM scan_runs WHERE :day IS NULL OR scan_date = :day"
+            " ORDER BY id DESC LIMIT 1",
+            {"day": scan_date.isoformat() if scan_date else None},
+        ).fetchone()
+        return None if row is None else _to_run(row)
+
+    def has_stock(self, run_id: int, ticker: str) -> bool:
+        """Return whether a stock is in a run, rated or excluded."""
+        found = self._connection.execute(
+            "SELECT 1 FROM scan_results WHERE run_id = ? AND ticker = ?", (run_id, ticker)
+        )
+        return found.fetchone() is not None
+
     def latest_scan(self) -> ScanResult | None:
         """Return the scan that was added last; None if there is none."""
-        return self._load("SELECT * FROM scan_runs ORDER BY id DESC LIMIT 1", ())
+        return self._load(self.find_run())
 
     def scan_for_date(self, scan_date: date) -> ScanResult | None:
         """Return the newest scan of a date; None if there is none."""
-        return self._load(
-            "SELECT * FROM scan_runs WHERE scan_date = ? ORDER BY id DESC LIMIT 1",
-            (scan_date.isoformat(),),
-        )
+        return self._load(self.find_run(scan_date))
 
     def save_backtest(self, result: BacktestResult) -> int:
         """Add a backtest as a new run, also if its date has one. Returns the run id."""
@@ -380,11 +396,10 @@ class AppStore:
             statistics=[_to_statistic(row) for row in rows],
         )
 
-    def _load(self, query: str, parameters: tuple[str, ...]) -> ScanResult | None:
-        row = self._connection.execute(query, parameters).fetchone()
-        if row is None:
+    def _load(self, run: ScanRun | None) -> ScanResult | None:
+        """Return a run with its stocks."""
+        if run is None:
             return None
-        run = _to_run(row)
         # They were added in the order of the result.
         stocks = self._connection.execute(
             "SELECT * FROM scan_results WHERE run_id = ? ORDER BY id", (run.id,)

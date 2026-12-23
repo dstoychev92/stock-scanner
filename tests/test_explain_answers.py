@@ -59,8 +59,7 @@ def test_a_good_answer(stock: StockInput, settings: Settings) -> None:
         "55% that the close in 20 sessions is above today's close."
     )
     assert base_rate_text(explanation.outlook) == (
-        "Base rate: 33.3% of 93 cases, from all stock-days, because too few had the same active "
-        "signal groups."
+        "33.3% of 93 cases, from all stock-days, because too few had the same active signal groups."
     )
     assert adjustment_text(rating, explanation) == (
         "Base 47.5, news -10: The order is small, final 37.5"

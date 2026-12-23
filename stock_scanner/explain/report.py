@@ -29,6 +29,7 @@ class ExplainReport:
         stop_detail: The same in words.
         usage: The tokens of this run, those of failed requests included.
         cost_usd: What they cost.
+        is_sample: Whether code wrote the explanations instead of an AI model.
     """
 
     tickers: list[str]
@@ -40,3 +41,4 @@ class ExplainReport:
     stop_detail: str | None = None
     usage: Usage = NO_USAGE
     cost_usd: float = 0.0
+    is_sample: bool = False

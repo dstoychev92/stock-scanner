@@ -6,12 +6,21 @@ news adjustment.
 """
 
 from datetime import date
+from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
 from stock_scanner.explain.base_rate import BaseRate
 from stock_scanner.explain.schema import Direction
 from stock_scanner.rating import AdjustedRating
+
+
+class ExplanationState(StrEnum):
+    """Whether a stock has an explanation."""
+
+    WRITTEN = "written"
+    FAILED = "failed"
+    NONE = "none"
 
 
 class _Record(BaseModel):

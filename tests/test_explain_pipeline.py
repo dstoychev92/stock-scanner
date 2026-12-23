@@ -199,7 +199,7 @@ def test_show_a_claude_explanation_and_a_later_failure(
             "AAA: explanation for the scan of 2024-06-14",
             "Written by fake-1-dated (provider anthropic)",
             "news -10: The order is small, final ",
-            "Why now\n  It trends up.",
+            "Why this rating\n  It trends up.",
             "Company quality\n  Sound figures.",
             "What to expect\n",
             "55% that the close in 20 sessions is above today's close.",

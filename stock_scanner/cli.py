@@ -63,9 +63,13 @@ from stock_scanner.explain.selection import (
     make_explanation_model,
 )
 from stock_scanner.explain.texts import (
+    BASE_RATE_NAME,
     NO_BACKTEST_TEXT,
+    OUTLOOK_TITLE,
+    RISKS_TITLE,
     SAMPLE_MARKER,
     SWITCHED_OFF_TEXT,
+    WHY_TITLE,
     adjustment_text,
     base_rate_text,
     explain_notice,
@@ -1143,14 +1147,14 @@ def _print_explanation(record: ExplanationRecord, explanation: Explanation) -> N
     adjustment = explanation.news_adjustment
     if adjustment.source is not None:
         _print_source(adjustment.source)
-    _print_section("Why now", explanation.why_now)
+    _print_section(WHY_TITLE, explanation.why_now)
     _print_section("Company quality", explanation.company_quality)
     _print_section("What to expect", explanation.what_to_expect)
     outlook = explanation.outlook
-    _print_section("Outlook", outlook_text(outlook))
-    print(f"  {base_rate_text(outlook)}")
+    _print_section(OUTLOOK_TITLE, outlook_text(outlook))
+    print(f"  {BASE_RATE_NAME}: {base_rate_text(outlook)}")
     print(f"  {outlook.difference_from_base_rate}")
-    _print_section("Risks", *(f"- {risk}" for risk in explanation.risks))
+    _print_section(RISKS_TITLE, *(f"- {risk}" for risk in explanation.risks))
     level = explanation.invalidation
     _print_section("Invalidation", level.text)
     if level.price is not None:
