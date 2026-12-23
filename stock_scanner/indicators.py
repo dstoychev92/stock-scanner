@@ -118,6 +118,22 @@ def confirmed_swing_highs(high: pd.Series, side_bars: int) -> pd.DataFrame:
     )
 
 
+def lowest_since_swing_low(low: pd.Series, swing_lows: pd.DataFrame) -> pd.Series:
+    """Return, for every day, the lowest low from the latest known swing low through that day.
+
+    The bar of the swing low counts, so the result is the price of the swing low until a
+    later low goes below it. NaN while no swing low is known.
+
+    Args:
+        low: The daily lows.
+        swing_lows: What `confirmed_swing_lows` returns for them.
+    """
+    # Up to the day that confirms it, the swing low itself is the lowest. So only the lows
+    # from that day on can go below it, and those are the days with the same swing low.
+    since_known = low.groupby(swing_lows["position"]).cummin()
+    return since_known.clip(upper=swing_lows["price"])
+
+
 def _swings_known_by_day(prices: pd.Series, is_swing: pd.Series, side_bars: int) -> pd.DataFrame:
     positions = np.flatnonzero(is_swing.to_numpy())
     known = np.searchsorted(positions + side_bars, np.arange(len(prices)), side="right")
