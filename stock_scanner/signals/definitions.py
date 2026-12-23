@@ -18,6 +18,16 @@ class SignalGroup(StrEnum):
     RELATIVE_STRENGTH = "relative_strength"
 
 
+GROUP_NAMES: dict[SignalGroup, str] = {
+    SignalGroup.TREND: "Trend",
+    SignalGroup.BREAKOUT: "Breakout",
+    SignalGroup.PULLBACK: "Pullback",
+    SignalGroup.MOMENTUM: "Momentum",
+    SignalGroup.VOLUME: "Volume",
+    SignalGroup.RELATIVE_STRENGTH: "Relative strength",
+}
+
+
 @dataclass(frozen=True)
 class SignalDefinition:
     """What a signal is called and what it means."""

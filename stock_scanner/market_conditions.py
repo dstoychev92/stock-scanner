@@ -7,6 +7,7 @@ A value on a day uses only data up to that day.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 
 import pandas as pd
 
@@ -19,7 +20,14 @@ from stock_scanner.signals.engine import UniverseSignals
 NEUTRAL_SCORE = 50.0  # when there is nothing to compare: the middle of the scale
 YEAR_HIGH_SIGNAL = "B2"
 
-COMPONENTS = ["index_trend", "breadth", "highs_lows", "volatility"]
+# The components by name, and what they are called on the screens.
+COMPONENT_NAMES = {
+    "index_trend": "Index trend",
+    "breadth": "Breadth",
+    "highs_lows": "Highs and lows",
+    "volatility": "Volatility",
+}
+COMPONENTS = list(COMPONENT_NAMES)
 INDEX_FACTS = ["index_above_sma50", "index_above_sma200", "index_sma50_above_sma200"]
 FIGURES = [
     "percent_above_sma50",
@@ -32,6 +40,23 @@ FIGURES = [
     *INDEX_FACTS,
 ]
 MARKET_COLUMNS = ["score", *COMPONENTS, *FIGURES, "mkt"]
+
+
+class FigureKind(StrEnum):
+    """What sort of value a raw figure is, so that a screen can format it."""
+
+    PERCENT = "percent"
+    COUNT = "count"
+    LEVEL = "level"
+    FLAG = "flag"
+
+
+@dataclass(frozen=True)
+class FigureDescription:
+    """What a raw figure is called and what sort of value it is."""
+
+    name: str
+    kind: FigureKind
 
 
 @dataclass(frozen=True)
@@ -85,6 +110,24 @@ def market_conditions(
     )
     frame["mkt"] = frame["index_above_sma200"]
     return frame[MARKET_COLUMNS]
+
+
+def figure_descriptions(settings: SignalSettings) -> dict[str, FigureDescription]:
+    """Return how each of the `FIGURES` is described to the user, in their order."""
+    medium, long = f"{settings.sma_medium}-day average", f"{settings.sma_long}-day average"
+    descriptions = {
+        "percent_above_sma50": (f"Stocks above their {medium}", FigureKind.PERCENT),
+        "percent_above_sma200": (f"Stocks above their {long}", FigureKind.PERCENT),
+        "new_highs": ("New 52-week highs", FigureKind.COUNT),
+        "new_lows": ("New 52-week lows", FigureKind.COUNT),
+        "vix": ("VIX", FigureKind.LEVEL),
+        "vix_low": ("VIX one-year low", FigureKind.LEVEL),
+        "vix_high": ("VIX one-year high", FigureKind.LEVEL),
+        "index_above_sma50": (f"Index above its {medium}", FigureKind.FLAG),
+        "index_above_sma200": (f"Index above its {long}", FigureKind.FLAG),
+        "index_sma50_above_sma200": (f"Index {medium} above its {long}", FigureKind.FLAG),
+    }
+    return {name: FigureDescription(*descriptions[name]) for name in FIGURES}
 
 
 def _index_trend(
