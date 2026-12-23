@@ -1,9 +1,17 @@
 """What the figures of the track record are called, and what every display of it must say."""
 
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+
 from stock_scanner.config import Settings
-from stock_scanner.explain.texts import BASE_RATE_NAME
+from stock_scanner.explain.explanation import Outlook
+from stock_scanner.explain.texts import BASE_RATE_NAME, SAMPLE_FLAG
+from stock_scanner.history.outcomes import UnavailableReason
+from stock_scanner.history.texts import WAITING_TEXT, unavailable_text
 from stock_scanner.track_record.cases import OutlookCounts
 from stock_scanner.track_record.figures import CalibrationBand
+from stock_scanner.track_record.outlooks import NotCounted, OutlookState
 
 FORWARD_NOTE = (
     "Only outlooks logged going forward count. The model cannot be judged on past dates, because "
@@ -42,7 +50,43 @@ ALL_MODELS_NAME = "All AI models"
 MODEL_FORECAST_NAME = "AI model"
 BASE_RATE_FORECAST_NAME = f"{BASE_RATE_NAME} on the same cases"
 BASE_RATE_ALONE_NAME = f"{BASE_RATE_NAME} alone, every logged explanation"
-ADJUSTMENT_NAME = "News adjustment"
+OUTLOOK_COUNTS_NAME = "Outlooks of AI models"
+BASE_RATE_COUNTS_NAME = "Base rates of all logged explanations"
+
+STATUS_NAME = "Status"
+STATUS_TEXT = (
+    "How many outlooks are logged, and how many of them are scored because their horizon has "
+    "passed. Each logged explanation has one base rate per horizon."
+)
+COMPARISON_NAME = "AI model against the base rate"
+COMPARISON_TEXT = (
+    "Both on the same outlooks. The AI model adds something only if its Brier score is the lower "
+    "one."
+)
+CALIBRATION_NAME = "Calibration"
+CALIBRATION_BAR_TEXT = (
+    "In the bars, from 0 to 100%, the grey part is the stated band and the line is the share that "
+    "came true."
+)
+BASE_RATE_ALONE_TEXT = (
+    "Code computes base rates for every explained stock, also beside a sample, so this section "
+    "has cases before an AI model has written any outlook."
+)
+ADJUSTMENT_TEXT = (
+    "Whether the points that an AI model gave for the news were followed by better or worse "
+    "returns, and whether they made the rating rank the stocks better."
+)
+LOGGED_NAME = "Logged outlooks"
+LOGGED_TEXT = "Everything that was logged with an outlook, the newest scan date first."
+NO_OUTLOOK_TEXT = "No outlook is logged yet. A scan run logs one with every explanation."
+
+STATE_TEXTS = {
+    OutlookState.WAITING: WAITING_TEXT,
+    OutlookState.CAME_TRUE: "came true",
+    OutlookState.NOT_TRUE: "did not come true",
+}
+LATE_MARK = "LOGGED LATE"
+FEW_CASES_MARK = "too few cases"
 
 # By the name of the field in `ForecastFigures`: what a figure is called and what it means.
 FIGURE_TEXTS = {
@@ -74,6 +118,79 @@ CORRELATION_TEXT = (
     "+1 means that higher ratings always did better. The adjustments helped if the final rating "
     "has the higher one."
 )
+
+
+@dataclass(frozen=True)
+class MissingFigures:
+    """Why there are no figures yet.
+
+    Attributes:
+        text: What is missing, and if nothing is logged, how long a result takes.
+        due_text: What `due` is, to be shown before it; None without a date.
+        due: The session at whose close the first outcome is decided.
+    """
+
+    text: str
+    due_text: str | None = None
+    due: date | None = None
+
+
+def missing_figures(
+    counts: OutlookCounts, what: str, horizons: Sequence[int]
+) -> MissingFigures | None:
+    """Return why there are no figures on some outlooks; None if there are.
+
+    Args:
+        counts: How far their scoring is.
+        what: What they are called, in the plural.
+        horizons: All horizons, in sessions.
+    """
+    if counts.scored:
+        return None
+    span = "" if counts.horizon is None else f" over {counts.horizon} sessions"
+    late = f" {late_count_text(counts.late)}." if counts.late else ""
+    if not counts.logged:
+        first = min(horizons) if counts.horizon is None else counts.horizon
+        return MissingFigures(
+            f"No {what}{span} are logged yet.{late} The first result can appear {first} sessions "
+            "after the scan date of the first one."
+        )
+    logged = f"Logged {what}{span}: {counts.logged}."
+    if counts.next_due is None:
+        return MissingFigures(f"{logged}{late} There are no prices to score them.")
+    return MissingFigures(
+        f"{logged}{late} No outcome is known yet.",
+        "The first result can appear with a scan run after the close of",
+        counts.next_due,
+    )
+
+
+def past_outlook_text(outlook: Outlook) -> str:
+    """Return an outlook as a sentence that is read on a later day."""
+    return (
+        f"{outlook.probability_percent}% that the close {outlook.horizon_sessions} sessions later "
+        f"is {outlook.direction} that day's close."
+    )
+
+
+def state_text(state: OutlookState, reason: UnavailableReason | None) -> str:
+    """Return how an outlook ended; `reason` is why that will never be known."""
+    return STATE_TEXTS[state] if reason is None else unavailable_text(reason)
+
+
+def not_counted_texts(reason: NotCounted, settings: Settings) -> tuple[str, str]:
+    """Return the mark of an outlook that does not count, and why it does not."""
+    match reason:
+        case NotCounted.SAMPLE:
+            return SAMPLE_FLAG.id, SAMPLE_NOTE
+        case NotCounted.LATE:
+            return LATE_MARK, late_text(settings)
+        case NotCounted.REPEATED:
+            return (
+                "REPEATED",
+                "Of several outlooks by the same model for a stock and scan date, only the one "
+                "logged first counts.",
+            )
 
 
 def late_text(settings: Settings) -> str:

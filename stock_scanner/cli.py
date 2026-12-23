@@ -63,6 +63,7 @@ from stock_scanner.explain.selection import (
     make_explanation_model,
 )
 from stock_scanner.explain.texts import (
+    ADJUSTMENT_NAME,
     BASE_RATE_NAME,
     NO_BACKTEST_TEXT,
     OUTLOOK_TITLE,
@@ -79,16 +80,16 @@ from stock_scanner.explain.texts import (
 )
 from stock_scanner.history.entry import LogEntry, Track
 from stock_scanner.history.fill import FillReport
-from stock_scanner.history.outcomes import Outcome
 from stock_scanner.history.record import LogReport
 from stock_scanner.history.status import history_status
 from stock_scanner.history.texts import (
-    LATE_TEXT,
     NOT_WRITTEN_TEXT,
     WAITING_TEXT,
     exclusion_text,
+    group_text,
     outcome_text,
 )
+from stock_scanner.history.timeline import PastAssessment, stock_history
 from stock_scanner.logging_setup import setup_logging
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.numeric import rounded
@@ -129,18 +130,20 @@ from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, BUY_RATING_NAME, EARNINGS_FLAG, QUALITY_NAME
-from stock_scanner.track_record.cases import logged_late
 from stock_scanner.track_record.figures import ForecastFigures
+from stock_scanner.track_record.outlooks import NotCounted
 from stock_scanner.track_record.record import AdjustmentRecord, TrackRecord, track_record
 from stock_scanner.track_record.texts import (
     ADJUSTMENT_GROUP_NAMES,
-    ADJUSTMENT_NAME,
     BASE_RATE_ALONE_NAME,
+    BASE_RATE_COUNTS_NAME,
     BASE_RATE_FORECAST_NAME,
     BASE_RATE_FORECAST_TEXT,
     CORRELATION_TEXT,
     FIGURE_TEXTS,
+    LATE_MARK,
     MODEL_FORECAST_NAME,
+    OUTLOOK_COUNTS_NAME,
     TRACK_RECORD_NOTES,
     band_name,
     counts_text,
@@ -1293,26 +1296,20 @@ def _history_show(settings: Settings, options: argparse.Namespace) -> int:
                 continue
             shown += 1
             print(f"{ticker}: {entries[0].name} ({entries[0].sector}), entries: {len(entries)}")
-            outcomes = {(entry.scan_date, entry.horizon): entry for entry in store.outcomes(ticker)}
-            for entry in entries:
-                late = logged_late(entry, settings.track_record, calendar)
+            for past in stock_history(entries, store.outcomes(ticker), settings, calendar):
+                late = past.outlook is not None and past.outlook.not_counted == NotCounted.LATE
                 any_late |= late
-                _print_entry(entry, outcomes, settings.backtest.horizons, late=late)
+                _print_entry(past, late=late)
     if any_late:
-        print(f"\n{LATE_TEXT}: {late_text(settings)}")
+        print(f"\n{LATE_MARK}: {late_text(settings)}")
     return 0 if shown else 1
 
 
-def _print_entry(
-    entry: LogEntry,
-    outcomes: Mapping[tuple[date, int], Outcome],
-    horizons: Sequence[int],
-    *,
-    late: bool,
-) -> None:
-    group = "top stock" if entry.top_group else "tracked"
+def _print_entry(past: PastAssessment, *, late: bool) -> None:
+    entry = past.entry
+    group = group_text(top_group=entry.top_group)
     close = "no close" if entry.close is None else f"close {rounded(entry.close, 2):,.2f}"
-    mark = f", {LATE_TEXT}" if late else ""
+    mark = f", {LATE_MARK}" if late else ""
     print(
         f"\n{entry.scan_date}  {group}, {close}, logged {entry.logged_at:%Y-%m-%d %H:%M} UTC{mark}"
     )
@@ -1333,10 +1330,9 @@ def _print_entry(
     if entry.ratings:
         print(f"  Active signals: {' '.join(entry.signals) or 'none'}")
         _print_past_outlook(entry)
-    for horizon in horizons:
-        outcome = outcomes.get((entry.scan_date, horizon))
-        text = WAITING_TEXT if outcome is None else outcome_text(outcome)
-        print(f"  After {horizon} sessions: {text}")
+    for later in past.outcomes:
+        text = WAITING_TEXT if later.outcome is None else outcome_text(later.outcome)
+        print(f"  After {later.horizon} sessions: {text}")
 
 
 def _print_past_outlook(entry: LogEntry) -> None:
@@ -1381,11 +1377,11 @@ def _track_show(settings: Settings, options: argparse.Namespace) -> int:
         record = track_record(
             store.explained_entries(Track.MAIN), store.outcomes(), settings, calendar
         )
-    print("Outlooks of AI models")
+    print(OUTLOOK_COUNTS_NAME)
     for counts in record.outlook_counts:
         print(f"  {horizon_name(counts.horizon):<13} {counts_text(counts)}")
     _print_late(record.outlook_counts[0].late, settings)
-    print("Base rates of all logged explanations")
+    print(BASE_RATE_COUNTS_NAME)
     for counts in record.base_rate_counts:
         print(f"  {horizon_name(counts.horizon):<13} {counts_text(counts)}")
     _print_track_figures(record, settings)

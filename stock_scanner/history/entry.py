@@ -145,6 +145,11 @@ class LogEntry:
     explanation: LoggedExplanation | None
     id: int | None = field(default=None, compare=False)
 
+    @property
+    def timing_only(self) -> bool:
+        """Whether it was rated without a quality rating."""
+        return bool(self.ratings) and self.quality is None
+
     def says_the_same(self, other: "LogEntry") -> bool:
         """Return whether two entries differ in nothing but the run and the time."""
         return replace(self, logged_at=other.logged_at, run_id=other.run_id) == other
