@@ -12,7 +12,7 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.base_rate import base_rate
 from stock_scanner.explain.inputs import StockInput, build_input
 from stock_scanner.explain.schema import Direction
-from stock_scanner.explain.texts import BASE_RATE_NOTE, STATISTIC_FIELDS
+from stock_scanner.explain.texts import BASE_RATE_NOTE, STATISTIC_FIELDS, STATISTICS_LAYOUT_TEXT
 from stock_scanner.rating import TimingVariant
 from stock_scanner.scan import ScanResult
 from tests.company_helpers import news_item
@@ -127,11 +127,43 @@ def test_figures_with_too_few_cases_are_absent(small_scan: SmallScan, settings: 
     assert "98.8" not in json.dumps(entry)
 
 
+@pytest.mark.parametrize(
+    ("score", "today", "shown"),
+    [
+        (80.0, "market_high", {"all", "market_high"}),
+        (20.0, "market_low", {"all", "market_low"}),
+        (None, None, {"all"}),
+    ],
+)
+def test_only_all_days_and_todays_regime_are_given(
+    small_scan: SmallScan,
+    settings: Settings,
+    score: float | None,
+    today: str | None,
+    shown: set[str],
+) -> None:
+    scan, backtest = small_scan
+    # Every figure is known, so that only the choice of regimes can leave one out.
+    known = next(entry.summary for entry in backtest.statistics if entry.enough_cases)
+    statistics = [replace(e, summary=known, enough_cases=True) for e in backtest.statistics]
+    backtest = replace(backtest, statistics=statistics)
+    scan = replace(scan, market=replace(scan.market, score=score))
+    section = json.loads(build((scan, backtest), settings).text)["backtest"]
+    assert section["todays_market_regime"] == today
+    assert section["statistics_layout"] == STATISTICS_LAYOUT_TEXT
+    assert "todays_market_regime" in STATISTICS_LAYOUT_TEXT
+    assert set(section["market_regimes"]) == shown
+    assert {check["market_regime"] for check in section["rating_checks"]} == shown
+    for part in ("references", "this_stock_today"):
+        figures = [by for entry in section[part] for by in entry["statistics"].values()]
+        assert set().union(*figures) == shown
+
+
 def test_document_says_whether_ratings_are_confirmed(
     small_scan: SmallScan, settings: Settings
 ) -> None:
     checks = json.loads(build(small_scan, settings).text)["backtest"]["rating_checks"]
-    assert len(checks) == 2 * 3 * 3
+    assert len(checks) == 2 * 3 * 2
     assert all(check["result"] for check in checks)
 
 

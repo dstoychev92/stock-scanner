@@ -307,7 +307,9 @@ def _backtest(
     backtest: BacktestResult, subjects: Sequence[Subject], market: MarketDay, settings: Settings
 ) -> dict[str, Any]:
     definition = backtest.definition
-    figures = _statistics(backtest, [BASELINE, BENCHMARK, *subjects])
+    today = regime_of_day(market.score, definition.market_threshold)
+    regimes = [Regime.ALL] if today is None else [Regime.ALL, today]
+    figures = _statistics(backtest, [BASELINE, BENCHMARK, *subjects], regimes)
     return {
         "as_of": backtest.as_of.isoformat(),
         "how_cases_are_measured": CASE_TEXT,
@@ -316,8 +318,8 @@ def _backtest(
         "notes": BACKTEST_NOTES,
         "left_out": too_few_cases_text(definition),
         "benchmark": definition.benchmark,
-        "market_regimes": {regime: regime_name(regime, definition) for regime in Regime},
-        "todays_market_regime": regime_of_day(market.score, definition.market_threshold),
+        "market_regimes": {regime: regime_name(regime, definition) for regime in regimes},
+        "todays_market_regime": today,
         "references": [
             {"name": subject_name(subject, definition), "statistics": figures[subject]}
             for subject in (BASELINE, BENCHMARK)
@@ -347,7 +349,7 @@ def _backtest(
             }
             for variant in TimingVariant
             for horizon in definition.horizons
-            for regime in Regime
+            for regime in regimes
         ],
         "rating_checks_scope": CHECK_SCOPE_NOTE,
     }
@@ -361,15 +363,15 @@ def _kind_name(subject: Subject) -> str:
 
 
 def _statistics(
-    backtest: BacktestResult, subjects: Sequence[Subject]
+    backtest: BacktestResult, subjects: Sequence[Subject], regimes: Sequence[Regime]
 ) -> dict[Subject, dict[str, Any]]:
-    """Return the figures of every subject by horizon and market regime.
+    """Return the figures of every subject by horizon and by the given market regimes.
 
     Those with too few cases are left out entirely, their number included.
     """
     figures: dict[Subject, dict[str, Any]] = {subject: {} for subject in subjects}
     for horizon in backtest.definition.horizons:
-        for regime in Regime:
+        for regime in regimes:
             for statistic in backtest.select(subjects, horizon, regime):
                 if statistic.enough_cases:
                     by_regime = figures[statistic.subject].setdefault(str(horizon), {})

@@ -19,7 +19,11 @@ BASE_RATE_NOTE = (
     "measured from today's close, so the two are close but not exactly the same."
 )
 # Explained once, because the figures come dozens of times and every character costs money.
-STATISTICS_LAYOUT_TEXT = "By horizon in sessions, then by market regime."
+STATISTICS_LAYOUT_TEXT = (
+    'By horizon in sessions, then by market regime: "all" is all days, and the other one is '
+    "today's market regime, named in todays_market_regime. Figures for the regime that does not "
+    'apply today are left out. If today\'s regime is unknown (null), there is only "all".'
+)
 STATISTIC_FIELDS = {
     "cases": "number of cases",
     "stocks": "number of different stocks among them",
