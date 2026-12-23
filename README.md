@@ -10,8 +10,21 @@ not connect to a broker and places no orders.
 
 ## Status
 
-In development, built in stages, one pull request per stage. `PROGRESS.md`
-(added with stage 1) records what is done and what comes next.
+In development, built in stages, one pull request per stage.
+[PROGRESS.md](PROGRESS.md) records what is done and what comes next. Stage 1
+(price download and cache) is done.
+
+## Quick start
+
+```
+uv sync
+uv run python -m stock_scanner.cli prices update
+uv run python -m stock_scanner.cli prices status
+```
+
+The first run downloads ten years of daily prices for about 1,500 US stocks
+into `data/prices.sqlite` (about 270 MB, a minute or two). Later runs download
+only the new sessions. More commands are listed in [CLAUDE.md](CLAUDE.md).
 
 ## Documents
 
