@@ -156,3 +156,27 @@ def test_bar_without_a_close_is_skipped_with_a_warning(
     fake_download({"A": unfinished})
     assert len(provider.fetch_daily(["A"], START, END).bars["A"]) == 2
     assert "without a close" in caplog.text
+
+
+def test_single_ticker_request(provider: YFinanceProvider, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Copied from a real answer of yfinance 1.9.0: also for one ticker the columns
+    # have two levels, and the volume is an integer.
+    columns = [*PRICES, "Dividends", "Stock Splits"]
+    table = pd.DataFrame(
+        [
+            [410.420013, 411.239990, 407.380005, 411.079987, 411.079987, 3438900, 0.0, 0.0],
+            [411.279999, 415.880005, 409.850006, 413.720001, 413.720001, 2942100, 0.0, 0.0],
+        ],
+        index=pd.DatetimeIndex(["2024-06-06", "2024-06-07"], name="Date").as_unit("s"),
+        columns=pd.MultiIndex.from_product([["BRK-B"], columns], names=["Ticker", "Price"]),
+    ).astype({("BRK-B", "Volume"): "int64"})
+    monkeypatch.setattr(yfinance, "download", lambda tickers, **options: table)
+
+    batch = provider.fetch_daily(["BRK.B"], date(2024, 6, 6), date(2024, 6, 7))
+    assert batch.errors == {}
+    [(ticker, bars)] = batch.bars.items()
+    assert ticker == "BRK.B"
+    assert list(bars.columns) == BAR_COLUMNS
+    assert bars.loc["2024-06-07"].tolist() == [
+        411.279999, 415.880005, 409.850006, 413.720001, 413.720001, 2942100, 0, 0
+    ]  # fmt: skip
