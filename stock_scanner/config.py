@@ -218,10 +218,78 @@ class SignalSettings(_Section):
         return self
 
 
+class GroupWeights(_Section):
+    """Weights of the signal groups; `entry` is the best of three groups in "Best entry"."""
+
+    trend: float = Field(ge=0)
+    breakout: float = Field(ge=0)
+    pullback: float = Field(ge=0)
+    momentum: float = Field(ge=0)
+    volume: float = Field(ge=0)
+    relative_strength: float = Field(ge=0)
+    entry: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _some_weight_in_both_ratings(self) -> "GroupWeights":
+        shared = self.trend + self.volume + self.relative_strength
+        if not (shared + self.entry and shared + self.breakout + self.pullback + self.momentum):
+            raise ValueError("both timing ratings need at least one weight above zero")
+        return self
+
+
+class RatingColorSettings(_Section):
+    """The colour scale of ratings, in HSL."""
+
+    hue_per_point: float = Field(gt=0)
+    saturation_percent: int = Field(ge=0, le=100)
+    lightness_percent: int = Field(ge=0, le=100)
+
+
+class RatingSettings(_Section):
+    """How signals and fundamentals become a buy rating."""
+
+    timing_weight: float = Field(gt=0)
+    quality_weight: float = Field(ge=0)
+    group_weights: GroupWeights
+    color: RatingColorSettings
+
+
+class MarketConditionWeights(_Section):
+    """Weights of the four components of the market conditions number."""
+
+    index_trend: float = Field(ge=0)
+    breadth: float = Field(ge=0)
+    highs_lows: float = Field(ge=0)
+    volatility: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _some_weight(self) -> "MarketConditionWeights":
+        if not any(self.model_dump().values()):
+            raise ValueError("at least one weight must be above zero")
+        return self
+
+
+class MarketConditionSettings(_Section):
+    """The market conditions number."""
+
+    volatility_index: str
+    volatility_range_sessions: int = Field(ge=2)
+    volatility_max_carry_sessions: int = Field(ge=1)
+    weights: MarketConditionWeights
+
+
+class ScanSettings(_Section):
+    """The daily scan."""
+
+    min_date_coverage: float = Field(gt=0, le=1)
+    change_sessions: int = Field(ge=1)
+
+
 class StorageSettings(_Section):
     """Database files."""
 
     price_db: RepoPath
+    app_db: RepoPath
 
 
 class LoggingSettings(_Section):
@@ -238,6 +306,7 @@ class CliSettings(_Section):
 
     status_detail_limit: int = Field(ge=0)
     thin_history_rows: int = Field(ge=0)
+    scan_top: int = Field(ge=1)
 
 
 class Settings(_Section):
@@ -247,9 +316,19 @@ class Settings(_Section):
     universe: UniverseSettings
     prices: PriceSettings
     signals: SignalSettings
+    rating: RatingSettings
+    market_conditions: MarketConditionSettings
+    scan: ScanSettings
     storage: StorageSettings
     logging: LoggingSettings
     cli: CliSettings
+
+    @model_validator(mode="after")
+    def _volatility_index_is_downloaded(self) -> "Settings":
+        index = self.market_conditions.volatility_index
+        if index not in self.universe.reference_tickers:
+            raise ValueError(f"volatility_index {index!r} is not one of the reference_tickers")
+        return self
 
 
 def load_settings(

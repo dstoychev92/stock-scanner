@@ -1,0 +1,45 @@
+"""Opens SQLite files and brings their tables up to date. Used by every store."""
+
+import sqlite3
+from collections.abc import Sequence
+from pathlib import Path
+
+
+class DatabaseVersionError(Exception):
+    """The database was written by a newer version of the application."""
+
+
+def open_database(path: Path, migrations: Sequence[str]) -> sqlite3.Connection:
+    """Open a database file, creating or migrating it if needed.
+
+    Args:
+        path: The database file; its folder is created if it is missing.
+        migrations: SQL steps in order: step N brings a database to version N. A
+            released step is never edited; a change to the tables is a new step at
+            the end.
+
+    Raises:
+        DatabaseVersionError: If the file is newer than the last step.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    try:
+        _migrate(connection, path, migrations)
+        connection.execute("PRAGMA journal_mode = WAL")
+    except Exception:
+        connection.close()
+        raise
+    return connection
+
+
+def _migrate(connection: sqlite3.Connection, path: Path, migrations: Sequence[str]) -> None:
+    """Run the migration steps that the database has not had yet."""
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version > len(migrations):
+        raise DatabaseVersionError(
+            f"{path} has schema version {version}, but this version of the application "
+            f"only knows versions up to {len(migrations)}. Update the application."
+        )
+    for number, step in enumerate(migrations[version:], start=version + 1):
+        connection.executescript(f"BEGIN; {step} PRAGMA user_version = {number}; COMMIT;")

@@ -145,8 +145,46 @@ rank_sessions = 126          # R1: 6-month return, ranked among the eligible sto
 top_share = 0.2              # R1: the best 20% count
 benchmark_sessions = 63      # R1: 3-month return, compared with the benchmark
 
+# Buy rating = timing and quality, combined with these weights. Only their ratio matters,
+# here and in the other weight tables.
+[rating]
+timing_weight = 0.6
+quality_weight = 0.4         # without fundamentals the rating is the timing rating alone
+
+# "All groups" uses the six signal groups. "Best entry" uses trend, volume, relative
+# strength and entry, which is the best of breakout, pullback and momentum.
+[rating.group_weights]
+trend = 1.0
+breakout = 1.0
+pullback = 1.0
+momentum = 1.0
+volume = 1.0
+relative_strength = 1.0
+entry = 1.0
+
+[rating.color]               # hue 0 is red, 60 yellow, 120 green
+hue_per_point = 1.2          # degrees of hue per rating point
+saturation_percent = 70
+lightness_percent = 58
+
+[market_conditions]
+volatility_index = "^VIX"    # one of the reference tickers
+volatility_range_sessions = 252   # the range the index is compared with: one year
+volatility_max_carry_sessions = 3 # a missing value is replaced by one at most this old
+
+[market_conditions.weights]
+index_trend = 1.0
+breadth = 1.0
+highs_lows = 1.0
+volatility = 1.0
+
+[scan]
+min_date_coverage = 0.9      # the scan date is one on which this share of the stocks has a bar
+change_sessions = 5          # ratings are compared with those this many sessions earlier
+
 [storage]
-price_db = "data/prices.sqlite"
+price_db = "data/prices.sqlite"   # can be rebuilt by downloading again
+app_db = "data/app.sqlite"        # scan results; cannot be rebuilt, only ever added to
 
 [logging]
 level = "INFO"
@@ -157,3 +195,4 @@ backup_count = 5
 [cli]
 status_detail_limit = 25     # tickers are listed one by one only up to this many
 thin_history_rows = 250      # "prices status" reports tickers with fewer bars
+scan_top = 20                # stocks listed by "scan run" and "scan show"

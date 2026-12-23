@@ -1,0 +1,146 @@
+"""Buy ratings: from active signals to group scores, timing ratings and the buy rating.
+
+All ratings are on an absolute scale from 0 to 100 and are computed for the whole
+history. A stock has no rating (NaN) on a day on which it fails the universe filters.
+"""
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+
+import numpy as np
+import pandas as pd
+
+from stock_scanner.config import GroupWeights, RatingColorSettings, RatingSettings
+from stock_scanner.numeric import weighted_average
+from stock_scanner.signals.definitions import SIGNALS, SignalGroup
+
+MAX_RATING = 100.0
+
+
+class TimingVariant(StrEnum):
+    """The two ways to combine the signal groups."""
+
+    ALL_GROUPS = "all_groups"
+    BEST_ENTRY = "best_entry"
+
+
+@dataclass(frozen=True)
+class VariantDescription:
+    """How a timing rating is called and explained to the user."""
+
+    name: str
+    description: str
+
+
+VARIANTS: dict[TimingVariant, VariantDescription] = {
+    TimingVariant.ALL_GROUPS: VariantDescription(
+        "All groups",
+        "The weighted average of all six signal groups: trend, breakout, pullback, momentum, "
+        "volume and relative strength.",
+    ),
+    TimingVariant.BEST_ENTRY: VariantDescription(
+        "Best entry",
+        "Breakout, pullback and momentum are alternative ways to enter, so only the best of "
+        "the three counts, averaged with trend, volume and relative strength.",
+    ),
+}
+
+# The groups that are alternative ways to enter, and the name of the best of them.
+ENTRY_GROUPS = (SignalGroup.BREAKOUT, SignalGroup.PULLBACK, SignalGroup.MOMENTUM)
+ENTRY = "entry"
+
+
+@dataclass(frozen=True)
+class BuyRating:
+    """Buy ratings, dates x tickers.
+
+    Attributes:
+        rating: 0 to 100, NaN where there is no timing rating.
+        timing_only: Whether the rating is the timing rating alone, for want of a
+            quality rating. False where there is no rating.
+    """
+
+    rating: pd.DataFrame
+    timing_only: pd.DataFrame
+
+
+def group_scores(active: Mapping[str, pd.DataFrame]) -> dict[SignalGroup, pd.DataFrame]:
+    """Return per signal group the share of its signals that are active, 0 to 100.
+
+    Args:
+        active: Boolean frames, dates x tickers, by signal id (`UniverseSignals.active`).
+    """
+    scores = {}
+    for group in SignalGroup:
+        members = [active[signal.id] for signal in SIGNALS.values() if signal.group == group]
+        count = sum(member.astype(float) for member in members)
+        scores[group] = MAX_RATING * count / len(members)
+    return scores
+
+
+def entry_score(groups: Mapping[SignalGroup, pd.DataFrame]) -> pd.DataFrame:
+    """Return the highest score of the groups that are alternative ways to enter."""
+    first, *others = (groups[group] for group in ENTRY_GROUPS)
+    highest = first
+    for other in others:
+        highest = np.maximum(highest, other)
+    return highest
+
+
+def timing_ratings(
+    groups: Mapping[SignalGroup, pd.DataFrame], eligible: pd.DataFrame, weights: GroupWeights
+) -> dict[TimingVariant, pd.DataFrame]:
+    """Return both timing ratings, dates x tickers; NaN where a stock is not eligible.
+
+    Args:
+        groups: The result of `group_scores`.
+        eligible: Boolean, dates x tickers: passes the universe filters.
+        weights: Weights of the groups and of the combined entry value.
+    """
+    by_entry = {name: score for name, score in groups.items() if name not in ENTRY_GROUPS}
+    combined = {
+        TimingVariant.ALL_GROUPS: groups,
+        TimingVariant.BEST_ENTRY: {**by_entry, ENTRY: entry_score(groups)},
+    }
+    by_name = weights.model_dump()
+    return {
+        variant: weighted_average(scores, by_name).where(eligible)
+        for variant, scores in combined.items()
+    }
+
+
+def buy_rating(
+    timing: pd.DataFrame, settings: RatingSettings, quality: pd.DataFrame | None = None
+) -> BuyRating:
+    """Combine a timing rating with the quality rating, where there is one.
+
+    Args:
+        timing: One timing rating, dates x tickers.
+        settings: The weights of both parts.
+        quality: Quality ratings, dates x tickers. Where it is missing or NaN, the buy
+            rating is the timing rating alone.
+    """
+    if quality is None:
+        quality = pd.DataFrame(np.nan, index=timing.index, columns=timing.columns)
+    quality = quality.reindex_like(timing)
+    both = weighted_average(
+        {"timing": timing, "quality": quality},
+        {"timing": settings.timing_weight, "quality": settings.quality_weight},
+    )
+    return BuyRating(
+        rating=both.where(quality.notna(), timing),
+        timing_only=quality.isna() & timing.notna(),
+    )
+
+
+def rating_color(rating: float | None, settings: RatingColorSettings) -> str | None:
+    """Return the CSS colour of a rating, red at 0 to green at 100; None without a rating.
+
+    Ratings outside 0 to 100 get the colour of the nearest end.
+    """
+    if rating is None or math.isnan(rating):
+        return None
+    hue = min(max(rating, 0.0), MAX_RATING) * settings.hue_per_point
+    return f"hsl({hue:.0f}, {settings.saturation_percent}%, {settings.lightness_percent}%)"

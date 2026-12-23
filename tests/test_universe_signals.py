@@ -155,6 +155,34 @@ def test_universe_with_odd_histories(settings: Settings) -> None:
         assert details.loc[ticker, "rsi"] == single.details["rsi"].iloc[-1]
 
 
+def test_details_until_a_day(settings: Settings) -> None:
+    long = random_bars(1)
+    bars = {"LONG": long, "SHORT": long.iloc[:500], "NEW": long.iloc[650:]}
+    day = long.index[600]
+    full = compute_universe_signals(bars, long, settings)
+    until = compute_universe_signals(bars, long, settings, details_until=day.date())
+    details = until.latest_details
+    assert details["last_date"].to_list() == [day, long.index[499], pd.NaT]
+    expected = compute_signals(adjusted_bars(long), settings).details
+    assert details.loc["LONG", "rsi"] == expected.at[day, "rsi"]
+    # Everything else is unchanged.
+    pd.testing.assert_frame_equal(until.active["T1"], full.active["T1"])
+    pd.testing.assert_frame_equal(until.eligible, full.eligible)
+
+
+def test_inputs_of_the_market_conditions(settings: Settings) -> None:
+    falling = bars_from_closes([500.0 - day for day in range(300)])
+    rising = bars_from_closes([500.0 + day for day in range(300)])
+    result = compute_universe_signals({"DOWN": falling, "UP": rising}, rising, settings)
+    # Without enough history for the average or the year there is no value: False.
+    assert result.above_sma_medium["UP"].sum() == 300 - 49
+    assert result.above_sma_long["UP"].sum() == 300 - 199
+    assert result.year_low["DOWN"].sum() == 300 - 252
+    assert not result.above_sma_medium["DOWN"].any()
+    assert not result.above_sma_long["DOWN"].any()
+    assert not result.year_low["UP"].any()
+
+
 def test_empty_universe(settings: Settings) -> None:
     result = compute_universe_signals({}, random_bars(1), settings)
     assert result.eligible.empty

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -9,8 +10,10 @@ from stock_scanner.config import REPO_ROOT, load_settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProviderError
 from stock_scanner.prices.store import PriceStore
+from stock_scanner.scan import ScanRow
+from stock_scanner.storage.app_store import AppStore
 from stock_scanner.universe import read_member_list
-from tests.helpers import FakeProvider, bars_from_closes, make_bars
+from tests.helpers import FakeProvider, bars_from_closes, make_bars, tune
 
 FRIDAY = date(2024, 6, 14)
 CLOSES = {"2024-06-12": 102.0, "2024-06-13": 103.0, "2024-06-14": 104.0}
@@ -180,3 +183,128 @@ def test_signals_show_without_data(
     cli.main(["prices", "update", "--tickers", "SPY"])
     assert cli.main(["signals", "show", "--tickers", "AAPL"]) == 1
     assert "AAPL: not in the price cache" in capsys.readouterr().out
+
+
+SMALL_UNIVERSE = {"AAA": "Alpha", "BBB": "Beta", "CCC": "Gamma", "DDD": "Delta"}
+
+
+def scan_bars() -> dict[str, pd.DataFrame]:
+    """300 sessions up to the target session. DDD is too thinly traded to be rated."""
+    steady = [100.0 + day for day in range(300)]
+    dates = {"start": "2023-04-24"}
+    flat = bars_from_closes([50.0] * 300, **dates)
+    bars = {
+        "AAA": bars_from_closes(steady, **dates),
+        "BBB": flat,
+        "CCC": flat,
+        "DDD": flat.assign(volume=1.0),
+        "SPY": bars_from_closes(steady, **dates),
+        "^VIX": bars_from_closes([15.0 + day % 10 for day in range(300)], **dates),
+    }
+    return {
+        ticker: raw if ticker == "DDD" else raw.assign(volume=1_000_000.0)
+        for ticker, raw in bars.items()
+    }
+
+
+@pytest.fixture
+def small_universe(tmp_path: Path, database: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A preset of four stocks, served by a fake provider."""
+    members = pd.DataFrame({"ticker": SMALL_UNIVERSE.keys(), "name": SMALL_UNIVERSE.values()})
+    members.assign(sector="Tech").to_csv(tmp_path / "small.csv", index=False)
+    settings = tune(cli.load_settings(), "universe", preset="small", presets={"small": ["small"]})
+    monkeypatch.setattr(cli, "load_settings", lambda: settings)
+    monkeypatch.setattr(cli, "UNIVERSE_DIR", tmp_path)
+    use_provider(monkeypatch, FakeProvider(scan_bars()))
+
+
+@pytest.mark.usefixtures("small_universe")
+def test_scan_run_and_show(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["scan", "show"]) == 1
+    assert "No stored scan" in capsys.readouterr().out
+
+    assert cli.main(["scan", "run"]) == 0
+    output = capsys.readouterr().out
+    assert "With the target session: 6 of 6" in output  # the price update came first
+    assert "Stored as run 1" in output
+    assert "Stocks: 4, rated: 3, excluded: 1" in output
+    assert "traded_value      1" in output
+
+    assert cli.main(["scan", "show", "--date", "2024-06-14"]) == 0
+    output = capsys.readouterr().out
+    assert "Scan date: 2024-06-14 (preset small)" in output
+    assert "33% of stocks above their 50-day average; index above its 200-day" in output
+    assert "MKT flag (index above its long-term average): yes" in output
+    assert "timing-only" in output
+    assert "All groups" in output
+    assert "Best entry" in output
+    assert "change over 5 sessions" in output
+    assert output.index("Alpha") < output.index("Beta") < output.index("Gamma")
+    assert "Delta" not in output
+
+    cli.main(["scan", "show", "--top", "1"])
+    assert "Beta" not in capsys.readouterr().out
+    assert cli.main(["scan", "show", "--date", "2024-06-13"]) == 1
+    assert "No stored scan for 2024-06-13" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("small_universe")
+def test_scan_show_sorts_by_either_rating(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["scan", "run"])
+    store = AppStore(database.parent / "app.sqlite")
+    stored = store.latest_scan()
+    assert stored is not None
+
+    def with_ratings(row: ScanRow, all_groups: float, best_entry: float) -> ScanRow:
+        ratings = {
+            variant: replace(row.ratings[variant], buy=value)
+            for variant, value in (("all_groups", all_groups), ("best_entry", best_entry))
+        }
+        return replace(row, ratings=ratings)
+
+    alpha, beta, gamma = stored.rows
+    rows = [with_ratings(alpha, 60, 50), with_ratings(beta, 40, 80), with_ratings(gamma, 10, 10)]
+    store.save_scan(replace(stored, rows=rows))
+    store.close()
+
+    capsys.readouterr()
+    cli.main(["scan", "show"])
+    output = capsys.readouterr().out
+    assert "Sorted by All groups" in output
+    assert output.index("Alpha") < output.index("Beta")
+    cli.main(["scan", "show", "--sort", "best_entry"])
+    output = capsys.readouterr().out
+    assert "Sorted by Best entry" in output
+    assert output.index("Beta") < output.index("Alpha") < output.index("Gamma")
+
+
+@pytest.mark.usefixtures("small_universe")
+def test_scan_run_without_an_update(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    provider = FakeProvider(scan_bars())
+    use_provider(monkeypatch, provider)
+    assert cli.main(["scan", "run", "--no-update"]) == 1
+    assert "No scan: the benchmark is not in the price cache" in capsys.readouterr().out
+    assert provider.requests == []
+    cli.main(["prices", "update"])
+    requests = len(provider.requests)
+    assert cli.main(["scan", "run", "--no-update"]) == 0
+    assert len(provider.requests) == requests
+
+
+@pytest.mark.usefixtures("small_universe")
+def test_scan_after_a_failed_update_uses_the_cache(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["prices", "update"])
+    # A new session to ask for, but the provider is down.
+    monkeypatch.setattr(MarketCalendar, "latest_closed_session", lambda self: date(2024, 6, 17))
+    use_provider(monkeypatch, FakeProvider({}, failures=[PriceProviderError("down")] * 9))
+    capsys.readouterr()
+    assert cli.main(["scan", "run"]) == 1
+    output = capsys.readouterr().out
+    assert "ABORTED" in output
+    assert "Scan date: 2024-06-14" in output

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -54,11 +55,18 @@ class UniverseSignals:
             has no bar. Not filtered by eligibility, except for R1.
         eligible: Boolean, dates x tickers: passes the universe filters.
         latest_details: One row per ticker: `last_date` and the detail values there.
+        above_sma_medium: Boolean, dates x tickers: close above the medium average.
+        above_sma_long: Boolean, dates x tickers: close above the long average.
+        year_low: Boolean, dates x tickers: a new 52-week closing low. Like `active`,
+            these three are not filtered by eligibility.
     """
 
     active: dict[str, pd.DataFrame]
     eligible: pd.DataFrame
     latest_details: pd.DataFrame
+    above_sma_medium: pd.DataFrame
+    above_sma_long: pd.DataFrame
+    year_low: pd.DataFrame
 
 
 def compute_signals(bars: pd.DataFrame, settings: Settings) -> SignalFrame:
@@ -124,7 +132,10 @@ def compute_signals(bars: pd.DataFrame, settings: Settings) -> SignalFrame:
 
 
 def compute_universe_signals(
-    bars_by_ticker: Mapping[str, pd.DataFrame], benchmark_bars: pd.DataFrame, settings: Settings
+    bars_by_ticker: Mapping[str, pd.DataFrame],
+    benchmark_bars: pd.DataFrame,
+    settings: Settings,
+    details_until: date | None = None,
 ) -> UniverseSignals:
     """Compute all signals of all tickers on all dates.
 
@@ -133,6 +144,8 @@ def compute_universe_signals(
             eligible ticker in it takes part in the relative strength ranking.
         benchmark_bars: Bars of the benchmark in the same form.
         settings: Application settings.
+        details_until: If given, `latest_details` ignores bars after this day. The
+            other results always cover all dates.
     """
     tickers = list(bars_by_ticker)
     dates = _all_dates(bars_by_ticker)
@@ -140,6 +153,9 @@ def compute_universe_signals(
     active = {signal: np.zeros(shape, dtype=bool) for signal in TICKER_SIGNALS}
     eligible = np.zeros(shape, dtype=bool)
     beats_benchmark = np.zeros(shape, dtype=bool)
+    above_medium = np.zeros(shape, dtype=bool)
+    above_long = np.zeros(shape, dtype=bool)
+    year_low = np.zeros(shape, dtype=bool)
     returns = np.full(shape, np.nan)
     latest: dict[str, list[object]] = {}
 
@@ -156,7 +172,13 @@ def compute_universe_signals(
         eligible[rows, column] = is_eligible(bars, settings.universe.filters).to_numpy()
         returns[rows, column] = _return_over(bars["close"], strength.rank_sessions).to_numpy()
         beats_benchmark[rows, column] = _beats_benchmark(bars["close"], benchmark_close, strength)
-        latest[ticker] = _latest_details(signals.details)
+        close, details = bars["close"], signals.details
+        above_medium[rows, column] = (close > details["sma50"]).to_numpy()
+        above_long[rows, column] = (close > details["sma200"]).to_numpy()
+        year_low[rows, column] = rules.year_low(close, settings.signals.breakout).to_numpy()
+        known = details if details_until is None else details.loc[: pd.Timestamp(details_until)]
+        if not known.empty:
+            latest[ticker] = _latest_details(known)
 
     def frame(values: np.ndarray) -> pd.DataFrame:
         return pd.DataFrame(values, index=dates, columns=tickers)
@@ -173,6 +195,9 @@ def compute_universe_signals(
         )
         .reindex(tickers)
         .astype({"m3_above_zero": "boolean"}),
+        above_sma_medium=frame(above_medium),
+        above_sma_long=frame(above_long),
+        year_low=frame(year_low),
     )
 
 

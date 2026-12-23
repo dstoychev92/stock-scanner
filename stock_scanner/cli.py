@@ -3,6 +3,7 @@
 import argparse
 import sys
 from collections.abc import Sequence
+from datetime import date
 
 import pandas as pd
 
@@ -16,8 +17,11 @@ from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport, update_prices
 from stock_scanner.prices.yfinance_provider import YFinanceProvider
+from stock_scanner.rating import VARIANTS, TimingVariant
+from stock_scanner.scan import ScanError, ScanResult, StockRating, run_scan, sort_rows
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
+from stock_scanner.storage.app_store import AppStore
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
@@ -42,7 +46,7 @@ def make_member_list_source(settings: Settings) -> MemberListSource:
 
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
-    groups = parser.add_subparsers(required=True, metavar="{prices,universe,signals}")
+    groups = parser.add_subparsers(required=True, metavar="{prices,universe,signals,scan}")
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
     update = prices.add_parser("update", help="download missing sessions")
@@ -63,6 +67,25 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     show = signals.add_parser("show", help="show the current signals of some tickers")
     show.add_argument("--tickers", required=True, help="tickers to show: A,B,C")
     show.set_defaults(command=_signals_show)
+
+    scan = groups.add_parser("scan", help="daily scan").add_subparsers(required=True)
+    run = scan.add_parser("run", help="update prices, rate all stocks and store the result")
+    run.add_argument("--preset", choices=sorted(settings.universe.presets))
+    run.add_argument("--no-update", action="store_true", help="use the cached prices as they are")
+    run.set_defaults(command=_scan_run)
+    stored = scan.add_parser("show", help="show a stored scan")
+    stored.add_argument("--top", type=int, default=settings.cli.scan_top, help="stocks to list")
+    stored.add_argument(
+        "--sort",
+        type=TimingVariant,
+        choices=list(TimingVariant),
+        default=TimingVariant.ALL_GROUPS,
+        help="the rating to sort by",
+    )
+    stored.add_argument(
+        "--date", type=date.fromisoformat, help="scan date, YYYY-MM-DD; the latest scan if omitted"
+    )
+    stored.set_defaults(command=_scan_show)
     return parser
 
 
@@ -70,8 +93,17 @@ def _prices_update(settings: Settings, options: argparse.Namespace) -> int:
     if options.tickers:
         tickers = unique_tickers(options.tickers.split(","))
     else:
-        members = preset_members(settings.universe, options.preset)["ticker"][: options.limit]
-        tickers = unique_tickers([*settings.universe.reference_tickers, *members])
+        tickers = _preset_tickers(settings, options.preset, options.limit)
+    return _update(settings, tickers)
+
+
+def _preset_tickers(settings: Settings, preset: str | None, limit: int | None = None) -> list[str]:
+    members = preset_members(settings.universe, preset, UNIVERSE_DIR)["ticker"][:limit]
+    return unique_tickers([*settings.universe.reference_tickers, *members])
+
+
+def _update(settings: Settings, tickers: Sequence[str]) -> int:
+    """Download what is missing for the tickers, print the report, return the exit code."""
     calendar = MarketCalendar(settings.market)
     store = PriceStore(settings.storage.price_db)
     try:
@@ -213,6 +245,80 @@ def _print_signals(ticker: str, signals: UniverseSignals, failed: Sequence[str])
         else:
             text = "yes" if value else "no"
         print(f"    {name:<15} {text:>18}")
+
+
+def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
+    # After a failed update the cached prices are still worth a scan; its date says how
+    # old they are, and the exit code tells a scheduler to try again.
+    exit_code = 0
+    if not options.no_update:
+        exit_code = _update(settings, _preset_tickers(settings, options.preset))
+        print()
+    prices = PriceStore(settings.storage.price_db)
+    try:
+        result = run_scan(prices, settings, options.preset, UNIVERSE_DIR)
+    except ScanError as error:
+        print(f"No scan: {error}. Run 'prices update' first.")
+        return 1
+    finally:
+        prices.close()
+    store = AppStore(settings.storage.app_db)
+    try:
+        run_id = store.save_scan(result)
+    finally:
+        store.close()
+    print(f"Stored as run {run_id}.")
+    _print_scan_header(result)
+    counts = result.counts
+    print(f"Stocks: {counts.members}, rated: {counts.eligible}, excluded: {counts.excluded}")
+    for reason, count in counts.excluded_by_reason.items():
+        print(f"  {reason:<13} {count:>5}")
+    _print_scan_table(result, TimingVariant.ALL_GROUPS, settings.cli.scan_top)
+    return exit_code
+
+
+def _scan_show(settings: Settings, options: argparse.Namespace) -> int:
+    store = AppStore(settings.storage.app_db)
+    try:
+        result = store.scan_for_date(options.date) if options.date else store.latest_scan()
+    finally:
+        store.close()
+    if result is None:
+        print(f"No stored scan{f' for {options.date}' if options.date else ''}. Run 'scan run'.")
+        return 1
+    _print_scan_header(result)
+    _print_scan_table(result, options.sort, options.top)
+    return 0
+
+
+def _print_scan_header(result: ScanResult) -> None:
+    market = result.market
+    score = "unknown" if market.score is None else f"{market.score:.0f} of 100"
+    flag = {True: "yes", False: "no", None: "unknown"}[market.mkt]
+    print(f"Scan date: {result.scan_date} (preset {result.preset})")
+    print(f"Market conditions: {score}. {market.text}")
+    print(f"MKT flag (index above its long-term average): {flag}")
+    if any(rating.timing_only for row in result.rows for rating in row.ratings.values()):
+        print("Ratings are timing-only: no fundamentals are loaded yet.")
+
+
+def _print_scan_table(result: ScanResult, sort: TimingVariant, top: int) -> None:
+    names = "  ".join(f"{VARIANTS[variant].name:>14}" for variant in TimingVariant)
+    print(f"\nSorted by {VARIANTS[sort].name}.", end=" ")
+    print(f"In brackets: change over {result.change_sessions} sessions.")
+    print(f"{'Rank':>4}  {'Ticker':<7} {'Name':<28} {'Sector':<24} {'Close':>10}  {names}  Signals")
+    for rank, row in enumerate(sort_rows(result.rows, sort)[:top], start=1):
+        ratings = "  ".join(f"{_rating_text(row.ratings[v]):>14}" for v in TimingVariant)
+        print(
+            f"{rank:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
+            f"{row.close:>10,.2f}  {ratings}  {' '.join(row.signals)}"
+        )
+
+
+def _rating_text(rating: StockRating) -> str:
+    # Adding zero turns a rounded -0.0 into 0.0.
+    change = "-" if rating.buy_change is None else f"{round(rating.buy_change, 1) + 0.0:+.1f}"
+    return f"{rating.buy:.1f} ({change})"
 
 
 if __name__ == "__main__":
