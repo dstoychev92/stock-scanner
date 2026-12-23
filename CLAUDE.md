@@ -83,7 +83,7 @@ uv run python -m stock_scanner.cli prices update      # download missing session
     --preset NAME               # another preset than the configured one
     --limit N                   # only the first N stocks of the preset
     --tickers "AAPL,BRK.B,^VIX" # exactly these, without the reference tickers
-uv run python -m stock_scanner.cli prices status      # what is cached, what fails
+uv run python -m stock_scanner.cli prices status      # what is cached, stale, thin, failing
     --tickers "AAPL,SPY"        # list these tickers one by one
 uv run python -m stock_scanner.cli universe refresh   # update the index member lists
     --index NAME                # only this index
@@ -102,8 +102,11 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
 - `stock_scanner/prices/provider.py`: the price source interface.
 - `stock_scanner/prices/yfinance_provider.py`: Yahoo adapter; the only user of
   `yfinance`.
-- `stock_scanner/prices/store.py`: the price cache, `data/prices.sqlite`.
+- `stock_scanner/prices/store.py`: the price cache, `data/prices.sqlite`. A
+  change to its tables is a new step at the end of the migration list.
 - `stock_scanner/prices/updater.py`: decides what to download, retries, detects
-  splits and dividends.
+  splits, dividends and missing sessions, aborts when the provider is down.
+- `stock_scanner/prices/coverage.py`: what the cache holds, and which tickers
+  look stale or thin.
 - `stock_scanner/logging_setup.py`: console and rotating log file.
 - `stock_scanner/cli.py`: argument parsing and printing only.
