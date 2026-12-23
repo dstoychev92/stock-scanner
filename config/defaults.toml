@@ -336,6 +336,11 @@ port = 8321                  # the web app's dev server expects it too (web/vite
 shown = 10                   # items of a stock on the screen, and more with each "show more"
 max_items = 500              # that one request may ask for
 
+[app.history]
+outlooks = 100               # newest logged outlooks on the Track record page
+entries = 10                 # newest log entries of a stock in its details
+max_items = 500              # that one request may ask for
+
 [app.charts]
 weekly_averages = [10, 40]   # weeks; daily charts show the three averages of [signals]
 

@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from stock_scanner.about import app_version
-from stock_scanner.api import convert
+from stock_scanner.api import convert, convert_history
 from stock_scanner.api.schemas import (
     BacktestResponse,
     ChartResponse,
@@ -16,24 +16,33 @@ from stock_scanner.api.schemas import (
     ErrorResponse,
     ExplanationResponse,
     HealthResponse,
+    LoggedOutlooksResponse,
     MetaResponse,
     NewsResponse,
     ScanResponse,
     ScanRunOut,
     ScanRunRequest,
     ScanStatusResponse,
+    StockHistoryResponse,
+    TrackRecordResponse,
 )
 from stock_scanner.charts import price_chart
 from stock_scanner.company.overview import figures_coverage
 from stock_scanner.company.refresh import utc_now
 from stock_scanner.config import ChartRangeId, Settings
+from stock_scanner.history.entry import Track
+from stock_scanner.history.timeline import stock_history
 from stock_scanner.jobs import JobRunningError, PipelineJob
+from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import company_key_problem
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
+from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.track_record.outlooks import logged_outlooks
+from stock_scanner.track_record.record import track_record
 from stock_scanner.universe import canonical_ticker, preset_members
 
 _NOT_FOUND = {404: {"model": ErrorResponse}}
@@ -49,11 +58,18 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
         universe_dir: Folder with the member lists.
     """
     router = APIRouter(prefix="/api")
+    calendar = MarketCalendar(settings.market)
+    shown = settings.app.history
 
     def scan_response(scan: ScanResult) -> ScanResponse:
         with closing(ExplanationStore(settings.storage.app_db)) as store:
             explanations = store.summaries(scan.scan_date)
         return convert.scan_response(scan, explanations, settings)
+
+    def in_latest_scan(ticker: str) -> bool:
+        with closing(AppStore(settings.storage.app_db)) as store:
+            run = store.find_run()
+            return run is not None and store.has_stock(run.id, ticker)
 
     @router.get("/health")
     def health() -> HealthResponse:
@@ -151,6 +167,36 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
                 name, run.scan_date
             )
         return convert.explanation_response(name, run.scan_date, record, settings)
+
+    @router.get("/stocks/{ticker}/history", responses=_NOT_FOUND)
+    def history_of_stock(
+        ticker: str, limit: Annotated[int, Query(ge=1, le=shown.max_items)] = shown.entries
+    ) -> StockHistoryResponse:
+        """Return what was logged about a stock and what happened then, newest first."""
+        name = canonical_ticker(ticker)
+        with closing(HistoryStore(settings.storage.app_db)) as store:
+            history = stock_history(store.entries(name), store.outcomes(name), settings, calendar)
+        if not history and not in_latest_scan(name):
+            raise HTTPException(404, f"{name} is neither in the latest scan nor in the log.")
+        return convert_history.stock_history_response(name, history, limit, settings)
+
+    @router.get("/track-record")
+    def track_record_figures() -> TrackRecordResponse:
+        """Return how good the logged outlooks were, beside the base rate."""
+        with closing(HistoryStore(settings.storage.app_db)) as store:
+            entries, outcomes = store.explained_entries(Track.MAIN), store.outcomes()
+        record = track_record(entries, outcomes, settings, calendar)
+        return convert_history.track_record_response(record, settings)
+
+    @router.get("/history/outlooks")
+    def history_outlooks(
+        limit: Annotated[int, Query(ge=1, le=shown.max_items)] = shown.outlooks,
+    ) -> LoggedOutlooksResponse:
+        """Return the logged outlooks and how they ended, newest first."""
+        with closing(HistoryStore(settings.storage.app_db)) as store:
+            entries, outcomes = store.explained_entries(Track.MAIN), store.outcomes()
+        outlooks = logged_outlooks(entries, outcomes, settings.track_record, calendar)
+        return convert_history.outlooks_response(outlooks, limit, settings)
 
     @router.get("/company/status")
     def company_status() -> CompanyStatusResponse:
