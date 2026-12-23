@@ -101,6 +101,11 @@ class NewsItem:
     url: str
     category: str
 
+    @property
+    def link(self) -> str | None:
+        """The address if it is one of a web page, so that it can be shown as a link."""
+        return self.url if self.url.startswith(("https://", "http://")) else None
+
 
 class CompanyDataProvider(Protocol):
     """A source of company data. Tickers are canonical (`BRK.B`) in requests and results.

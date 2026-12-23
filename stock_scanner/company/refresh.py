@@ -39,7 +39,7 @@ class FailureCounter:
         """Note that the provider answered."""
         self._in_a_row = 0
 
-    def failure(self, error: CompanyDataError) -> str | None:
+    def failure(self, error: Exception) -> str | None:
         """Note a failure; return why the run must stop, or None if it can go on.
 
         "No data" is an answer, so it does not count.

@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 
@@ -52,6 +53,11 @@ def insert_rows(
         cursor = connection.execute(f"{insert} INTO {table} ({names}) VALUES ({places})", row)
         row_id = cursor.lastrowid
     return row_id
+
+
+def moment_text(moment: datetime) -> str:
+    """Write a moment in UTC, so that the stored texts sort by time and start with the day."""
+    return moment.astimezone(UTC).isoformat(timespec="microseconds")
 
 
 def _migrate(connection: sqlite3.Connection, path: Path, migrations: Sequence[str]) -> None:

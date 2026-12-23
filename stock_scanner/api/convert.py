@@ -369,7 +369,7 @@ def news_response(ticker: str, items: list[NewsItem], total: int) -> NewsRespons
                 headline=item.headline,
                 source=item.source,
                 published_at=item.published_at,
-                link=item.url if item.url.startswith(("https://", "http://")) else None,
+                link=item.link,
                 summary=item.summary,
             )
             for item in items
