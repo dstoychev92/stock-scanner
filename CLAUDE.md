@@ -102,13 +102,20 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
-uv run python -m stock_scanner.cli scan run           # update prices, rate all stocks, store the result
+uv run python -m stock_scanner.cli scan run           # update prices, rate all stocks, backtest, store both
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
 uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table
     --top N                     # number of stocks
     --sort best_entry           # or all_groups (the default)
     --date YYYY-MM-DD           # the newest scan of that date
+uv run python -m stock_scanner.cli backtest run       # backtest the cached prices and store it, no scan
+    --preset NAME               # another preset than the configured one
+uv run python -m stock_scanner.cli backtest show      # the latest stored backtest as a table
+    --kind signals              # or groups (combinations) or ratings (bands, with their validation)
+    --horizon 20                # sessions after the day of the signal: 5, 20 or 60
+    --regime all                # or market_high, market_low: days by market conditions
+    --date YYYY-MM-DD           # the newest backtest as of that date
 
 uv run python -m stock_scanner.cli app                # start the app and open the browser
     --port N                    # another port than the configured one (8321)
@@ -169,18 +176,29 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   adds to them, the buy rating and its colour.
 - `stock_scanner/market_conditions.py`: the market conditions number, and the
   names of its components and figures.
-- `stock_scanner/scan.py`: rates a preset on the scan date; the exclusion
-  reasons; the order and ranks of the rated stocks. Downloads and stores
-  nothing.
+- `stock_scanner/analysis.py`: loads a preset once and computes signals, group
+  scores, timing ratings and market conditions for every date; finds the scan
+  date. The scan and the backtest both read its result and recompute nothing.
+- `stock_scanner/scan.py`: rates an analysed preset on the scan date; the
+  exclusion reasons; the order and ranks of the rated stocks. Downloads and
+  stores nothing.
+- `stock_scanner/backtest/`: what happened after past signals. `outcomes.py`
+  forward returns and largest drops, `subjects.py` what is reported on and which
+  stock-days belong to it, `stats.py` the figures of a set of cases, `result.py`
+  the result with the comparison with the baseline and the rating validation,
+  `run.py` puts it together, `texts.py` names and the notes that every display
+  must show. Figures whose `enough_cases` is false are stored, but a display must
+  not show them.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
-- `stock_scanner/pipeline.py`: the daily pipeline (update prices, scan, store),
-  used by `scan run` and by the background job.
+- `stock_scanner/pipeline.py`: the daily pipeline (update prices, scan,
+  backtest, store), used by `scan run` and by the background job.
 - `stock_scanner/jobs.py`: runs the pipeline in a worker thread, one at a time,
   with its status.
 - `stock_scanner/storage/sqlite.py`: opens and migrates a database file.
   Connections belong to one thread: open them where they are used.
-- `stock_scanner/storage/app_store.py`: stored scans, `data/app.sqlite`. A change
-  to its tables is a new step at the end of the migration list.
+- `stock_scanner/storage/app_store.py`: stored scans and backtests,
+  `data/app.sqlite`. A change to its tables is a new step at the end of the
+  migration list.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes, `routes.py` the endpoints, `app.py` puts the app together
