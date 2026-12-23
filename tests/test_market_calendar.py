@@ -1,0 +1,56 @@
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from stock_scanner.config import Settings
+from stock_scanner.market_calendar import MarketCalendar
+
+NEW_YORK = ZoneInfo("America/New_York")
+SOFIA = ZoneInfo("Europe/Sofia")
+
+
+@pytest.fixture
+def calendar(settings: Settings) -> MarketCalendar:
+    return MarketCalendar(settings.market.model_copy(update={"close_buffer_minutes": 60}))
+
+
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        # Wednesday 2024-06-12, regular close at 16:00
+        pytest.param("2024-06-12 08:00", date(2024, 6, 11), id="before the open"),
+        pytest.param("2024-06-12 12:00", date(2024, 6, 11), id="during the session"),
+        pytest.param("2024-06-12 16:30", date(2024, 6, 11), id="inside the buffer"),
+        pytest.param("2024-06-12 17:00", date(2024, 6, 12), id="after the buffer"),
+        pytest.param("2024-06-15 12:00", date(2024, 6, 14), id="Saturday"),
+        pytest.param("2024-07-04 20:00", date(2024, 7, 3), id="holiday"),
+        # The day after Thanksgiving closes at 13:00
+        pytest.param("2024-11-29 13:30", date(2024, 11, 27), id="early close, in the buffer"),
+        pytest.param("2024-11-29 14:00", date(2024, 11, 29), id="early close, after the buffer"),
+    ],
+)
+def test_latest_closed_session(calendar: MarketCalendar, now: str, expected: date) -> None:
+    moment = datetime.fromisoformat(now).replace(tzinfo=NEW_YORK)
+    assert calendar.latest_closed_session(moment) == expected
+
+
+def test_other_time_zones_give_the_same_answer(calendar: MarketCalendar) -> None:
+    # 00:30 on Thursday in Sofia is 17:30 on Wednesday in New York.
+    moment = datetime(2024, 6, 13, 0, 30, tzinfo=SOFIA)
+    assert calendar.latest_closed_session(moment) == date(2024, 6, 12)
+
+
+def test_naive_datetime_is_rejected(calendar: MarketCalendar) -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        calendar.latest_closed_session(datetime(2024, 6, 12, 12, 0))
+
+
+def test_sessions(calendar: MarketCalendar) -> None:
+    assert calendar.sessions_between(date(2024, 7, 3), date(2024, 7, 8)) == [
+        date(2024, 7, 3),
+        date(2024, 7, 5),
+        date(2024, 7, 8),
+    ]
+    assert calendar.is_session(date(2024, 7, 5))
+    assert not calendar.is_session(date(2024, 7, 4))
