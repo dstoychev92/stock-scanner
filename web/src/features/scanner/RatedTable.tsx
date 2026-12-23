@@ -86,7 +86,7 @@ function ratedColumns(
       accessorFn: (row) => row.ratings[rankBy].rank,
       cell: ({ row }) => row.original.ratings[rankBy].rank,
       meta: {
-        className: "w-12 text-right text-muted-foreground tabular-nums",
+        className: "w-11 text-right text-muted-foreground tabular-nums",
       },
     },
     {
@@ -116,7 +116,7 @@ function ratedColumns(
         </div>
       ),
       meta: {
-        className: "hidden w-34 @4xl:table-cell",
+        className: "hidden w-41 @4xl:table-cell",
         sortBy: "sector",
       },
     },
@@ -127,7 +127,7 @@ function ratedColumns(
       sortFn: "basic",
       cell: ({ row }) => formatPrice(row.original.close),
       meta: {
-        className: "w-18 text-right tabular-nums",
+        className: "w-17 text-right tabular-nums",
         sortBy: "close",
       },
     },
@@ -136,13 +136,9 @@ function ratedColumns(
         id,
         header: () => (
           <span
-            className="leading-4 whitespace-nowrap"
             title={`Buy rating by ${name}, and its change over ${sessions} sessions`}
           >
             {name}
-            <span className="block text-[11px] font-normal text-muted-foreground">
-              buy rating, change
-            </span>
           </span>
         ),
         // The ranks are in the order of the ratings and equal for equal ratings.
@@ -157,28 +153,24 @@ function ratedColumns(
             timingOnlyReason={row.original.timing_only_reason}
           />
         ),
-        meta: { className: "w-30", sortBy: "rating" },
+        meta: {
+          className: "w-27",
+          sortBy: "rating",
+          note: "buy rating, change",
+        },
       })
     ),
     {
       id: "quality",
       header: () => (
-        <span
-          className="leading-4 whitespace-nowrap"
-          title={meta.quality.description}
-        >
-          {meta.quality.name}
-          <span className="block text-[11px] font-normal text-muted-foreground">
-            figures
-          </span>
-        </span>
+        <span title={meta.quality.description}>{meta.quality.name}</span>
       ),
       accessorFn: (row) => row.quality?.rating ?? undefined,
       sortFn: "basic",
       // In both directions: they are not the worst, they are unknown.
       sortUndefined: "last",
       cell: ({ row }) => <QualityCell row={row.original} meta={meta} />,
-      meta: { className: "w-24", sortBy: "quality" },
+      meta: { className: "w-18", sortBy: "quality", note: "figures" },
     },
     {
       id: "signals",
@@ -186,7 +178,7 @@ function ratedColumns(
       cell: ({ row }) => (
         <SignalTags signals={meta.signals} active={row.original.signals} />
       ),
-      meta: { className: "hidden w-53 @3xl:table-cell" },
+      meta: { className: "hidden w-52 @3xl:table-cell" },
     },
   ]
 }

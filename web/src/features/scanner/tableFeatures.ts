@@ -16,6 +16,8 @@ export interface StockColumnMeta {
   className: string
   /** Set on columns whose header sorts the table. */
   sortBy?: SortColumn
+  /** A second, smaller line in the header of a column that sorts. */
+  note?: string
 }
 
 export const features = tableFeatures({

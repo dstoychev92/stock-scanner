@@ -35,7 +35,7 @@ export function ChartReadout({ chart, index, colors }: ChartReadoutProps) {
         ))}
         <Value name="Volume" value={formatVolume(bar.volume)} />
       </dl>
-      <dl className="flex flex-wrap gap-x-3 tabular-nums">
+      <dl className="flex flex-wrap gap-x-2 tabular-nums">
         {chart.averages.map(({ name, values }, line) => (
           <Value
             key={name}
@@ -66,7 +66,7 @@ export function ChartLevels({ chart, meta, colors }: ChartLevelsProps) {
   if (levels.every(({ price }) => price === null)) return null
   return (
     <div role="group" aria-label="Price levels" className="text-xs">
-      <dl className="flex flex-wrap gap-x-3 tabular-nums">
+      <dl className="flex flex-wrap gap-x-2 tabular-nums">
         {levels
           .filter(({ price }) => price !== null)
           .map(({ id, name, price, dashes }) => (

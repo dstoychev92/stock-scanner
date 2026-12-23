@@ -55,7 +55,7 @@ export function RatingWithChange({
         role="img"
         aria-label={text}
         title={text}
-        className="w-10 text-right text-xs text-muted-foreground tabular-nums"
+        className="w-9 text-right text-xs text-muted-foreground tabular-nums"
       >
         {formatChange(rating.buy_change)}
       </span>
