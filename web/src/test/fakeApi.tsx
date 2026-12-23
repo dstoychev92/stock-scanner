@@ -7,7 +7,16 @@ import { MemoryRouter } from "react-router"
 import { vi } from "vitest"
 
 import { createQueryClient } from "@/api/queries"
-import type { Bar, Chart, Meta, Rating, Scan, ScanStatus } from "@/api/types"
+import type {
+  Bar,
+  Chart,
+  CompanyStatus,
+  Meta,
+  News,
+  Rating,
+  Scan,
+  ScanStatus,
+} from "@/api/types"
 import { AppRoutes } from "@/app/AppRoutes"
 
 import { BACKTEST } from "./fakeBacktest"
@@ -19,6 +28,62 @@ export const META: Meta = {
     { id: "best_entry", name: "Best entry", description: "The best." },
   ],
   default_variant: "all_groups",
+  buy_rating: {
+    name: "Buy rating",
+    description: "Timing and quality.",
+    timing_weight: 0.6,
+    quality_weight: 0.4,
+    change: "Against the earlier day.",
+    timing_only: { name: "Timing only", description: "The timing alone." },
+    all_timing_only: "No stock has company figures.",
+    check_scope: "Only the timing part is tested.",
+  },
+  quality: { name: "Quality", description: "Relative to the others." },
+  company_figures: [
+    {
+      id: "revenue_growth",
+      name: "Revenue growth",
+      description: "More sales.",
+      unit: "percent",
+      higher_is_better: true,
+      scope: "preset",
+    },
+    {
+      id: "free_cash_flow",
+      name: "Cash flow sign",
+      description: "Cash.",
+      unit: "sign",
+      higher_is_better: true,
+      scope: "sector",
+    },
+    {
+      id: "debt",
+      name: "Debt level",
+      description: "Debt.",
+      unit: "share",
+      higher_is_better: false,
+      scope: "sector",
+    },
+    {
+      id: "pe",
+      name: "Price to earnings",
+      description: "The price.",
+      unit: "multiple",
+      higher_is_better: false,
+      scope: "sector",
+    },
+  ],
+  figure_scopes: [
+    { id: "preset", name: "Whole preset" },
+    { id: "sector", name: "Sector" },
+  ],
+  earnings_flag: {
+    id: "EARN",
+    name: "Earnings report soon",
+    description: "It changes no rating.",
+  },
+  news: "News is for the top stocks only.",
+  news_shown: 10,
   signal_groups: [
     { id: "trend", name: "Trend" },
     { id: "breakout", name: "Breakout" },
@@ -78,6 +143,7 @@ export const SCAN: Scan = {
   },
   change_sessions: 5,
   timing_only: true,
+  timing_only_count: 1320,
   market: {
     score: 55.5,
     color: "hsl(67, 70%, 58%)",
@@ -119,36 +185,63 @@ function bar(
   return { date, open, high, low, close, volume }
 }
 
-/** A rating without parts; tests add what they are about. */
+/** A timing-only rating without group contributions; tests add what they are about. */
 export function rating(rank: number, buy: number, change: number | null = 0) {
   return {
     rank,
     timing: buy,
     buy,
     color: `rgb(${rank}, 200, 90)`,
-    timing_only: true,
+    timing_only: true as boolean,
     timing_change: change,
     buy_change: change,
     contributions: null,
     entry_group: null,
+    timing_points: buy,
+    quality_points: null as number | null,
   } satisfies Rating
 }
 
 export const IDLE: ScanStatus = {
   state: "idle",
   phase: null,
+  phase_name: null,
   done: null,
   total: null,
   run_id: null,
   scan_date: null,
+  backtest_run_id: null,
   warning: null,
+  notices: [],
   error: null,
   started_at: null,
   finished_at: null,
 }
 
+export const COMPANY_STATUS: CompanyStatus = {
+  members: 1502,
+  with_figures: 1502,
+  due: 0,
+  oldest: "2026-12-20T14:44:00Z",
+  newest: "2026-12-23T14:44:00Z",
+  key_configured: true,
+  notice: null,
+}
+
+/** Stored news of a stock: `count` items of `total`, the newest first. */
+export function fakeNews(ticker: string, count: number, total = count): News {
+  const items = Array.from({ length: count }, (_, index) => ({
+    headline: `Headline ${index + 1}`,
+    source: "Wire",
+    published_at: "2026-12-22T14:44:00Z",
+    link: `https://news.example/${index + 1}`,
+    summary: `Summary ${index + 1}`,
+  }))
+  return { ticker, total, items }
+}
+
 export type Answer = { status: number; body: unknown }
-type Endpoint = Answer | (() => Answer | Promise<Answer>)
+type Endpoint = Answer | ((request: Request) => Answer | Promise<Answer>)
 
 export function ok(body: unknown): Answer {
   return { status: 200, body }
@@ -168,6 +261,7 @@ export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
     "GET /api/scan/latest": ok(SCAN),
     "GET /api/backtest/latest": ok(BACKTEST),
     "GET /api/scan/status": ok(IDLE),
+    "GET /api/company/status": ok(COMPANY_STATUS),
     ...endpoints,
   }
   const fetchMock = vi.fn(async (request: Request) => {
@@ -175,7 +269,7 @@ export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
     const endpoint = all[name]
     if (!endpoint) throw new Error(`no fake for ${name}`)
     const { status, body } =
-      typeof endpoint === "function" ? await endpoint() : endpoint
+      typeof endpoint === "function" ? await endpoint(request) : endpoint
     return Response.json(body, { status })
   })
   vi.stubGlobal("fetch", fetchMock)

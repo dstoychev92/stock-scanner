@@ -7,10 +7,17 @@ others on the same day.
 import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 
 import pandas as pd
 
-from stock_scanner.company.figures import FIGURES, PE_FIGURE, FigureDefinition, FigureScope
+from stock_scanner.company.figures import (
+    FIGURES,
+    PE_FIGURE,
+    FigureDefinition,
+    FigureScope,
+    ReportingPeriods,
+)
 from stock_scanner.config import QualitySettings
 from stock_scanner.numeric import weighted_average
 
@@ -44,7 +51,8 @@ class CompanyQuality:
     """The quality rating of one company and what it is made of.
 
     Attributes:
-        rating: 0 to 100; None without any figure that counts.
+        rating: 0 to 100; None with fewer figures than `[quality] min_figures`, or if none
+            of them has a weight.
         figures: Every figure by id, the missing ones included.
         available: Number of figures that were ranked, a loss included.
         sector_pe: Median price to earnings of the sector's companies with a profit, for
@@ -64,6 +72,37 @@ class CompanyQuality:
         return len(self.figures)
 
 
+@dataclass(frozen=True)
+class DatedQuality:
+    """A quality rating and the age of the figures behind it.
+
+    Attributes:
+        quality: The rating.
+        fetched_at: When the figures were downloaded.
+        periods: The newest reporting periods in them.
+    """
+
+    quality: CompanyQuality
+    fetched_at: datetime
+    periods: ReportingPeriods
+
+
+@dataclass(frozen=True)
+class QualityForScan:
+    """What a scan needs to know about company quality.
+
+    Attributes:
+        current: The quality of every stock that has figures recent enough to be used.
+        earlier: The quality ratings, 0 to 100, on the date that changes are measured from.
+            Stocks without one are left out.
+        reasons: Why the other stocks have no quality rating now, as a sentence.
+    """
+
+    current: Mapping[str, DatedQuality]
+    earlier: Mapping[str, float]
+    reasons: Mapping[str, str]
+
+
 def rate_quality(
     figures: Mapping[str, Mapping[str, float | None]],
     sectors: Mapping[str, str],
@@ -76,7 +115,8 @@ def rate_quality(
         figures: Per ticker the value of every figure by id; missing ones are None or left
             out. These companies are the preset that figures are ranked in.
         sectors: The sector of every ticker in `figures`.
-        settings: Weights, and how many values a sector needs.
+        settings: Weights, and how many values a sector and how many figures a company
+            needs. A company with too few is still ranked in the figures that it has.
         losses: Tickers whose price to earnings is missing because of a loss (`has_loss`).
     """
     # Every ticker is a row, also one without any figure.
@@ -102,7 +142,7 @@ def rate_quality(
         ticker: _company(
             {figure: scores[ticker] for figure, scores in ranked.items()},
             medians.get(sector[ticker]),
-            settings.weights.model_dump(),
+            settings,
         )
         for ticker in figures
     }
@@ -150,13 +190,15 @@ def _rank(
 
 
 def _company(
-    figures: dict[str, FigureScore], sector_pe: float | None, weights: Mapping[str, float]
+    figures: dict[str, FigureScore], sector_pe: float | None, settings: QualitySettings
 ) -> CompanyQuality:
+    weights = settings.weights.model_dump()
     available = {name: entry.score for name, entry in figures.items() if entry.score is not None}
     counting = {name: score for name, score in available.items() if weights[name] > 0}
+    is_enough = len(available) >= settings.min_figures and counting
     pe = figures[PE_FIGURE].value
     return CompanyQuality(
-        rating=weighted_average(counting, weights) if counting else None,
+        rating=weighted_average(counting, weights) if is_enough else None,
         figures=figures,
         available=len(available),
         sector_pe=sector_pe,

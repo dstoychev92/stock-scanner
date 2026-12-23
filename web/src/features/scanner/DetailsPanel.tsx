@@ -3,8 +3,8 @@ import { type ReactNode, useEffect } from "react"
 
 import { cn } from "@/lib/utils"
 
-/** The width beside the table: 560 px, less in a window narrower than the app is made for. */
-const WIDTH = "w-140 max-w-2/5"
+/** The width beside the table: 540 px, less in a window narrower than the app is made for. */
+const WIDTH = "w-135 max-w-2/5"
 
 interface DetailsPanelProps {
   /** Names the panel for screen readers. */

@@ -30,8 +30,10 @@ interface ToolbarProps {
   excludedCount: number
   /** How many stocks of the current list match the filters. */
   shownCount: number
-  /** Whether the ratings leave out company quality. */
-  timingOnly: boolean
+  /** How many rated stocks have no quality rating. */
+  timingOnlyCount: number
+  /** Whether none of them has one. */
+  isTimingOnly: boolean
   /** Whether any filter that applies to the current list is set. */
   isFiltered: boolean
   onClear: () => void
@@ -46,11 +48,13 @@ export function Toolbar({
   ratedCount,
   excludedCount,
   shownCount,
-  timingOnly,
+  timingOnlyCount,
+  isTimingOnly,
   isFiltered,
   onClear,
 }: ToolbarProps) {
   const total = view.showExcluded ? excludedCount : ratedCount
+  const timingOnlyName = meta.buy_rating.timing_only.name
   return (
     <section
       aria-label="Filters"
@@ -136,12 +140,18 @@ export function Toolbar({
         <p role="status" className="text-muted-foreground tabular-nums">
           {formatCount(shownCount)} of {formatCount(total)}
         </p>
-        {timingOnly && (
+        {timingOnlyCount > 0 && (
           <Hint
-            text="Ratings are timing-only: company quality is not part of them yet."
-            className="text-xs text-muted-foreground"
+            text={
+              isTimingOnly
+                ? meta.buy_rating.all_timing_only
+                : meta.buy_rating.timing_only.description
+            }
+            className="text-xs whitespace-nowrap text-muted-foreground"
           >
-            Timing only
+            {isTimingOnly
+              ? timingOnlyName
+              : `${formatCount(timingOnlyCount)} ${timingOnlyName.toLowerCase()}`}
           </Hint>
         )}
         {!view.showExcluded && <RatingCheckMark variant={view.rankBy} />}

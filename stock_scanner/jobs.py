@@ -9,9 +9,16 @@ from pathlib import Path
 from threading import Lock, Thread
 
 from stock_scanner.config import Settings
-from stock_scanner.pipeline import run_pipeline
+from stock_scanner.pipeline import (
+    PHASE_NAMES,
+    CompanyProviderFactory,
+    JobPhase,
+    PipelineObserver,
+    run_pipeline,
+)
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.updater import UpdateReport
+from stock_scanner.scan import ScanResult
 from stock_scanner.universe import UNIVERSE_DIR
 
 logger = logging.getLogger(__name__)
@@ -26,13 +33,6 @@ class JobState(StrEnum):
     FAILED = "failed"
 
 
-class JobPhase(StrEnum):
-    """What a running job is doing."""
-
-    UPDATING_PRICES = "updating_prices"
-    SCANNING = "scanning"
-
-
 @dataclass(frozen=True)
 class JobStatus:
     """The current or last job. Values that do not apply to its state are None.
@@ -40,11 +40,15 @@ class JobStatus:
     Attributes:
         state: `idle` until the first job starts.
         phase: What a running job is doing.
-        done: Finished tickers while prices are updated.
-        total: All tickers while prices are updated; None until the first progress.
-        run_id: Id of the scan that a successful job stored.
+        phase_name: The same in words.
+        done: Finished stocks of a phase that downloads.
+        total: All stocks of that phase; None until the first progress.
+        run_id: Id of the scan that the job stored last. A running job has one as soon as
+            its first scan is stored.
         scan_date: Date of that scan.
+        backtest_run_id: Id of the backtest that the job stored.
         warning: Set if a successful job had to use older prices than it asked for.
+        notices: What was skipped or failed in the download of company data.
         error: Why a job failed.
         started_at: Start of the job.
         finished_at: End of the job.
@@ -52,11 +56,14 @@ class JobStatus:
 
     state: JobState = JobState.IDLE
     phase: JobPhase | None = None
+    phase_name: str | None = None
     done: int | None = None
     total: int | None = None
     run_id: int | None = None
     scan_date: date | None = None
+    backtest_run_id: int | None = None
     warning: str | None = None
+    notices: tuple[str, ...] = ()
     error: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
@@ -74,6 +81,7 @@ class PipelineJob:
         settings: Settings,
         make_provider: Callable[[Settings], PriceProvider],
         directory: Path = UNIVERSE_DIR,
+        make_company_provider: CompanyProviderFactory | None = None,
     ) -> None:
         """Prepare the runner; nothing starts yet.
 
@@ -81,8 +89,11 @@ class PipelineJob:
             settings: Application settings.
             make_provider: Creates the price source, once per job that updates prices.
             directory: Folder with the member lists.
+            make_company_provider: Creates the source of company data, once per job; None
+                to download none.
         """
         self._settings = settings
+        self._make_company_provider = make_company_provider
         self._make_provider = make_provider
         self._directory = directory
         self._lock = Lock()
@@ -103,9 +114,11 @@ class PipelineJob:
         with self._lock:
             if self._status.state == JobState.RUNNING:
                 raise JobRunningError("A scan is already running.")
+            phase = JobPhase.UPDATING_PRICES if update_prices else JobPhase.SCANNING
             self._status = JobStatus(
                 state=JobState.RUNNING,
-                phase=JobPhase.UPDATING_PRICES if update_prices else JobPhase.SCANNING,
+                phase=phase,
+                phase_name=PHASE_NAMES[phase],
                 started_at=datetime.now(UTC),
             )
             # A daemon, so that closing the app does not wait for a download. Every write
@@ -128,9 +141,9 @@ class PipelineJob:
             result = run_pipeline(
                 self._settings,
                 self._make_provider(self._settings) if update_prices else None,
+                company=self._make_company_provider,
                 directory=self._directory,
-                on_progress=lambda done, total: self._change(done=done, total=total),
-                on_updated=lambda _: self._change(phase=JobPhase.SCANNING, done=None, total=None),
+                observer=_StatusObserver(self._change),
             )
         except Exception as error:
             # Whatever went wrong, the user must see it and be able to start again.
@@ -138,6 +151,7 @@ class PipelineJob:
             self._change(
                 state=JobState.FAILED,
                 phase=None,
+                phase_name=None,
                 done=None,
                 total=None,
                 error=str(error) or type(error).__name__,
@@ -147,15 +161,43 @@ class PipelineJob:
         self._change(
             state=JobState.SUCCEEDED,
             phase=None,
+            phase_name=None,
+            done=None,
+            total=None,
             run_id=result.run_id,
             scan_date=result.scan.scan_date,
             warning=_update_warning(result.update),
+            notices=tuple(result.notices),
             finished_at=datetime.now(UTC),
         )
 
     def _change(self, **values: object) -> None:
         with self._lock:
             self._status = replace(self._status, **values)
+
+
+class _StatusObserver(PipelineObserver):
+    """Writes what the pipeline does into the status of the job."""
+
+    def __init__(self, change: Callable[..., None]) -> None:
+        self._change = change
+        self._notices: tuple[str, ...] = ()
+
+    def phase_started(self, phase: JobPhase) -> None:
+        self._change(phase=phase, phase_name=PHASE_NAMES[phase], done=None, total=None)
+
+    def progress(self, done: int, total: int) -> None:
+        self._change(done=done, total=total)
+
+    def scan_stored(self, run_id: int, scan: ScanResult) -> None:
+        self._change(run_id=run_id, scan_date=scan.scan_date)
+
+    def backtest_stored(self, run_id: int) -> None:
+        self._change(backtest_run_id=run_id)
+
+    def noticed(self, notice: str) -> None:
+        self._notices += (notice,)
+        self._change(notices=self._notices)
 
 
 def _update_warning(report: UpdateReport | None) -> str | None:

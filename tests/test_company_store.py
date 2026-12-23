@@ -81,6 +81,14 @@ def test_newest_snapshot_as_of_a_day(companies: CompanyStore, settings: Settings
     assert companies.last_fetches() == {"AAA": NOW, "BBB": NOW}
 
 
+def test_earliest_snapshots(companies: CompanyStore, settings: Settings) -> None:
+    old, new = snapshot(settings, "AAA", NOW - 7 * DAY), snapshot(settings, "AAA", NOW)
+    companies.add_snapshot(new)
+    companies.add_snapshot(old)
+    assert companies.earliest_snapshots() == companies.earliest_snapshots(TODAY) == {"AAA": old}
+    assert companies.earliest_snapshots(TODAY - 8 * DAY) == {}
+
+
 def test_times_are_stored_in_utc(companies: CompanyStore, settings: Settings) -> None:
     sofia = timezone(timedelta(hours=2))
     late = datetime(2026, 12, 24, 1, 0, tzinfo=sofia)  # still the 23rd in UTC

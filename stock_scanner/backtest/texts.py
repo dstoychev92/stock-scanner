@@ -77,6 +77,12 @@ def too_few_cases_text(definition: BacktestDefinition) -> str:
     return f"fewer than {definition.min_cases} cases"
 
 
+# Shown wherever a check stands beside a buy rating.
+CHECK_SCOPE_NOTE = (
+    "The backtest covers only the timing part of the buy rating. Company quality is not tested: "
+    "there are no figures from the past to test it with."
+)
+
 CHECK_TEXTS = {
     CheckOutcome.CONFIRMED: "Confirmed by the backtest",
     CheckOutcome.NOT_CONFIRMED: "Not confirmed by the backtest",

@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from datetime import date
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -11,30 +12,37 @@ from stock_scanner.api import convert
 from stock_scanner.api.schemas import (
     BacktestResponse,
     ChartResponse,
+    CompanyStatusResponse,
     ErrorResponse,
     HealthResponse,
     MetaResponse,
+    NewsResponse,
     ScanResponse,
     ScanRunOut,
     ScanRunRequest,
     ScanStatusResponse,
 )
 from stock_scanner.charts import price_chart
+from stock_scanner.company.overview import figures_coverage
+from stock_scanner.company.refresh import utc_now
 from stock_scanner.config import ChartRangeId, Settings
 from stock_scanner.jobs import JobRunningError, PipelineJob
+from stock_scanner.pipeline import company_key_problem
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.storage.app_store import AppStore
-from stock_scanner.universe import canonical_ticker
+from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.universe import canonical_ticker, preset_members
 
 _NOT_FOUND = {404: {"model": ErrorResponse}}
 
 
-def api_router(settings: Settings, job: PipelineJob) -> APIRouter:
+def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIRouter:
     """Return the endpoints under `/api`.
 
     Args:
         settings: Application settings.
         job: The runner of the daily pipeline.
+        universe_dir: Folder with the member lists.
     """
     router = APIRouter(prefix="/api")
 
@@ -106,6 +114,26 @@ def api_router(settings: Settings, job: PipelineJob) -> APIRouter:
         if bars.empty:
             raise HTTPException(404, f"No prices are cached for {name}.")
         return convert.chart_response(name, chart_range, price_chart(bars, chart_range, settings))
+
+    @router.get("/stocks/{ticker}/news")
+    def stock_news(
+        ticker: str,
+        limit: Annotated[int, Query(ge=1, le=settings.app.news.max_items)] = (
+            settings.app.news.shown
+        ),
+    ) -> NewsResponse:
+        """Return the stored news of a stock, newest first."""
+        name = canonical_ticker(ticker)
+        with closing(CompanyStore(settings.storage.app_db)) as store:
+            return convert.news_response(name, store.news(name, limit), store.news_count(name))
+
+    @router.get("/company/status")
+    def company_status() -> CompanyStatusResponse:
+        """Return how complete and how old the stored company figures are."""
+        members = preset_members(settings.universe, directory=universe_dir)["ticker"]
+        with closing(CompanyStore(settings.storage.app_db)) as store:
+            coverage = figures_coverage(store, members, settings, utc_now())
+        return convert.company_status_response(coverage, company_key_problem(), settings)
 
     @router.get("/{path:path}", include_in_schema=False)
     def unknown_endpoint(path: str) -> None:

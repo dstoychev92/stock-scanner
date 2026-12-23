@@ -104,9 +104,10 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
-uv run python -m stock_scanner.cli scan run           # update prices, rate all stocks, backtest, store both
+uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
+    --no-company                # download no company figures, earnings dates or news
 uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table
     --top N                     # number of stocks
     --sort best_entry           # or all_groups (the default)
@@ -138,8 +139,9 @@ uv run python -m stock_scanner.cli app                # start the app and open t
 uv run python -m stock_scanner.cli api schema --out PATH   # write the OpenAPI document
 ```
 
-`company update` and `company enrich` need `FINNHUB_API_KEY` in `.env`. The first
-`company update` takes about an hour; it can be interrupted and started again.
+`company update`, `company enrich` and the company phases of `scan run` need
+`FINNHUB_API_KEY` in `.env`; without it `scan run` completes with a notice. The first
+download of all figures takes about an hour; it can be interrupted and started again.
 
 The web app, from the folder `web/` (Node 24, pnpm):
 
@@ -207,15 +209,22 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/company/enrich.py`: the top stocks of both ratings, and their earnings
   dates and news.
 - `stock_scanner/company/overview.py`: quality ratings and coverage of a preset from
-  what is stored.
+  what is stored; the quality of a scan on its two dates (`scan_quality`).
+- `stock_scanner/company/earnings.py`: the next report of each stock in sessions, and
+  the flag `EARN`.
+- `stock_scanner/company/texts.py`: the notices about missing figures and failed
+  downloads.
+- `stock_scanner/texts.py`: what the screens say about buy ratings, quality, the flag
+  and news.
 - `stock_scanner/quality.py`: figures as ranks among companies, and the quality
-  rating. Not part of the buy rating yet.
+  rating; no rating with fewer figures than `min_figures`.
 - `stock_scanner/market_conditions.py`: the market conditions number, and the
   names of its components and figures.
 - `stock_scanner/analysis.py`: loads a preset once and computes signals, group
   scores, timing ratings and market conditions for every date; finds the scan
   date. The scan and the backtest both read its result and recompute nothing.
-- `stock_scanner/scan.py`: rates an analysed preset on the scan date; the
+- `stock_scanner/scan.py`: `run_scan` rates the timing of an analysed preset on the scan
+  date, `rate_scan` combines it with company quality and can be repeated without prices; the
   exclusion reasons; the order and ranks of the rated stocks. Downloads and
   stores nothing.
 - `stock_scanner/backtest/`: what happened after past signals. `outcomes.py`
@@ -232,8 +241,10 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   display must show. Figures whose `enough_cases` is false are stored, but a display must
   not show them.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
-- `stock_scanner/pipeline.py`: the daily pipeline (update prices, scan,
-  backtest, store), used by `scan run` and by the background job.
+- `stock_scanner/pipeline.py`: the daily pipeline and the names of its phases, used by
+  `scan run` and by the background job. The scan is stored before the long download of
+  company figures; new figures give a second scan. Problems with company data become
+  notices and never stop a run.
 - `stock_scanner/jobs.py`: runs the pipeline in a worker thread, one at a time,
   with its status.
 - `stock_scanner/storage/sqlite.py`: opens and migrates a database file.
@@ -261,7 +272,8 @@ In `web/src/`:
   together: `Toolbar.tsx`, `ExclusionCounts.tsx`, `StockTable.tsx` (the virtualised table under
   `RatedTable.tsx` and `ExcludedTable.tsx`), `DetailsPanel.tsx` (the frame) and
   `StockDetails.tsx` (its content), with `SimilarCases.tsx` for the backtest of the
-  stock's groups, rating bands and signals.
+  stock's groups, rating bands and signals, `BuyRatings.tsx`, `CompanyQuality.tsx`,
+  `EarningsSection.tsx` and `NewsSection.tsx`. `RowHint.tsx` is a hint in a table row.
 - `features/backtest/`: the Backtest page. `view.ts` is its state and the form of it
   in the URL, `statistics.ts` finds and orders the figures, `columns.ts` names and
   formats them. `BacktestTables.tsx` puts the page together: `StatisticsTable.tsx`

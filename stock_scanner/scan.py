@@ -1,21 +1,24 @@
 """The daily scan: rates every stock of an analysed preset on the scan date.
 
-It downloads nothing and stores nothing.
+`run_scan` reads the timing ratings from the price analysis, `rate_scan` combines them with
+company quality. The second step needs no prices, so it can be repeated when new company
+figures arrive. Nothing here downloads or stores anything.
 """
 
 from collections import Counter
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 
 import pandas as pd
 
 from stock_scanner.analysis import UniverseAnalysis
-from stock_scanner.config import Settings, UniverseFilterSettings
+from stock_scanner.config import RatingSettings, Settings, UniverseFilterSettings
 from stock_scanner.eligibility import FILTER_TEXTS, failed_filters
 from stock_scanner.market_conditions import MarketDay, market_day
 from stock_scanner.numeric import plain_value
 from stock_scanner.prices.adjust import adjusted_bars
+from stock_scanner.quality import DatedQuality, QualityForScan
 from stock_scanner.rating import (
     DEFAULT_VARIANT,
     ENTRY,
@@ -39,6 +42,9 @@ EXCLUSION_REASONS = list(EXCLUSION_TEXTS)
 # Ratings that differ by less than this are equal; only rounding errors are that small.
 _SORT_DECIMALS = 6
 
+# The rows of the frames that buy ratings are computed in.
+_TODAY, _CHANGE = "today", "change"
+
 
 @dataclass(frozen=True)
 class StockRating:
@@ -49,6 +55,9 @@ class StockRating:
     `contributions` are the points that each part adds to `timing`, by name (a signal
     group or `entry`); None in scans stored before they were recorded. `entry_group` is
     the entry group that counted, None for a variant that does not choose one.
+    `timing_points` and `quality_points` are what the timing and the quality rating add to
+    `buy`; the second is None if the rating is timing-only, and both are in scans stored
+    before they were recorded.
     """
 
     timing: float
@@ -58,6 +67,23 @@ class StockRating:
     buy_change: float | None
     contributions: dict[str, float] | None
     entry_group: str | None
+    timing_points: float | None = None
+    quality_points: float | None = None
+
+
+@dataclass(frozen=True)
+class NextEarnings:
+    """The next earnings report of a stock after the scan date.
+
+    Attributes:
+        date: Its date; None if none is known, which does not mean that there is none.
+        sessions: Sessions from the scan date to it: 1 for the next session.
+        soon: The flag `EARN`: it is at most `[scan] earnings_sessions` away.
+    """
+
+    date: date | None
+    sessions: int | None
+    soon: bool
 
 
 @dataclass(frozen=True)
@@ -73,6 +99,10 @@ class ScanRow:
         group_scores: Score per signal group, and `entry`, the best of the entry groups.
         signals: Ids of the active signals.
         details: The values behind the signals (`DETAIL_COLUMNS`); None where unknown.
+        quality: The company quality; None without figures recent enough to be used.
+        earnings: The next earnings report; None in scans stored before it was recorded.
+        timing_only_reason: Why there is no quality rating, as a sentence; None if there is
+            one, and in scans stored before it was recorded.
     """
 
     ticker: str
@@ -83,6 +113,14 @@ class ScanRow:
     group_scores: dict[str, float]
     signals: list[str]
     details: dict[str, float | bool | None]
+    quality: DatedQuality | None = None
+    earnings: NextEarnings | None = None
+    timing_only_reason: str | None = None
+
+    @property
+    def timing_only(self) -> bool:
+        """Whether its buy ratings lack a quality rating."""
+        return any(rating.timing_only for rating in self.ratings.values())
 
 
 @dataclass(frozen=True)
@@ -133,13 +171,20 @@ class ScanResult:
     excluded: list[ExcludedStock]
 
     @property
+    def timing_only_count(self) -> int:
+        """Number of rated stocks without a quality rating."""
+        return sum(row.timing_only for row in self.rows)
+
+    @property
     def timing_only(self) -> bool:
-        """Whether any rating in it lacks a quality rating."""
-        return any(rating.timing_only for row in self.rows for rating in row.ratings.values())
+        """Whether no stock in it has a quality rating."""
+        return self.timing_only_count == len(self.rows)
 
 
 def run_scan(analysis: UniverseAnalysis, settings: Settings) -> ScanResult:
-    """Rate every stock of an analysed preset on the scan date.
+    """Rate the timing of every stock of an analysed preset on the scan date.
+
+    The buy ratings are timing-only; `rate_scan` adds company quality.
 
     Args:
         analysis: The analysis of the preset; its `as_of` is the scan date.
@@ -149,14 +194,13 @@ def run_scan(analysis: UniverseAnalysis, settings: Settings) -> ScanResult:
     signals, groups = analysis.signals, analysis.groups
 
     day = pd.Timestamp(scan_date)
-    earlier = _earlier_date(signals.eligible.index, day, settings.scan.change_sessions)
+    earlier = _earlier_day(analysis, settings.scan.change_sessions)
     today = {group: frame.loc[[day]] for group, frame in groups.items()}
     parts = timing_contributions(today, settings.rating.group_weights)
     entry_groups = {TimingVariant.BEST_ENTRY: best_entry_group(today).loc[day]}
     ratings = {
         variant: _ratings_on(
             frame,
-            settings,
             day,
             earlier,
             pd.DataFrame({name: points.loc[day] for name, points in parts[variant].items()}),
@@ -216,6 +260,45 @@ def run_scan(analysis: UniverseAnalysis, settings: Settings) -> ScanResult:
     )
 
 
+def rate_scan(
+    scan: ScanResult, quality: QualityForScan, settings: RatingSettings, moment: datetime
+) -> ScanResult:
+    """Return a scan with buy ratings made of its timing ratings and company quality.
+
+    Only the timing values of the scan are used, so it may have been rated before.
+
+    Args:
+        scan: The result of `run_scan`, or of an earlier call.
+        quality: The quality ratings as of `moment`.
+        settings: The weights of timing and quality.
+        moment: The time of this rating.
+    """
+    ratings = {
+        variant: _buy_ratings(scan.rows, variant, quality, settings) for variant in TimingVariant
+    }
+    rows = [
+        replace(
+            row,
+            ratings={str(variant): ratings[variant][row.ticker] for variant in ratings},
+            quality=quality.current.get(row.ticker),
+            timing_only_reason=quality.reasons.get(row.ticker),
+        )
+        for row in scan.rows
+    ]
+    return replace(scan, created_at=moment, rows=sort_rows(rows, DEFAULT_VARIANT))
+
+
+def with_earnings(scan: ScanResult, earnings: Mapping[str, NextEarnings]) -> ScanResult:
+    """Return a scan with the next earnings report of every stock. No rating changes."""
+    return replace(scan, rows=[replace(row, earnings=earnings[row.ticker]) for row in scan.rows])
+
+
+def change_date(analysis: UniverseAnalysis, settings: Settings) -> date | None:
+    """Return the date that the changes of a scan are measured from; None if it is too early."""
+    earlier = _earlier_day(analysis, settings.scan.change_sessions)
+    return None if earlier is None else earlier.date()
+
+
 def sort_rows(rows: Iterable[ScanRow], variant: TimingVariant) -> list[ScanRow]:
     """Return rows with the highest buy rating of a variant first, ties by ticker."""
     return sorted(
@@ -248,42 +331,89 @@ def _exclusion_reasons(
     return failed_filters(adjusted, filters, day)
 
 
-def _earlier_date(dates: pd.Index, day: pd.Timestamp, sessions: int) -> pd.Timestamp | None:
-    position = dates.get_loc(day) - sessions
+def _earlier_day(analysis: UniverseAnalysis, sessions: int) -> pd.Timestamp | None:
+    dates = analysis.signals.eligible.index
+    position = dates.get_loc(pd.Timestamp(analysis.as_of)) - sessions
     return dates[position] if position >= 0 else None
 
 
 def _ratings_on(
     timing: pd.DataFrame,
-    settings: Settings,
     day: pd.Timestamp,
     earlier: pd.Timestamp | None,
     contributions: pd.DataFrame,
     entry_groups: pd.Series | None,
 ) -> dict[str, StockRating]:
-    """Return one variant of the rating of every stock that has one on a day.
+    """Return one variant of the rating, without quality, of every stock that has one on a day.
 
     `contributions` (tickers x parts) and `entry_groups` (by ticker) are those of the day.
     """
-    buy = buy_rating(timing, settings.rating)
-
-    def change(frame: pd.DataFrame, ticker: str) -> float | None:
-        if earlier is None:
-            return None
-        return plain_value(frame.at[day, ticker] - frame.at[earlier, ticker])
-
-    return {
-        ticker: StockRating(
-            timing=float(timing.at[day, ticker]),
-            buy=float(buy.rating.at[day, ticker]),
-            timing_only=bool(buy.timing_only.at[day, ticker]),
-            timing_change=change(timing, ticker),
-            buy_change=change(buy.rating, ticker),
+    ratings = {}
+    for ticker in timing.columns[timing.loc[day].notna()]:
+        today = float(timing.at[day, ticker])
+        change = None if earlier is None else plain_value(today - timing.at[earlier, ticker])
+        ratings[ticker] = StockRating(
+            timing=today,
+            buy=today,
+            timing_only=True,
+            timing_change=change,
+            buy_change=change,
             contributions=_plain(contributions.loc[ticker]),
             entry_group=None if entry_groups is None else entry_groups[ticker],
+            timing_points=today,
         )
-        for ticker in timing.columns[timing.loc[day].notna()]
+    return ratings
+
+
+def _buy_ratings(
+    rows: Iterable[ScanRow],
+    variant: TimingVariant,
+    quality: QualityForScan,
+    settings: RatingSettings,
+) -> dict[str, StockRating]:
+    """Return one variant of the rating of every stock, with its quality rating."""
+    rated = {row.ticker: row.ratings[variant] for row in rows}
+    after = {ticker: quality.current.get(ticker) for ticker in rated}
+    today = {ticker: entry and entry.quality.rating for ticker, entry in after.items()}
+    before = {ticker: quality.earlier.get(ticker) for ticker in rated}
+    changes = {ticker: _difference(today[ticker], before[ticker]) for ticker in rated}
+    # The change of a weighted average is the weighted average of the changes.
+    buy = buy_rating(
+        _two_rows(
+            {ticker: rating.timing for ticker, rating in rated.items()},
+            {ticker: rating.timing_change for ticker, rating in rated.items()},
+        ),
+        settings,
+        _two_rows(today, changes),
+    )
+
+    def value(frame: pd.DataFrame, row: str, ticker: str) -> float | None:
+        return plain_value(frame.at[row, ticker])
+
+    return {
+        ticker: replace(
+            rating,
+            buy=value(buy.rating, _TODAY, ticker),
+            timing_only=bool(buy.timing_only.at[_TODAY, ticker]),
+            # A rating with quality and one without it are not comparable.
+            buy_change=value(buy.rating, _CHANGE, ticker)
+            if (today[ticker] is None) == (before[ticker] is None)
+            else None,
+            timing_points=value(buy.timing_points, _TODAY, ticker),
+            quality_points=value(buy.quality_points, _TODAY, ticker),
+        )
+        for ticker, rating in rated.items()
     }
+
+
+def _difference(after: float | None, before: float | None) -> float | None:
+    return None if after is None or before is None else after - before
+
+
+def _two_rows(
+    today: Mapping[str, float | None], change: Mapping[str, float | None]
+) -> pd.DataFrame:
+    return pd.DataFrame([today, change], index=[_TODAY, _CHANGE], dtype=float)
 
 
 def _plain(values: pd.Series) -> dict[str, float | bool | None]:

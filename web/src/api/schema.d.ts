@@ -184,6 +184,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stocks/{ticker}/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock News
+         * @description Return the stored news of a stock, newest first.
+         */
+        get: operations["stock_news"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/company/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Company Status
+         * @description Return how complete and how old the stored company figures are.
+         */
+        get: operations["company_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -269,6 +309,31 @@ export interface components {
             volume: number | null;
         };
         /**
+         * BuyRatingInfo
+         * @description What a buy rating is made of.
+         *
+         *     The weights are shares of 1. `change` explains its change, `timing_only` the mark of a
+         *     stock without a quality rating, `all_timing_only` that of a scan without any.
+         *     `check_scope` says what the check of a rating covers.
+         */
+        BuyRatingInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Timing Weight */
+            timing_weight: number;
+            /** Quality Weight */
+            quality_weight: number;
+            /** Change */
+            change: string;
+            timing_only: components["schemas"]["DescribedName"];
+            /** All Timing Only */
+            all_timing_only: string;
+            /** Check Scope */
+            check_scope: string;
+        };
+        /**
          * ChartInterval
          * @description The time that one bar of a price chart covers.
          * @enum {string}
@@ -313,6 +378,58 @@ export interface components {
          */
         CheckOutcome: "confirmed" | "not_confirmed" | "unknown";
         /**
+         * CompanyFigureInfo
+         * @description A company figure of the quality rating.
+         *
+         *     `scope` is what it is ranked among by default; a stock's figure has the one that counted.
+         */
+        CompanyFigureInfo: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            unit: components["schemas"]["FigureUnit"];
+            /** Higher Is Better */
+            higher_is_better: boolean;
+            scope: components["schemas"]["FigureScope"];
+        };
+        /**
+         * CompanyStatusResponse
+         * @description What is stored about the companies of the preset.
+         *
+         *     `due` counts the stocks whose figures are missing or old enough to be downloaded again.
+         *     `oldest` and `newest` are download times. `notice` says in words what is missing and
+         *     what the next scan will do about it; null if nothing is.
+         */
+        CompanyStatusResponse: {
+            /** Members */
+            members: number;
+            /** With Figures */
+            with_figures: number;
+            /** Due */
+            due: number;
+            /** Oldest */
+            oldest: string | null;
+            /** Newest */
+            newest: string | null;
+            /** Key Configured */
+            key_configured: boolean;
+            /** Notice */
+            notice: string | null;
+        };
+        /**
+         * DescribedName
+         * @description Something with a name and an explanation.
+         */
+        DescribedName: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+        };
+        /**
          * DetailInfo
          * @description A value behind the signals, in the `details` of a stock.
          */
@@ -329,6 +446,20 @@ export interface components {
          * @enum {string}
          */
         DetailKind: "price" | "number" | "flag";
+        /**
+         * EarningsOut
+         * @description The next earnings report after the scan date; `date` is null if none is known.
+         *
+         *     `sessions` counts from the scan date: 1 is the next session. `soon` is the earnings flag.
+         */
+        EarningsOut: {
+            /** Date */
+            date: string | null;
+            /** Sessions */
+            sessions: number | null;
+            /** Soon */
+            soon: boolean;
+        };
         /**
          * EntryScoreInfo
          * @description The extra group score that is the highest score of `groups`.
@@ -382,6 +513,48 @@ export interface components {
          * @enum {string}
          */
         FigureKind: "percent" | "count" | "level" | "flag";
+        /**
+         * FigureScope
+         * @description Which companies a figure is compared with.
+         * @enum {string}
+         */
+        FigureScope: "preset" | "sector";
+        /**
+         * FigureScoreOut
+         * @description One company figure of a stock. Without a value it has no score, except for a loss.
+         *
+         *     `loss` marks a price to earnings that has no value because the company makes a loss.
+         *     `scope` and `group_size` are the companies it was ranked among.
+         */
+        FigureScoreOut: {
+            /** Value */
+            value: number | null;
+            /** Score */
+            score: number | null;
+            scope: components["schemas"]["FigureScope"] | null;
+            /** Group Size */
+            group_size: number | null;
+            /** Loss */
+            loss: boolean;
+        };
+        /**
+         * FigureUnit
+         * @description What the number of a figure means.
+         * @enum {string}
+         */
+        FigureUnit: "percent" | "share" | "sign" | "multiple";
+        /**
+         * FlagInfo
+         * @description A flag that is shown beside a rating and does not change it. `id` is its short form.
+         */
+        FlagInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -402,10 +575,10 @@ export interface components {
         };
         /**
          * JobPhase
-         * @description What a running job is doing.
+         * @description What a running pipeline is doing, in this order.
          * @enum {string}
          */
-        JobPhase: "updating_prices" | "scanning";
+        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "refreshing_figures" | "rating_again";
         /**
          * JobState
          * @description Where a job stands.
@@ -468,6 +641,17 @@ export interface components {
             /** Variants */
             variants: components["schemas"]["VariantInfo"][];
             default_variant: components["schemas"]["TimingVariant"];
+            buy_rating: components["schemas"]["BuyRatingInfo"];
+            quality: components["schemas"]["DescribedName"];
+            /** Company Figures */
+            company_figures: components["schemas"]["CompanyFigureInfo"][];
+            /** Figure Scopes */
+            figure_scopes: components["schemas"]["NamedItem"][];
+            earnings_flag: components["schemas"]["FlagInfo"];
+            /** News */
+            news: string;
+            /** News Shown */
+            news_shown: number;
             /** Signal Groups */
             signal_groups: components["schemas"]["SignalGroupInfo"][];
             entry_score: components["schemas"]["EntryScoreInfo"];
@@ -505,6 +689,72 @@ export interface components {
             name: string;
         };
         /**
+         * NewsItemOut
+         * @description A news item. `link` is null if the source gave no web address.
+         */
+        NewsItemOut: {
+            /** Headline */
+            headline: string;
+            /** Source */
+            source: string;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Link */
+            link: string | null;
+            /** Summary */
+            summary: string;
+        };
+        /**
+         * NewsResponse
+         * @description The newest stored news of a stock, newest first, and how many items are stored.
+         */
+        NewsResponse: {
+            /** Ticker */
+            ticker: string;
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["NewsItemOut"][];
+        };
+        /**
+         * QualityOut
+         * @description The company quality of a stock. `figures` holds all of them, by id.
+         *
+         *     `sector_pe` is the median price to earnings of the sector and `pe_to_sector` the
+         *     company's own divided by it. `rating` is null with too few figures.
+         *     `quarter` and `fiscal_year` are the ends of the newest reporting periods in the figures.
+         */
+        QualityOut: {
+            /** Rating */
+            rating: number | null;
+            /** Color */
+            color: string | null;
+            /** Available */
+            available: number;
+            /** Total */
+            total: number;
+            /** Figures */
+            figures: {
+                [key: string]: components["schemas"]["FigureScoreOut"];
+            };
+            /** Sector Pe */
+            sector_pe: number | null;
+            /** Pe To Sector */
+            pe_to_sector: number | null;
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+            /** Quarter */
+            quarter: string | null;
+            /** Fiscal Year */
+            fiscal_year: string | null;
+        };
+        /**
          * RatingCheckOut
          * @description Whether the backtest confirms a rating, by all measures together.
          */
@@ -532,6 +782,9 @@ export interface components {
          *     group or of the entry score; null in scans stored before they were recorded.
          *     `entry_group` is the group that gave the entry score, the first one if several are
          *     equal; null for a variant without an entry score.
+         *
+         *     `timing_points` and `quality_points` add up to `buy`. The second is null if the rating is
+         *     `timing_only`, and both are in scans stored before they were recorded.
          */
         RatingOut: {
             /** Rank */
@@ -553,6 +806,10 @@ export interface components {
                 [key: string]: number;
             } | null;
             entry_group: components["schemas"]["SignalGroup"] | null;
+            /** Timing Points */
+            timing_points: number | null;
+            /** Quality Points */
+            quality_points: number | null;
         };
         /**
          * RatingsOut
@@ -600,7 +857,8 @@ export interface components {
          * @description A stored scan. `rows` are sorted by the default rating, highest first.
          *
          *     `market_regime` is the backtest's regime that the scan date belongs to; null if the
-         *     market conditions are unknown.
+         *     market conditions are unknown. `timing_only` tells that no stock has a quality rating,
+         *     `timing_only_count` how many have none.
          */
         ScanResponse: {
             /**
@@ -620,6 +878,8 @@ export interface components {
             change_sessions: number;
             /** Timing Only */
             timing_only: boolean;
+            /** Timing Only Count */
+            timing_only_count: number;
             market: components["schemas"]["MarketOut"];
             market_regime: components["schemas"]["Regime"] | null;
             /** Rows */
@@ -632,7 +892,9 @@ export interface components {
          * @description A rated stock. `close` is the price at which it really traded.
          *
          *     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
-         *     its band in each rating, then its active signals.
+         *     its band in each timing rating, then its active signals. `quality` is null without
+         *     usable company figures, `earnings` in scans stored before it was recorded.
+         *     `timing_only_reason` is a sentence for stocks without a quality rating, else null.
          */
         ScanRowOut: {
             /** Ticker */
@@ -656,6 +918,10 @@ export interface components {
             };
             /** Backtest Subjects */
             backtest_subjects: components["schemas"]["SubjectRef"][];
+            quality: components["schemas"]["QualityOut"] | null;
+            /** Timing Only Reason */
+            timing_only_reason: string | null;
+            earnings: components["schemas"]["EarningsOut"] | null;
         };
         /**
          * ScanRunOut
@@ -693,6 +959,8 @@ export interface components {
         ScanStatusResponse: {
             state: components["schemas"]["JobState"];
             phase: components["schemas"]["JobPhase"] | null;
+            /** Phase Name */
+            phase_name: string | null;
             /** Done */
             done: number | null;
             /** Total */
@@ -701,8 +969,12 @@ export interface components {
             run_id: number | null;
             /** Scan Date */
             scan_date: string | null;
+            /** Backtest Run Id */
+            backtest_run_id: number | null;
             /** Warning */
             warning: string | null;
+            /** Notices */
+            notices: string[];
             /** Error */
             error: string | null;
             /** Started At */
@@ -1120,6 +1392,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stock_news: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    company_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyStatusResponse"];
                 };
             };
         };

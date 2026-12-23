@@ -30,7 +30,7 @@ def test_only_pending_steps_run(tmp_path: Path) -> None:
     second.close()
 
 
-@pytest.mark.parametrize(("store", "newest"), [(PriceStore, 1), (AppStore, 5)])
+@pytest.mark.parametrize(("store", "newest"), [(PriceStore, 1), (AppStore, 6)])
 def test_both_stores_migrate_and_refuse_a_newer_file(
     tmp_path: Path, store: type[PriceStore] | type[AppStore], newest: int
 ) -> None:
@@ -75,4 +75,8 @@ def test_a_scan_stored_before_contributions_still_loads(tmp_path: Path) -> None:
     for rating in row.ratings.values():
         assert rating.contributions is None
         assert rating.entry_group is None
+        assert rating.timing_only
+        assert rating.timing_points is rating.quality_points is None
+    assert row.quality is row.earnings is None
+    assert scan.timing_only
     assert [stock.ticker for stock in scan.excluded] == ["BBB"]

@@ -2,8 +2,8 @@
 
 import json
 from contextlib import closing
-from dataclasses import fields, replace
-from datetime import date, timedelta
+from dataclasses import asdict, fields, replace
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,7 +15,10 @@ from stock_scanner.api.schemas import RatingsOut
 from stock_scanner.backtest.result import BandMeasure, Regime, Statistic
 from stock_scanner.backtest.stats import Summary
 from stock_scanner.backtest.subjects import band_subjects, stock_subjects
-from stock_scanner.backtest.texts import BACKTEST_NOTES
+from stock_scanner.backtest.texts import BACKTEST_NOTES, CHECK_SCOPE_NOTE
+from stock_scanner.company.figures import FIGURES as COMPANY_FIGURES
+from stock_scanner.company.finnhub_provider import KEY_NAME
+from stock_scanner.company.refresh import refresh_figures
 from stock_scanner.config import REPO_ROOT, Settings, load_settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.market_conditions import COMPONENTS, FIGURES
@@ -26,6 +29,9 @@ from stock_scanner.scan import EXCLUSION_REASONS, ScanResult
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
 from stock_scanner.signals.engine import DETAIL_COLUMNS
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.texts import CHANGE_TEXT, NO_FIGURES_TEXT, TIMING_ONLY_TEXT
+from tests.company_helpers import SOUND, FakeCompanyProvider, earnings_on, news_item, with_metrics
 from tests.helpers import FakeProvider, bars_from_closes, scan_bars, tune, with_small_universe
 
 FRIDAY = date(2024, 6, 14)
@@ -121,6 +127,7 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
     assert body["scan_date"] == "2024-06-14"
     assert body["created_at"].endswith("Z")
     assert (body["preset"], body["change_sessions"], body["timing_only"]) == ("small", 5, True)
+    assert body["timing_only_count"] == 3
     assert body["counts"] == {
         "members": 4,
         "rated": 3,
@@ -158,7 +165,12 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
                 "buy_change": rating.buy_change,
                 "contributions": rating.contributions,
                 "entry_group": rating.entry_group,
+                "timing_points": rating.timing,
+                "quality_points": None,
             }
+        assert sent["quality"] is None
+        assert sent["timing_only_reason"] == NO_FIGURES_TEXT
+        assert sent["earnings"] == {"date": None, "sessions": None, "soon": False}
         timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
         subjects = stock_subjects(row.group_scores, timing, row.signals, 10)
         assert sent["backtest_subjects"] == [
@@ -188,6 +200,16 @@ def test_unknown_values_are_null(client: TestClient, scan: ScanResult, small: Se
     assert body["market_regime"] is None
     sent = body["market"]
     assert sent["score"] is sent["color"] is sent["mkt"] is None
+
+
+def test_timing_only_reason_of_an_old_scan(
+    client: TestClient, scan: ScanResult, small: Settings
+) -> None:
+    rows = [replace(row, timing_only_reason=None) for row in scan.rows]
+    with closing(AppStore(small.storage.app_db)) as store:
+        store.save_scan(replace(scan, rows=rows))
+    [first, *_] = client.get("/api/scan/latest").json()["rows"]
+    assert first["timing_only_reason"] == TIMING_ONLY_TEXT
 
 
 def test_no_backtest_is_stored(client: TestClient) -> None:
@@ -348,6 +370,139 @@ def test_run_job(client: TestClient) -> None:
     assert (status["state"], status["run_id"]) == ("succeeded", 1)
     assert status["scan_date"] == "2024-06-14"
     assert client.get("/api/scan/latest").status_code == 200
+
+
+KEY = "fake-key-that-must-stay-secret"
+
+
+@pytest.fixture
+def rated(small: Settings, tmp_path: Path) -> ScanResult:
+    """A scan with company data: AAA has all figures, CCC a loss, BBB none at all."""
+    company = FakeCompanyProvider(
+        fundamentals={
+            "AAA": SOUND,
+            "CCC": with_metrics(peTTM=None, epsTTM=-1.0, revenueGrowthTTMYoy=None),
+        },
+        calendar=[earnings_on("AAA", date(2024, 6, 20))],
+        news={
+            "AAA": [
+                *(news_item(number, days_ago=20 - number) for number in range(1, 13)),
+                replace(news_item(99, days_ago=30), url="javascript:alert(1)"),
+            ]
+        },
+    )
+    return run_pipeline(
+        small,
+        FakeProvider(scan_bars()),
+        company=lambda _: company,
+        directory=tmp_path,
+        now=lambda: datetime(2024, 6, 15, 12, tzinfo=UTC),
+    ).scan
+
+
+def test_scan_with_company_data(client: TestClient, rated: ScanResult, small: Settings) -> None:
+    body = client.get("/api/scan/latest").json()
+    assert (body["timing_only"], body["timing_only_count"]) == (False, 1)
+    rows = {row["ticker"]: row for row in body["rows"]}
+    stored = {row.ticker: row for row in rated.rows}
+
+    quality = rows["AAA"]["quality"]
+    expected = stored["AAA"].quality
+    assert expected is not None
+    assert (quality["available"], quality["total"]) == (9, 9)
+    assert quality["rating"] == expected.quality.rating
+    assert quality["color"] == rating_color(quality["rating"], small.rating.color)
+    assert list(quality["figures"]) == list(COMPANY_FIGURES)
+    margin = expected.quality.figures["operating_margin"]
+    assert quality["figures"]["operating_margin"] == asdict(margin)
+    assert (quality["fetched_at"], quality["quarter"]) == ("2024-06-15T12:00:00Z", "2026-09-30")
+    assert rows["AAA"]["earnings"] == {"date": "2024-06-20", "sessions": 3, "soon": True}
+    for rating in rows["AAA"]["ratings"].values():
+        assert not rating["timing_only"]
+        assert rating["timing_points"] == pytest.approx(0.6 * rating["timing"])
+        assert rating["quality_points"] == pytest.approx(0.4 * quality["rating"])
+        assert rating["timing_points"] + rating["quality_points"] == pytest.approx(rating["buy"])
+        assert rating["color"] == rating_color(rating["buy"], small.rating.color)
+
+    figures = rows["CCC"]["quality"]["figures"]
+    assert (figures["pe"]["loss"], figures["pe"]["value"], figures["pe"]["score"]) == (
+        True,
+        None,
+        0,
+    )
+    assert figures["revenue_growth"] == {
+        "value": None,
+        "score": None,
+        "scope": None,
+        "group_size": None,
+        "loss": False,
+    }
+    assert rows["BBB"]["quality"] is None
+    assert rows["BBB"]["timing_only_reason"] == NO_FIGURES_TEXT
+    assert rows["AAA"]["timing_only_reason"] is None
+    assert rows["BBB"]["ratings"]["all_groups"]["timing_only"]
+    assert rows["BBB"]["earnings"]["date"] is None
+    # The backtest is about timing, so the bands are those of the timing ratings.
+    timing = rows["AAA"]["ratings"]["best_entry"]["timing"]
+    band = f"best_entry:{min(int(timing // 10), 9) * 10}"
+    assert {"kind": "band", "key": band} in rows["AAA"]["backtest_subjects"]
+
+
+def test_meta_about_company_data(client: TestClient) -> None:
+    meta = client.get("/api/meta").json()
+    assert meta["company_figures"] == [asdict(figure) for figure in COMPANY_FIGURES.values()]
+    assert meta["figure_scopes"][1] == {"id": "sector", "name": "Sector"}
+    buy = meta["buy_rating"]
+    assert (buy["timing_weight"], buy["quality_weight"]) == pytest.approx((0.6, 0.4))
+    assert (buy["change"], buy["check_scope"]) == (CHANGE_TEXT, CHECK_SCOPE_NOTE)
+    assert meta["earnings_flag"]["id"] == "EARN"
+    assert "within 5 sessions" in meta["earnings_flag"]["description"]
+    assert "top 20 stocks of each rating" in meta["news"]
+
+
+@pytest.mark.usefixtures("rated")
+def test_news(client: TestClient) -> None:
+    body = client.get("/api/stocks/aaa/news").json()
+    assert (body["ticker"], body["total"], len(body["items"])) == ("AAA", 13, 10)
+    assert body["items"][0] == {
+        "headline": "Headline 12",
+        "source": "Wire",
+        "published_at": "2026-12-15T12:00:00Z",
+        "link": "https://news/12",
+        "summary": "Text",
+    }
+    everything = client.get("/api/stocks/AAA/news?limit=20").json()["items"]
+    assert (len(everything), everything[-1]["link"]) == (13, None)
+    assert client.get("/api/stocks/BBB/news").json() == {"ticker": "BBB", "total": 0, "items": []}
+    for limit in (0, 501):
+        assert client.get(f"/api/stocks/AAA/news?limit={limit}").status_code == 422
+
+
+def test_company_status_without_a_key(client: TestClient) -> None:
+    body = client.get("/api/company/status").json()
+    assert (body["members"], body["with_figures"], body["due"]) == (4, 0, 4)
+    assert body["oldest"] is body["newest"] is None
+    assert body["key_configured"] is False
+    assert "FINNHUB_API_KEY is not set" in body["notice"]
+
+
+def test_company_status_never_shows_the_key(
+    client: TestClient, small: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(KEY_NAME, KEY)
+    response = client.get("/api/company/status")
+    assert KEY not in response.text
+    assert response.json()["key_configured"] is True
+    assert "all buy ratings are timing-only" in response.json()["notice"]
+    members = ["AAA", "BBB", "CCC", "DDD"]
+    with closing(CompanyStore(small.storage.app_db)) as store:
+        for tickers in (members[:3], members):
+            provider = FakeCompanyProvider(dict.fromkeys(tickers, SOUND))
+            refresh_figures(tickers, provider, store, small.company)
+            body = client.get("/api/company/status").json()
+            assert (body["with_figures"], body["due"]) == (len(tickers), 4 - len(tickers))
+            assert (body["notice"] is None) == (tickers == members)
+    assert body["oldest"] <= body["newest"]
 
 
 def test_failed_job_shows_its_error(client: TestClient) -> None:

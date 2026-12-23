@@ -55,6 +55,10 @@ ENTRY_GROUPS = (SignalGroup.BREAKOUT, SignalGroup.PULLBACK, SignalGroup.MOMENTUM
 ENTRY = "entry"
 ENTRY_NAME = "Entry"
 
+# The two parts of a buy rating.
+TIMING = "timing"
+QUALITY = "quality"
+
 
 @dataclass(frozen=True)
 class BuyRating:
@@ -64,10 +68,14 @@ class BuyRating:
         rating: 0 to 100, NaN where there is no timing rating.
         timing_only: Whether the rating is the timing rating alone, for want of a
             quality rating. False where there is no rating.
+        timing_points: What the timing rating adds to `rating`; all of it if timing-only.
+        quality_points: What the quality rating adds; NaN if timing-only.
     """
 
     rating: pd.DataFrame
     timing_only: pd.DataFrame
+    timing_points: pd.DataFrame
+    quality_points: pd.DataFrame
 
 
 def group_scores(active: Mapping[str, pd.DataFrame]) -> dict[SignalGroup, pd.DataFrame]:
@@ -189,14 +197,21 @@ def buy_rating(
     if quality is None:
         quality = pd.DataFrame(np.nan, index=timing.index, columns=timing.columns)
     quality = quality.reindex_like(timing)
-    both = weighted_average(
-        {"timing": timing, "quality": quality},
-        {"timing": settings.timing_weight, "quality": settings.quality_weight},
-    )
+    parts = {TIMING: timing, QUALITY: quality}
+    weights = buy_weights(settings)
+    points = weighted_parts(parts, weights)
     return BuyRating(
-        rating=both.where(quality.notna(), timing),
+        rating=weighted_average(parts, weights).where(quality.notna(), timing),
         timing_only=quality.isna() & timing.notna(),
+        timing_points=points[TIMING].where(quality.notna(), timing),
+        quality_points=points[QUALITY].where(timing.notna()),
     )
+
+
+def buy_weights(settings: RatingSettings) -> dict[str, float]:
+    """Return the shares of the timing and the quality rating in the buy rating; their sum is 1."""
+    total = settings.timing_weight + settings.quality_weight
+    return {TIMING: settings.timing_weight / total, QUALITY: settings.quality_weight / total}
 
 
 def rating_color(rating: float | None, settings: RatingColorSettings) -> str | None:

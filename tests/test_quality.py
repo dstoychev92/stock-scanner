@@ -6,9 +6,11 @@ from stock_scanner.config import QualitySettings, Settings
 from stock_scanner.quality import CompanyQuality, FigureScore, rate_quality, scores
 
 
-def rules(settings: Settings, min_group_size: int = 2, **weights: float) -> QualitySettings:
+def rules(
+    settings: Settings, min_group_size: int = 2, min_figures: int = 1, **weights: float
+) -> QualitySettings:
     changed = settings.quality.weights.model_copy(update=weights)
-    return QualitySettings(min_group_size=min_group_size, weights=changed)
+    return QualitySettings(min_group_size=min_group_size, min_figures=min_figures, weights=changed)
 
 
 def rate(
@@ -135,6 +137,19 @@ COMPANIES = {
 
 def rate_companies(settings: QualitySettings) -> dict[str, CompanyQuality]:
     return rate_quality(COMPANIES, dict.fromkeys(COMPANIES, "Tech"), settings)
+
+
+def test_a_company_with_too_few_figures_has_no_rating(settings: Settings) -> None:
+    rated = rate_companies(rules(settings, min_figures=2))
+    # A has three figures and C two, exactly the minimum. B has two as well.
+    assert [rated[t].available for t in "ABCD"] == [3, 2, 2, 0]
+    assert [rated[t].rating is None for t in "ABCD"] == [False, False, False, True]
+    stricter = rate_companies(rules(settings, min_figures=3))
+    assert [stricter[t].rating is None for t in "ABCD"] == [False, True, True, True]
+    # They are ranked all the same: their figures and everybody's scores stay.
+    assert [stricter[t].figures for t in "ABCD"] == [rated[t].figures for t in "ABCD"]
+    assert [stricter[t].available for t in "ABCD"] == [3, 2, 2, 0]
+    assert stricter["A"] == rated["A"]
 
 
 def test_the_rating_is_the_average_of_what_is_available(settings: Settings) -> None:

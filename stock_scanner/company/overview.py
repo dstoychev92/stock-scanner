@@ -3,12 +3,18 @@
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from stock_scanner.company.figures import FIGURES, PE_FIGURE, has_loss
 from stock_scanner.config import Settings
-from stock_scanner.quality import CompanyQuality, rate_quality
+from stock_scanner.quality import CompanyQuality, DatedQuality, QualityForScan, rate_quality
 from stock_scanner.storage.company_store import CompanySnapshot, CompanyStore, FetchFailure
+from stock_scanner.texts import (
+    NO_FIGURES_TEXT,
+    NO_WEIGHT_TEXT,
+    few_figures_text,
+    old_figures_text,
+)
 
 
 @dataclass(frozen=True)
@@ -18,10 +24,12 @@ class PresetQuality:
     Attributes:
         snapshots: The snapshot of every member that has one recent enough to be used.
         ratings: The rating of every member, also of those without a snapshot.
+        reasons: Why the members without a rating have none, as a sentence.
     """
 
     snapshots: dict[str, CompanySnapshot]
     ratings: dict[str, CompanyQuality]
+    reasons: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -65,16 +73,87 @@ def preset_quality(
             are figures that were too old by then.
     """
     day: date = moment.astimezone(UTC).date()
+    return _rate(store.newest_snapshots(day), sectors, settings, moment)
+
+
+def scan_quality(
+    store: CompanyStore,
+    sectors: Mapping[str, str],
+    settings: Settings,
+    moment: datetime,
+    earlier: date | None,
+) -> QualityForScan:
+    """Return the quality ratings of a scan, and those that its changes are measured from.
+
+    On the earlier date a stock counts with its newest snapshot of that time. If it had
+    none yet, its earliest one counts: figures change slowly, and without this rule every
+    stock's rating would jump on the day of its first download.
+    `CHANGE_TEXT` in `stock_scanner/texts.py` says so on the screens.
+
+    Args:
+        store: Holds the snapshots.
+        sectors: The sector of every member of the preset, by ticker.
+        settings: Application settings.
+        moment: The time of the scan.
+        earlier: The date that changes are measured from; None if there is none.
+    """
+    now = preset_quality(store, sectors, settings, moment)
+    current = {
+        ticker: DatedQuality(now.ratings[ticker], snapshot.fetched_at, snapshot.periods)
+        for ticker, snapshot in now.snapshots.items()
+    }
+    if earlier is None:
+        return QualityForScan(current, {}, now.reasons)
+    snapshots = {
+        **store.earliest_snapshots(moment.astimezone(UTC).date()),
+        **store.newest_snapshots(earlier),
+    }
+    past = _rate(snapshots, sectors, settings, datetime.combine(earlier, time.max, UTC))
+    ratings = {ticker: entry.rating for ticker, entry in past.ratings.items()}
+    return QualityForScan(
+        current,
+        {ticker: rating for ticker, rating in ratings.items() if rating is not None},
+        now.reasons,
+    )
+
+
+def _rate(
+    stored: Mapping[str, CompanySnapshot],
+    sectors: Mapping[str, str],
+    settings: Settings,
+    moment: datetime,
+) -> PresetQuality:
+    """Rate a preset from one snapshot per stock; those too old at the moment are ignored."""
     snapshots = {
         ticker: snapshot
-        for ticker, snapshot in store.newest_snapshots(day).items()
+        for ticker, snapshot in stored.items()
         if ticker in sectors and _is_usable(snapshot, settings, moment)
     }
     figures = {
         ticker: snapshots[ticker].figures if ticker in snapshots else {} for ticker in sectors
     }
     losses = {ticker for ticker, entry in snapshots.items() if has_loss(entry.fundamentals)}
-    return PresetQuality(snapshots, rate_quality(figures, sectors, settings.quality, losses))
+    ratings = rate_quality(figures, sectors, settings.quality, losses)
+    reasons = {
+        ticker: _reason(rating, stored.get(ticker), ticker in snapshots, settings)
+        for ticker, rating in ratings.items()
+        if rating.rating is None
+    }
+    return PresetQuality(snapshots, ratings, reasons)
+
+
+def _reason(
+    quality: CompanyQuality, snapshot: CompanySnapshot | None, is_usable: bool, settings: Settings
+) -> str:
+    """Return why a company has no quality rating. The only place that decides it."""
+    if snapshot is None:
+        return NO_FIGURES_TEXT
+    if not is_usable:
+        return old_figures_text(snapshot.fetched_at.date(), settings.company.max_age_days)
+    needed = settings.quality.min_figures
+    if quality.available < needed:
+        return few_figures_text(quality.available, quality.total, needed)
+    return NO_WEIGHT_TEXT
 
 
 def figures_coverage(

@@ -148,7 +148,8 @@ export function StockTable<T extends ScanRow | ExcludedStock>({
           {table.getHeaderGroups().map((group) => (
             <tr key={group.id} aria-rowindex={1}>
               {group.headers.map((header) => {
-                const { className, sortBy } = header.column.columnDef.meta ?? {}
+                const { className, sortBy, note } =
+                  header.column.columnDef.meta ?? {}
                 const order = sorting[0]?.id === header.id ? sorting[0] : null
                 const isSortable = sortBy !== undefined && onSort
                 const name = <table.FlexRender header={header} />
@@ -167,28 +168,39 @@ export function StockTable<T extends ScanRow | ExcludedStock>({
                         : undefined
                     }
                     className={cn(
-                      "sticky top-0 z-10 border-b bg-background px-2 text-left font-medium",
+                      "sticky top-0 z-10 border-b bg-background px-1.5 text-left font-medium",
                       className
                     )}
                   >
                     {isSortable ? (
                       <button
                         type="button"
-                        className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-xs text-left hover:underline"
+                        className="max-w-full cursor-pointer rounded-xs text-left leading-4 whitespace-nowrap hover:underline"
                         onClick={() => {
                           onSort(header.id)
                         }}
                       >
-                        {name}
-                        {order !== null &&
-                          (order.desc ? (
-                            <ArrowDown
-                              aria-hidden
-                              className="size-3 shrink-0"
-                            />
-                          ) : (
-                            <ArrowUp aria-hidden className="size-3 shrink-0" />
-                          ))}
+                        {/* The arrow is on the first line: a note may fill the column. */}
+                        <span className="flex items-center gap-1">
+                          {name}
+                          {order !== null &&
+                            (order.desc ? (
+                              <ArrowDown
+                                aria-hidden
+                                className="size-3 shrink-0"
+                              />
+                            ) : (
+                              <ArrowUp
+                                aria-hidden
+                                className="size-3 shrink-0"
+                              />
+                            ))}
+                        </span>
+                        {note !== undefined && (
+                          <span className="block text-[11px] font-normal text-muted-foreground">
+                            {note}
+                          </span>
+                        )}
                       </button>
                     ) : (
                       name
@@ -255,7 +267,7 @@ function StockRowContent<T extends ScanRow | ExcludedStock>({
         <td
           key={cell.id}
           className={cn(
-            "overflow-hidden border-b px-2 py-0",
+            "overflow-hidden border-b px-1.5 py-0",
             isSelected && "first:shadow-[inset_2px_0_0_var(--color-ring)]",
             cell.column.columnDef.meta?.className
           )}

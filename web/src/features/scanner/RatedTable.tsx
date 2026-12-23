@@ -2,14 +2,16 @@ import { type ColumnDef } from "@tanstack/react-table"
 import { type ReactNode, type RefObject, useMemo } from "react"
 
 import type { Meta, Scan, ScanRow } from "@/api/types"
-import { formatPrice } from "@/lib/format"
+import { RatingChip } from "@/components/RatingChip"
+import { DASH, formatPrice } from "@/lib/format"
 
+import { EarningsTag } from "./EarningsTag"
 import { RatingWithChange } from "./RatingWithChange"
 import { SignalTags } from "./SignalTags"
 import { StockName } from "./StockName"
 import { StockTable } from "./StockTable"
 import { features } from "./tableFeatures"
-import { rankedBy, type ScannerView, sortedBy } from "./view"
+import { isSortColumn, rankedBy, type ScannerView, sortedBy } from "./view"
 
 interface RatedTableProps {
   scan: Scan
@@ -56,7 +58,7 @@ export function RatedTable({
       onSort={(id) => {
         const variant = meta.variants.find((entry) => entry.id === id)
         if (variant) onChange(rankedBy(view, variant.id))
-        else if (id === "ticker" || id === "sector" || id === "close") {
+        else if (isSortColumn(id)) {
           onChange(sortedBy(view, id))
         }
       }}
@@ -84,7 +86,7 @@ function ratedColumns(
       accessorFn: (row) => row.ratings[rankBy].rank,
       cell: ({ row }) => row.original.ratings[rankBy].rank,
       meta: {
-        className: "w-12 text-right text-muted-foreground tabular-nums",
+        className: "w-11 text-right text-muted-foreground tabular-nums",
       },
     },
     {
@@ -93,7 +95,11 @@ function ratedColumns(
       accessorKey: "ticker",
       sortFn: "text",
       cell: ({ row }) => (
-        <StockName ticker={row.original.ticker} name={row.original.name} />
+        <StockName
+          ticker={row.original.ticker}
+          name={row.original.name}
+          flag={<EarningsTag earnings={row.original.earnings} meta={meta} />}
+        />
       ),
       // Takes what the others leave. In a table with more room than the names need, all
       // columns have a width and share the rest in proportion.
@@ -110,7 +116,7 @@ function ratedColumns(
         </div>
       ),
       meta: {
-        className: "hidden w-42 @4xl:table-cell",
+        className: "hidden w-41 @4xl:table-cell",
         sortBy: "sector",
       },
     },
@@ -121,7 +127,7 @@ function ratedColumns(
       sortFn: "basic",
       cell: ({ row }) => formatPrice(row.original.close),
       meta: {
-        className: "w-18 text-right tabular-nums",
+        className: "w-17 text-right tabular-nums",
         sortBy: "close",
       },
     },
@@ -129,11 +135,10 @@ function ratedColumns(
       ({ id, name }): ColumnDef<typeof features, ScanRow> => ({
         id,
         header: () => (
-          <span className="leading-4 whitespace-nowrap">
+          <span
+            title={`Buy rating by ${name}, and its change over ${sessions} sessions`}
+          >
             {name}
-            <span className="block text-[11px] font-normal text-muted-foreground">
-              {sessions}-session change
-            </span>
           </span>
         ),
         // The ranks are in the order of the ratings and equal for equal ratings.
@@ -144,18 +149,69 @@ function ratedColumns(
             label={name}
             rating={row.original.ratings[id]}
             sessions={sessions}
+            meta={meta}
+            timingOnlyReason={row.original.timing_only_reason}
           />
         ),
-        meta: { className: "w-30", sortBy: "rating" },
+        meta: {
+          className: "w-27",
+          sortBy: "rating",
+          note: "buy rating, change",
+        },
       })
     ),
+    {
+      id: "quality",
+      header: () => (
+        <span title={meta.quality.description}>{meta.quality.name}</span>
+      ),
+      accessorFn: (row) => row.quality?.rating ?? undefined,
+      sortFn: "basic",
+      // In both directions: they are not the worst, they are unknown.
+      sortUndefined: "last",
+      cell: ({ row }) => <QualityCell row={row.original} meta={meta} />,
+      meta: { className: "w-18", sortBy: "quality", note: "figures" },
+    },
     {
       id: "signals",
       header: "Signals",
       cell: ({ row }) => (
         <SignalTags signals={meta.signals} active={row.original.signals} />
       ),
-      meta: { className: "hidden w-53 @2xl:table-cell" },
+      meta: { className: "hidden w-52 @3xl:table-cell" },
     },
   ]
+}
+
+/** The quality rating and how many figures it is made of; a dash without any. */
+function QualityCell({ row, meta }: { row: ScanRow; meta: Meta }) {
+  const { quality } = row
+  if (quality?.rating == null) {
+    return (
+      <span
+        role="img"
+        aria-label={`${meta.quality.name}: not available`}
+        title={row.timing_only_reason ?? undefined}
+        className="inline-block w-8 text-center text-muted-foreground"
+      >
+        {DASH}
+      </span>
+    )
+  }
+  const { available, total } = quality
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <RatingChip
+        label={meta.quality.name}
+        value={quality.rating}
+        color={quality.color}
+      />
+      <span
+        title={`${available} of ${total} figures available`}
+        className="text-xs text-muted-foreground tabular-nums"
+      >
+        {available}/{total}
+      </span>
+    </span>
+  )
 }

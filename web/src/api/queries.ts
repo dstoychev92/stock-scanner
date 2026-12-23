@@ -19,6 +19,8 @@ const keys = {
   latestBacktest: ["backtest", "latest"],
   status: ["scan-status"],
   charts: ["chart"],
+  news: ["news"],
+  companyStatus: ["company-status"],
   runScan: ["run-scan"],
 }
 
@@ -65,6 +67,25 @@ export function useChart(ticker: string, range: ChartRange) {
   })
 }
 
+/** The newest stored news of a stock, at most `limit` items. */
+export function useNews(ticker: string, limit: number) {
+  return useQuery({
+    queryKey: [...keys.news, ticker, limit],
+    queryFn: ({ signal }) => api.news(ticker, limit, signal),
+    // The items stay while more are loaded, but never those of another stock.
+    placeholderData: (previous) =>
+      previous?.ticker === ticker ? previous : undefined,
+  })
+}
+
+/** How complete and how old the stored company figures are. */
+export function useCompanyStatus() {
+  return useQuery({
+    queryKey: keys.companyStatus,
+    queryFn: ({ signal }) => api.companyStatus(signal),
+  })
+}
+
 /** The status of the daily pipeline, asked for every second while it runs. */
 export function useScanStatus() {
   const queryClient = useQueryClient()
@@ -73,12 +94,17 @@ export function useScanStatus() {
     queryFn: async ({ signal }) => {
       const before = queryClient.getQueryData<ScanStatus>(keys.status)
       const status = await api.scanStatus(signal)
-      if (before && status.run_id !== null && status.run_id !== before.run_id) {
-        // A new scan was stored: the old scan, backtest and charts are out of date.
-        void queryClient.invalidateQueries({ queryKey: keys.latestScan })
-        void queryClient.invalidateQueries({ queryKey: keys.latestBacktest })
-        void queryClient.invalidateQueries({ queryKey: keys.charts })
+      const isNew = (id: "run_id" | "backtest_run_id") =>
+        before && status[id] !== null && status[id] !== before[id]
+      const reload = (...outdated: string[][]) => {
+        for (const queryKey of outdated) {
+          void queryClient.invalidateQueries({ queryKey })
+        }
       }
+      // A run can store a second scan, with the company figures that it downloaded.
+      if (isNew("run_id")) reload(keys.latestScan, keys.charts, keys.news)
+      if (isNew("backtest_run_id")) reload(keys.latestBacktest)
+      if (before && before.state !== status.state) reload(keys.companyStatus)
       return status
     },
     staleTime: 0,
@@ -87,7 +113,7 @@ export function useScanStatus() {
   })
 }
 
-/** Starts the daily pipeline: update the prices, rate all stocks, store the result. */
+/** Starts the daily pipeline: prices, ratings, company data. */
 export function useRunScan() {
   const queryClient = useQueryClient()
   return useMutation({

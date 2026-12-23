@@ -9,13 +9,23 @@ import sqlite3
 from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime
 from pathlib import Path
+from typing import Any
 
 from stock_scanner.backtest.result import BacktestDefinition, BacktestResult, Regime, Statistic
 from stock_scanner.backtest.stats import Summary
 from stock_scanner.backtest.subjects import Subject, SubjectKind
+from stock_scanner.company.figures import FigureScope, ReportingPeriods
 from stock_scanner.market_conditions import MarketDay
+from stock_scanner.quality import CompanyQuality, DatedQuality, FigureScore
 from stock_scanner.rating import TimingVariant
-from stock_scanner.scan import ExcludedStock, ScanCounts, ScanResult, ScanRow, StockRating
+from stock_scanner.scan import (
+    ExcludedStock,
+    NextEarnings,
+    ScanCounts,
+    ScanResult,
+    ScanRow,
+    StockRating,
+)
 from stock_scanner.storage.sqlite import insert_rows, open_database
 
 # The rules for changing these steps are in `open_database`.
@@ -168,6 +178,17 @@ CREATE TABLE company_news (
 );
 
 CREATE INDEX company_news_by_date ON company_news (ticker, published_at);
+""",
+    # The parts of the buy ratings, company quality and the next earnings report. Rows
+    # stored before this step have none: their ratings are timing-only.
+    """
+ALTER TABLE scan_results ADD COLUMN all_groups_timing_points REAL;
+ALTER TABLE scan_results ADD COLUMN all_groups_quality_points REAL;
+ALTER TABLE scan_results ADD COLUMN best_entry_timing_points REAL;
+ALTER TABLE scan_results ADD COLUMN best_entry_quality_points REAL;
+ALTER TABLE scan_results ADD COLUMN quality TEXT;
+ALTER TABLE scan_results ADD COLUMN earnings TEXT;
+ALTER TABLE scan_results ADD COLUMN timing_only_reason TEXT;
 """,
 ]
 
@@ -354,7 +375,8 @@ class AppStore:
 
 
 def _to_json(value: object) -> str:
-    return json.dumps(value, allow_nan=False)
+    """Write a value as JSON; dates and times in it become ISO texts."""
+    return json.dumps(value, allow_nan=False, default=lambda moment: moment.isoformat())
 
 
 def _row_columns(row: ScanRow) -> dict[str, object]:
@@ -374,6 +396,9 @@ def _row_columns(row: ScanRow) -> dict[str, object]:
         "group_scores": _to_json(row.group_scores),
         "signals": _to_json(row.signals),
         "details": _to_json(row.details),
+        "quality": None if row.quality is None else _to_json(asdict(row.quality)),
+        "timing_only_reason": row.timing_only_reason,
+        "earnings": None if row.earnings is None else _to_json(asdict(row.earnings)),
     }
 
 
@@ -439,7 +464,31 @@ def _to_scan_row(row: sqlite3.Row) -> ScanRow:
         group_scores=json.loads(row["group_scores"]),
         signals=json.loads(row["signals"]),
         details=json.loads(row["details"]),
+        quality=None if row["quality"] is None else _to_quality(json.loads(row["quality"])),
+        timing_only_reason=row["timing_only_reason"],
+        earnings=None if row["earnings"] is None else _to_earnings(json.loads(row["earnings"])),
     )
+
+
+def _to_quality(document: dict[str, Any]) -> DatedQuality:
+    quality, periods = document["quality"], document["periods"]
+    figures = {
+        name: FigureScore(**{**entry, "scope": entry["scope"] and FigureScope(entry["scope"])})
+        for name, entry in quality["figures"].items()
+    }
+    return DatedQuality(
+        quality=CompanyQuality(**{**quality, "figures": figures}),
+        fetched_at=datetime.fromisoformat(document["fetched_at"]),
+        periods=ReportingPeriods(**{name: _to_day(day) for name, day in periods.items()}),
+    )
+
+
+def _to_earnings(document: dict[str, Any]) -> NextEarnings:
+    return NextEarnings(**{**document, "date": _to_day(document["date"])})
+
+
+def _to_day(text: str | None) -> date | None:
+    return None if text is None else date.fromisoformat(text)
 
 
 def _to_rating(row: sqlite3.Row, variant: TimingVariant) -> StockRating:
@@ -452,6 +501,8 @@ def _to_rating(row: sqlite3.Row, variant: TimingVariant) -> StockRating:
         buy_change=row[f"{variant}_buy_change"],
         contributions=None if contributions is None else json.loads(contributions),
         entry_group=row[f"{variant}_entry_group"],
+        timing_points=row[f"{variant}_timing_points"],
+        quality_points=row[f"{variant}_quality_points"],
     )
 
 

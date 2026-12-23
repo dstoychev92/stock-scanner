@@ -1,5 +1,6 @@
 import type { Meta, Rating, ScanRow } from "@/api/types"
 import { Hint } from "@/components/Hint"
+import { ScoreBar } from "@/components/ScoreBar"
 import { formatPoints, formatScore } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -8,11 +9,11 @@ interface RatingBreakdownProps {
   meta: Meta
 }
 
-/** The scores of the signal groups with their signals, and how the ratings follow. */
+/** The scores of the signal groups with their signals, and how the timing ratings follow. */
 export function RatingBreakdown({ row, meta }: RatingBreakdownProps) {
   return (
-    <section aria-label="Rating breakdown" className="flex flex-col gap-2">
-      <h3 className="font-semibold">Breakdown</h3>
+    <section aria-label="Timing breakdown" className="flex flex-col gap-2">
+      <h3 className="font-semibold">Timing breakdown</h3>
       <ul className="divide-y border-y">
         {meta.signal_groups.map((group) => (
           <li key={group.id} className="flex flex-col gap-0.5 py-1">
@@ -70,12 +71,7 @@ function GroupScore({ name, score }: { name: string; score: number | null }) {
   return (
     <div className="flex items-center gap-2">
       <span className="w-28 shrink-0">{name}</span>
-      <span aria-hidden className="h-1.5 flex-1 rounded-xs bg-muted">
-        <span
-          className="block h-full rounded-xs bg-muted-foreground"
-          style={{ width: `${score ?? 0}%` }}
-        />
-      </span>
+      <ScoreBar score={score} />
       <span className="w-8 text-right font-medium tabular-nums">
         {formatScore(score)}
       </span>
@@ -89,7 +85,7 @@ interface RatingSumProps {
   meta: Meta
 }
 
-/** One line: the rating as the sum of the points that its parts add. */
+/** One line: the timing rating as the sum of the points that its parts add. */
 function RatingSum({ name, rating, meta }: RatingSumProps) {
   const { contributions, entry_group: entryGroup } = rating
   if (contributions === null) {
@@ -108,7 +104,7 @@ function RatingSum({ name, rating, meta }: RatingSumProps) {
     <div className="text-xs">
       <p className="tabular-nums">
         <span className="font-medium">
-          {name} {formatPoints(rating.timing)}
+          {name}, timing {formatPoints(rating.timing)}
         </span>{" "}
         ={" "}
         {Object.entries(contributions)

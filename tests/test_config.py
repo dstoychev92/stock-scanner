@@ -56,6 +56,8 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "[backtest.weight_study]\nwalk_forward_first_year = 1\n",
         "[backtest.weight_study]\nsplit_date = 'soon'\n",
         "[quality]\nmin_group_size = 0\n",
+        "[quality]\nmin_figures = 0\n",
+        "[quality]\nmin_figures = 10\n",
         "[quality.weights]\nunknown = 1\n",
         "[quality.weights]\nrevenue_growth = 0\nearnings_growth = 0\noperating_margin = 0\n"
         "free_cash_flow = 0\ndebt = 0\npe = 0\nearnings_surprise = 0\ngrowth_consistency = 0\n"

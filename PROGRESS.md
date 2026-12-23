@@ -10,13 +10,12 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
 | 2 | Signals, score and a plain results table | Done and approved (2026-12-23), pull requests 2 to 5; layout for 1600 px in 6 |
 | 9b | Alerts for held stocks (added by the user, see below) | Not started |
-| 3 | Backtest statistics | Done (2026-12-23) in pull requests 7 to 9, waiting for the user's approval. The weight study found no weights that hold up (see "Stage 3c") |
-| 4 to 14 | See "Build stages" in the brief | Not started |
+| 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
+| 4 | Fundamentals, earnings dates and news for the top 20 | Done (2026-12-23) in pull requests 10 and 11, waiting for the user's approval |
+| 5 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the user's decision on how to go on after the weight study (no
-candidate passed; both ratings stay marked "Not confirmed by the backtest"),
-then stage 4 (fundamentals and the quality score; needs a Finnhub key in
-`.env`).
+Next step: wait for the user's approval of stage 4, then stage 5 (explanation
+step with the Claude API; needs `ANTHROPIC_API_KEY` in `.env`).
 
 ## Decisions
 
@@ -380,6 +379,88 @@ with plain pandas (identical).
 Limits: 2023 to 2026 is not a pristine test (full-period results were seen
 before the study was designed); no significance measure; rank correlation
 counts every band equally; the study needs about 3.5 GB of memory.
+
+## Stage 4: company data, quality rating, earnings dates and news (done)
+
+Decided by the user: the top stocks that get earnings dates and news are the
+top 20 of each of the two ratings (20 to 40 stocks); each company figure
+becomes a 0 to 100 score by its rank among the other companies, not by fixed
+limits. The Finnhub key is in `.env` (never committed, sent only in a request
+header).
+
+Python: `api_keys.py`, `company/` (`provider`, `finnhub_provider`,
+`rate_limit`, `figures`, `refresh`, `enrich`, `earnings`, `overview`,
+`texts`), `quality.py`, `storage/company_store.py`, `texts.py`; the scan
+combines timing with quality (`rate_scan`, repeatable without prices); the
+pipeline has the phases prices, rating, earnings dates and news, backtest,
+company figures, second rating. Commands: `company update`, `status`, `show`,
+`enrich`; `scan run --no-company`. API: quality, earnings and parts per stock,
+`/api/stocks/{ticker}/news`, `/api/company/status`, phases and notices in the
+job status. Web: buy rating chips, Quality column, EARN tag, and in the
+details the rating lines, company quality, earnings and news.
+
+Definitions:
+
+- Nine figures: revenue growth, earnings growth, operating margin, free cash
+  flow sign, debt level (total debt to total assets), price to earnings
+  against the sector, latest earnings surprise, growth consistency over five
+  years, valuation against the stock's own five-year range.
+- Score of a figure: 100 x (lower values + half the equal ones) / (companies
+  - 1); margin, cash flow sign, debt and P/E are ranked within the sector
+  (whole preset if the sector has fewer than 10 values), the rest over the
+  preset. A company with a loss ranks last in its group on P/E instead of
+  having no value.
+- Quality = average of the available scores; at least 5 of 9 figures are
+  needed (`[quality] min_figures`), otherwise the stock is timing-only and
+  says why. Figures older than 21 days are not used; they are refreshed when
+  7 days old.
+- Buy rating = 0.6 x timing + 0.4 x quality per variant; ranks use it. The
+  5-session change uses the quality known on the earlier day; for a stock
+  whose figures were first downloaded later, the first ones count.
+- EARN: next known report within 5 sessions after the scan date. "No date
+  known" is not "none soon".
+- Snapshots of figures are append-only: they are the app's own point-in-time
+  record, because the free plan has no history of fundamentals.
+- The backtest covers the timing part only; every check next to a buy rating
+  says so.
+- Without a key, or when Finnhub fails, the run completes with notices.
+
+What Finnhub really does: 60 calls a minute; the market-wide earnings
+calendar is capped at 1,500 entries (dropping the nearest dates), lists one
+share class per company and has gaps (about 60 of 1,502 stocks without a
+date); news stops at about 250 items per call and is matched loosely by
+ticker (a Litecoin headline under LTC Properties); a wrong key answers 401, a
+symbol outside the plan 403; for a loss `peTTM` is null and `epsTTM` negative.
+
+Real data (2026-12-23): all 1,502 stocks downloaded in 54 minutes, none
+failed. 1,037 have nine figures, 446 seven or eight, 19 six or fewer; 7 have
+fewer than five (2 of them rated stocks). Quality: median 51, half between 41
+and 59, range 5.5 to 80.6 after the minimum. 162 companies make a loss
+(median quality 31 against 53). Top 20: 15 of 20 stay in each rating; HNI
+falls from 1st to 19th and 16th, LTC is first in both.
+
+Verified: 717 Python tests and 124 web tests pass; no test calls the network.
+Two quality ratings and two buy ratings recomputed by hand; over all 1,320
+stocks the two parts add up to the buy rating. The lead looked at the real
+data at 1600 x 900 (table, rating lines, quality table, earnings, news). The
+key was searched for in every file and commit: not present.
+
+Known weaknesses:
+
+- Extreme figures from tiny bases (earnings surprise against an estimate
+  near zero, growth from a tiny base) score near 100 or 0; ranking limits but
+  does not remove their effect.
+- The free cash flow sign has two values and puts large banks near the
+  bottom of Financials.
+- Earnings growth is missing when earnings changed sign.
+- A timing-only stock competes with its timing rating alone, which is an
+  advantage at the top of the list (2 rated stocks today, both near the
+  bottom).
+- The EARN tag was seen only with made-up dates: no real stock reported
+  within 5 sessions of the scan date.
+- News matching by ticker is loose; this matters for stage 5.
+- The refresh inside a real "Run scan" from the app has run only with fake
+  sources; the real download ran through `company update`.
 
 ## Added by the user after the brief
 

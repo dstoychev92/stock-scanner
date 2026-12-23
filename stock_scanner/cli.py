@@ -12,7 +12,7 @@ import pandas as pd
 from stock_scanner.analysis import ScanError
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.server import serve
-from stock_scanner.api_keys import ApiKeyError, read_api_key
+from stock_scanner.api_keys import ApiKeyError
 from stock_scanner.backtest.result import BacktestResult, BandMeasure, Regime, Statistic
 from stock_scanner.backtest.subjects import (
     BASELINE,
@@ -43,16 +43,19 @@ from stock_scanner.backtest.weight_study import (
 )
 from stock_scanner.company.enrich import EnrichReport, enrich_stocks, select_top_stocks
 from stock_scanner.company.figures import FIGURES, PE_FIGURE, SCOPE_NAMES, FigureScope, FigureUnit
-from stock_scanner.company.finnhub_provider import KEY_NAME, FinnhubProvider
 from stock_scanner.company.overview import PresetQuality, figures_coverage, preset_quality
-from stock_scanner.company.provider import CompanyDataProvider, NewsItem
+from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.refresh import RefreshReport, refresh_figures, utc_now
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.logging_setup import setup_logging
 from stock_scanner.numeric import rounded
 from stock_scanner.pipeline import (
+    PHASE_NAMES,
+    JobPhase,
+    PipelineObserver,
     backtest_cached_prices,
+    make_company_provider,
     make_price_provider,
     preset_tickers,
     run_pipeline,
@@ -65,11 +68,19 @@ from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport
 from stock_scanner.quality import CompanyQuality, FigureScore
 from stock_scanner.rating import DEFAULT_VARIANT, VARIANTS, TimingVariant
-from stock_scanner.scan import ScanResult, StockRating, rating_ranks, sort_rows
+from stock_scanner.scan import (
+    NextEarnings,
+    ScanResult,
+    ScanRow,
+    StockRating,
+    rating_ranks,
+    sort_rows,
+)
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, EARNINGS_FLAG, QUALITY_NAME
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
@@ -85,15 +96,6 @@ def main(arguments: Sequence[str] | None = None) -> int:
 def make_member_list_source(settings: Settings) -> MemberListSource:
     """Create the source of index member lists; tests replace this function."""
     return WikipediaSource(settings.universe.refresh)
-
-
-def make_company_provider(settings: Settings) -> CompanyDataProvider:
-    """Create the source of company data; tests replace this function.
-
-    Raises:
-        ApiKeyError: If its key is not set.
-    """
-    return FinnhubProvider(settings.company.finnhub, read_api_key(KEY_NAME))
 
 
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
@@ -123,9 +125,14 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     show.set_defaults(command=_signals_show)
 
     scan = groups.add_parser("scan", help="daily scan").add_subparsers(required=True)
-    run = scan.add_parser("run", help="update prices, rate all stocks and store the result")
+    run = scan.add_parser(
+        "run", help="update prices, rate all stocks, store the result, update company data"
+    )
     run.add_argument("--preset", choices=sorted(settings.universe.presets))
     run.add_argument("--no-update", action="store_true", help="use the cached prices as they are")
+    run.add_argument(
+        "--no-company", action="store_true", help="download no company figures, dates or news"
+    )
     run.set_defaults(command=_scan_run)
     stored = scan.add_parser("show", help="show a stored scan")
     stored.add_argument("--top", type=int, default=settings.cli.scan_top, help="stocks to list")
@@ -350,33 +357,59 @@ def _print_signals(ticker: str, signals: UniverseSignals, failed: Sequence[str])
 
 
 def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
-    def print_update(report: UpdateReport) -> None:
-        _print_report(report, settings.cli.status_detail_limit)
-        print()
-
     try:
         outcome = run_pipeline(
             settings,
             None if options.no_update else make_price_provider(settings),
+            company=None if options.no_company else make_company_provider,
             preset=options.preset,
             directory=UNIVERSE_DIR,
-            on_progress=_print_progress,
-            on_updated=print_update,
+            observer=_PipelinePrinter(settings),
         )
     except ScanError as error:
         print(f"No scan: {error}. Run 'prices update' first.")
         return 1
-    result = outcome.scan
-    print(f"Stored as run {outcome.run_id}.")
-    _print_scan_header(result)
-    counts = result.counts
-    print(f"Stocks: {counts.members}, rated: {counts.eligible}, excluded: {counts.excluded}")
-    for reason, count in counts.excluded_by_reason.items():
-        print(f"  {reason:<13} {count:>5}")
-    _print_scan_table(result, DEFAULT_VARIANT, settings.cli.scan_top)
-    print(f"\nBacktest stored as run {outcome.backtest_run_id}. See 'backtest show'.")
+    if options.no_company:
+        print("Company figures, earnings dates and news were not downloaded (--no-company).")
     # After an unsuccessful update the exit code tells a scheduler to try again.
     return 1 if outcome.update is not None and outcome.update.unsuccessful else 0
+
+
+class _PipelinePrinter(PipelineObserver):
+    """Prints what the pipeline does."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._print_progress = _print_progress
+
+    def phase_started(self, phase: JobPhase) -> None:
+        print(f"{PHASE_NAMES[phase]} ...", flush=True)
+        company = phase in (JobPhase.ENRICHING, JobPhase.REFRESHING_FIGURES)
+        step = self._settings.cli.company_progress_step
+        self._print_progress = _progress_every(step) if company else _print_progress
+
+    def progress(self, done: int, total: int) -> None:
+        self._print_progress(done, total)
+
+    def prices_updated(self, report: UpdateReport) -> None:
+        _print_report(report, self._settings.cli.status_detail_limit)
+        print()
+
+    def scan_stored(self, run_id: int, scan: ScanResult) -> None:
+        print(f"Stored as run {run_id}.")
+        _print_scan_header(scan)
+        counts = scan.counts
+        print(f"Stocks: {counts.members}, rated: {counts.eligible}, excluded: {counts.excluded}")
+        for reason, count in counts.excluded_by_reason.items():
+            print(f"  {reason:<13} {count:>5}")
+        _print_scan_table(scan, DEFAULT_VARIANT, self._settings.cli.scan_top)
+        print()
+
+    def backtest_stored(self, run_id: int) -> None:
+        print(f"Backtest stored as run {run_id}. See 'backtest show'.")
+
+    def noticed(self, notice: str) -> None:
+        print(f"NOTE: {notice}")
 
 
 def _scan_show(settings: Settings, options: argparse.Namespace) -> int:
@@ -401,26 +434,56 @@ def _print_scan_header(result: ScanResult) -> None:
     print(f"Market conditions: {score}. {market.text}")
     print(f"MKT flag (index above its long-term average): {flag}")
     if result.timing_only:
-        print("Ratings are timing-only: no fundamentals are loaded yet.")
+        print(ALL_TIMING_ONLY_TEXT)
+    elif result.timing_only_count:
+        print(
+            f"Timing only, without a quality rating: {result.timing_only_count} of "
+            f"{len(result.rows)} rated stocks"
+        )
 
 
 def _print_scan_table(result: ScanResult, sort: TimingVariant, top: int) -> None:
     names = "  ".join(f"{VARIANTS[variant].name:>14}" for variant in TimingVariant)
-    print(f"\nSorted by {VARIANTS[sort].name}.", end=" ")
-    print(f"In brackets: change over {result.change_sessions} sessions.")
+    names += f"  {QUALITY_NAME:<11}  {'Next earnings':<24}"
+    print(f"\nBuy ratings, sorted by {VARIANTS[sort].name}.", end=" ")
+    print(
+        f"In brackets: change over {result.change_sessions} sessions, number of company figures, "
+        "sessions until the report."
+    )
     print(f"{'Rank':>4}  {'Ticker':<7} {'Name':<28} {'Sector':<24} {'Close':>10}  {names}  Signals")
     ranks = rating_ranks(result.rows, sort)
-    for row in sort_rows(result.rows, sort)[:top]:
+    shown = sort_rows(result.rows, sort)[:top]
+    for row in shown:
         ratings = "  ".join(f"{_rating_text(row.ratings[v]):>14}" for v in TimingVariant)
         print(
             f"{ranks[row.ticker]:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
-            f"{rounded(row.close, 2):>10,.2f}  {ratings}  {' '.join(row.signals)}"
+            f"{rounded(row.close, 2):>10,.2f}  {ratings}  {_quality_text(row):<11}  "
+            f"{_earnings_text(row.earnings):<24}  {' '.join(row.signals)}"
         )
+    for row in shown:
+        if row.timing_only_reason is not None:
+            print(f"{row.ticker} is timing only: {row.timing_only_reason}")
 
 
 def _rating_text(rating: StockRating) -> str:
     change = "-" if rating.buy_change is None else f"{rounded(rating.buy_change, 1):+.1f}"
     return f"{rounded(rating.buy, 1):.1f} ({change})"
+
+
+def _quality_text(row: ScanRow) -> str:
+    if row.quality is None or row.quality.quality.rating is None:
+        return "timing only"
+    quality = row.quality.quality
+    return f"{rounded(quality.rating, 1):.1f} ({quality.available}/{quality.total})"
+
+
+def _earnings_text(earnings: NextEarnings | None) -> str:
+    if earnings is None:
+        return "-"
+    if earnings.date is None:
+        return "not known"
+    flag = f"{EARNINGS_FLAG} " if earnings.soon else ""
+    return f"{flag}{earnings.date} ({earnings.sessions})"
 
 
 def _backtest_run(settings: Settings, options: argparse.Namespace) -> int:
@@ -825,7 +888,7 @@ def _company_show(settings: Settings, options: argparse.Namespace) -> int:
                 shown += 1
                 _print_quality(ticker, quality, member["sector"])
             else:
-                print("  No recent figures. Run 'company update'.")
+                print(f"  {quality.reasons[ticker]} Run 'company update'.")
             earnings = store.next_earnings(ticker, moment.date())
             print(f"  Next earnings: {earnings.date if earnings else 'not known'}")
             _print_news(store.news(ticker, settings.cli.company_news))
@@ -837,6 +900,8 @@ def _print_quality(ticker: str, quality: PresetQuality, sector: str) -> None:
     snapshot = quality.snapshots[ticker]
     score = "none" if rating.rating is None else f"{rounded(rating.rating, 1):.1f} of 100"
     print(f"  Quality rating: {score}, {rating.available} of {rating.total} figures available")
+    if ticker in quality.reasons:
+        print(f"  The buy rating is timing only. {quality.reasons[ticker]}")
     print(
         f"  Downloaded {snapshot.fetched_at:%Y-%m-%d}, latest quarter "
         f"{snapshot.periods.quarter or 'unknown'}, latest fiscal year "

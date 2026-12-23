@@ -7,7 +7,9 @@ import type {
   Backtest,
   Chart,
   ChartRange,
+  CompanyStatus,
   Meta,
+  News,
   Scan,
   ScanStatus,
 } from "./types"
@@ -63,6 +65,17 @@ export const api = {
         signal,
       })
     ),
+
+  news: (ticker: string, limit: number, signal?: AbortSignal): Promise<News> =>
+    answer(
+      client.GET("/api/stocks/{ticker}/news", {
+        params: { path: { ticker }, query: { limit } },
+        signal,
+      })
+    ),
+
+  companyStatus: (signal?: AbortSignal): Promise<CompanyStatus> =>
+    answer(client.GET("/api/company/status", { signal })),
 }
 
 async function answer<T>(

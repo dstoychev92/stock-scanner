@@ -1,26 +1,82 @@
-"""The daily pipeline: update the prices, rate all stocks, run the backtest, store both.
+"""The daily pipeline: prices, ratings, earnings dates and news, backtest, company figures.
 
 Used by the command line and by the web app's background job.
 """
 
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
+from enum import StrEnum
 from pathlib import Path
 
 from stock_scanner.analysis import UniverseAnalysis, analyse_universe
+from stock_scanner.api_keys import ApiKeyError, read_api_key
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.backtest.run import run_backtest
 from stock_scanner.backtest.weight_study import WeightStudy, run_weight_study
+from stock_scanner.company.earnings import next_earnings
+from stock_scanner.company.enrich import enrich_stocks, select_top_stocks
+from stock_scanner.company.finnhub_provider import KEY_NAME, FinnhubProvider
+from stock_scanner.company.overview import figures_coverage, scan_quality
+from stock_scanner.company.provider import CompanyDataProvider
+from stock_scanner.company.refresh import Clock, refresh_figures, utc_now
+from stock_scanner.company.texts import enrich_notice, no_key_text, refresh_notice
 from stock_scanner.config import Settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import ProgressCallback, UpdateReport, update_prices
 from stock_scanner.prices.yfinance_provider import YFinanceProvider
-from stock_scanner.scan import ScanResult, run_scan
+from stock_scanner.scan import ScanResult, change_date, rate_scan, run_scan, with_earnings
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
+
+CompanyProviderFactory = Callable[[Settings], CompanyDataProvider]
+
+
+class JobPhase(StrEnum):
+    """What a running pipeline is doing, in this order."""
+
+    UPDATING_PRICES = "updating_prices"
+    SCANNING = "scanning"
+    ENRICHING = "enriching"
+    BACKTESTING = "backtesting"
+    REFRESHING_FIGURES = "refreshing_figures"
+    RATING_AGAIN = "rating_again"
+
+
+PHASE_NAMES: dict[JobPhase, str] = {
+    JobPhase.UPDATING_PRICES: "Updating prices",
+    JobPhase.SCANNING: "Rating all stocks",
+    JobPhase.ENRICHING: "Downloading earnings dates and news",
+    JobPhase.BACKTESTING: "Testing past signals",
+    JobPhase.REFRESHING_FIGURES: "Downloading company figures",
+    JobPhase.RATING_AGAIN: "Rating again with the new figures",
+}
+
+
+class PipelineObserver:
+    """Is told what a run of the pipeline is doing. Override what is of interest."""
+
+    def phase_started(self, phase: JobPhase) -> None:
+        """A phase starts; phases with nothing to do are left out."""
+
+    def progress(self, done: int, total: int) -> None:
+        """So many of the stocks of the current phase are done."""
+
+    def prices_updated(self, report: UpdateReport) -> None:
+        """The price update has ended."""
+
+    def scan_stored(self, run_id: int, scan: ScanResult) -> None:
+        """A scan was stored; a run can store a second one with new company figures."""
+
+    def backtest_stored(self, run_id: int) -> None:
+        """The backtest was stored."""
+
+    def noticed(self, notice: str) -> None:
+        """Something about the company data was skipped or failed; in plain words."""
 
 
 @dataclass(frozen=True)
@@ -28,11 +84,12 @@ class PipelineResult:
     """What one run of the pipeline did.
 
     Attributes:
-        run_id: Id of the stored scan.
-        scan: The scan itself.
+        run_id: Id of the scan that was stored last.
+        scan: That scan.
         backtest_run_id: Id of the stored backtest.
         backtest: The backtest itself, as of the scan date.
         update: The report of the price update; None if the run had none.
+        notices: What was skipped or failed in the company phases, in plain words.
     """
 
     run_id: int
@@ -40,48 +97,172 @@ class PipelineResult:
     backtest_run_id: int
     backtest: BacktestResult
     update: UpdateReport | None
+    notices: list[str] = field(default_factory=list)
 
 
 def run_pipeline(
     settings: Settings,
     provider: PriceProvider | None,
     *,
+    company: CompanyProviderFactory | None = None,
     preset: str | None = None,
     directory: Path = UNIVERSE_DIR,
-    on_progress: ProgressCallback | None = None,
-    on_updated: Callable[[UpdateReport], None] | None = None,
+    observer: PipelineObserver | None = None,
+    now: Clock = utc_now,
 ) -> PipelineResult:
     """Update the prices of a preset, scan and backtest it, and store the results.
 
     After an unsuccessful update the cached prices are still worth a scan: its date
-    says how old they are, and `PipelineResult.update` tells what went wrong.
+    says how old they are, and `PipelineResult.update` tells what went wrong. Problems with
+    the company data never stop a run either; they become notices.
+
+    The scan is stored before the long download of company figures. If that brings new
+    figures, the same timing ratings are combined with them and stored as a second scan.
 
     The databases are opened and closed here, so this can run in any thread.
 
     Args:
         settings: Application settings.
         provider: The price source; None to use the cached prices as they are.
+        company: Creates the source of company data; None to download none.
         preset: Preset name; the configured one if omitted.
         directory: Folder with the member lists.
-        on_progress: Called during the update with the finished and total tickers.
-        on_updated: Called with the report after the update, before the scan starts.
+        observer: Is told how the run goes on.
+        now: Returns the current time.
 
     Raises:
         ScanError: If the cache does not hold what a scan needs.
     """
-    update = None
-    if provider is not None:
-        tickers = preset_tickers(settings, preset, directory=directory)
-        update = update_price_cache(settings, provider, tickers, on_progress)
-        if on_updated is not None:
-            on_updated(update)
-    analysis = _analyse(settings, preset, directory)
-    scan = run_scan(analysis, settings)
-    backtest = run_backtest(analysis, settings)
-    with closing(AppStore(settings.storage.app_db)) as store:
-        run_id = store.save_scan(scan)
-        backtest_run_id = store.save_backtest(backtest)
-    return PipelineResult(run_id, scan, backtest_run_id, backtest, update)
+    return _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now).run(
+        provider, company
+    )
+
+
+class _PipelineRun:
+    """One run of the pipeline: its phases, and what they share."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        preset: str | None,
+        directory: Path,
+        observer: PipelineObserver,
+        now: Clock,
+    ) -> None:
+        self._settings = settings
+        self._preset = preset
+        self._directory = directory
+        self._observer = observer
+        self._now = now
+        self._notices: list[str] = []
+        self._sectors: dict[str, str] = {}
+        self._changes_from: date | None = None
+
+    def run(
+        self, prices: PriceProvider | None, company: CompanyProviderFactory | None
+    ) -> PipelineResult:
+        update = None if prices is None else self._update_prices(prices)
+        self._observer.phase_started(JobPhase.SCANNING)
+        analysis = _analyse(self._settings, self._preset, self._directory)
+        self._sectors = analysis.members["sector"].to_dict()
+        self._changes_from = change_date(analysis, self._settings)
+        scan = self._rate(run_scan(analysis, self._settings))
+
+        source = None if company is None else self._company_provider(company)
+        if source is not None and not self._enrich(scan, source):
+            source = None
+        scan, run_id = self._store(scan)
+
+        self._observer.phase_started(JobPhase.BACKTESTING)
+        backtest = run_backtest(analysis, self._settings)
+        # Nothing below needs the prices, and they take more than a gigabyte.
+        del analysis
+        with closing(AppStore(self._settings.storage.app_db)) as store:
+            backtest_run_id = store.save_backtest(backtest)
+        self._observer.backtest_stored(backtest_run_id)
+
+        if source is not None and self._refresh_figures(source):
+            self._observer.phase_started(JobPhase.RATING_AGAIN)
+            scan, run_id = self._store(self._rate(scan))
+        return PipelineResult(run_id, scan, backtest_run_id, backtest, update, self._notices)
+
+    def _update_prices(self, provider: PriceProvider) -> UpdateReport:
+        self._observer.phase_started(JobPhase.UPDATING_PRICES)
+        tickers = preset_tickers(self._settings, self._preset, directory=self._directory)
+        update = update_price_cache(self._settings, provider, tickers, self._observer.progress)
+        self._observer.prices_updated(update)
+        return update
+
+    def _rate(self, scan: ScanResult) -> ScanResult:
+        """Combine the timing ratings of a scan with the company figures stored by now."""
+        moment = self._now()
+        with closing(CompanyStore(self._settings.storage.app_db)) as store:
+            quality = scan_quality(store, self._sectors, self._settings, moment, self._changes_from)
+        return rate_scan(scan, quality, self._settings.rating, moment)
+
+    def _store(self, scan: ScanResult) -> tuple[ScanResult, int]:
+        """Add the earnings dates known by now to a scan and store it."""
+        settings = self._settings
+        with closing(CompanyStore(settings.storage.app_db)) as store:
+            earnings = next_earnings(
+                store,
+                [row.ticker for row in scan.rows],
+                scan.scan_date,
+                settings.scan,
+                MarketCalendar(settings.market),
+            )
+        scan = with_earnings(scan, earnings)
+        with closing(AppStore(settings.storage.app_db)) as store:
+            run_id = store.save_scan(scan)
+        self._observer.scan_stored(run_id, scan)
+        return scan, run_id
+
+    def _company_provider(self, company: CompanyProviderFactory) -> CompanyDataProvider | None:
+        try:
+            return company(self._settings)
+        except ApiKeyError as error:
+            self._notice(no_key_text(str(error)))
+            return None
+
+    def _enrich(self, scan: ScanResult, provider: CompanyDataProvider) -> bool:
+        """Download earnings dates and news of the top stocks; return whether to go on."""
+        self._observer.phase_started(JobPhase.ENRICHING)
+        settings = self._settings.company
+        with closing(CompanyStore(self._settings.storage.app_db)) as store:
+            report = enrich_stocks(
+                select_top_stocks(scan, settings.enrich.top),
+                provider,
+                store,
+                settings,
+                now=self._now,
+                on_progress=self._observer.progress,
+            )
+        self._notice(enrich_notice(report))
+        return report.abort_reason is None
+
+    def _refresh_figures(self, provider: CompanyDataProvider) -> bool:
+        """Download the company figures that are due; return whether there are new ones."""
+        settings = self._settings
+        members = list(self._sectors)
+        with closing(CompanyStore(settings.storage.app_db)) as store:
+            if figures_coverage(store, members, settings, self._now()).due == 0:
+                return False
+            self._observer.phase_started(JobPhase.REFRESHING_FIGURES)
+            report = refresh_figures(
+                members,
+                provider,
+                store,
+                settings.company,
+                now=self._now,
+                on_progress=self._observer.progress,
+            )
+        self._notice(refresh_notice(report))
+        return report.fetched > 0
+
+    def _notice(self, notice: str | None) -> None:
+        if notice is not None:
+            self._notices.append(notice)
+            self._observer.noticed(notice)
 
 
 def backtest_cached_prices(
@@ -130,6 +311,24 @@ def _analyse(settings: Settings, preset: str | None, directory: Path) -> Univers
 def make_price_provider(settings: Settings) -> PriceProvider:
     """Create the price source that the application uses."""
     return YFinanceProvider(settings.prices.yfinance)
+
+
+def make_company_provider(settings: Settings) -> CompanyDataProvider:
+    """Create the source of company data that the application uses.
+
+    Raises:
+        ApiKeyError: If its key is not set.
+    """
+    return FinnhubProvider(settings.company.finnhub, read_api_key(KEY_NAME))
+
+
+def company_key_problem() -> str | None:
+    """Return why the source of company data has no usable key; None if it has one."""
+    try:
+        read_api_key(KEY_NAME)
+    except ApiKeyError as error:
+        return str(error)
+    return None
 
 
 def update_price_cache(

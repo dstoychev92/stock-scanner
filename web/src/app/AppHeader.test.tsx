@@ -1,11 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
-import type { Scan, ScanStatus } from "@/api/types"
+import type { CompanyStatus, Scan, ScanStatus } from "@/api/types"
 import {
   type Answer,
   apiDown,
+  COMPANY_STATUS,
   fakeApi,
   httpError,
   IDLE,
@@ -19,6 +20,7 @@ const RUNNING: ScanStatus = {
   ...IDLE,
   state: "running",
   phase: "updating_prices",
+  phase_name: "Updating prices",
 }
 const RUN = "POST /api/scan/run"
 const STATUS = "GET /api/scan/status"
@@ -147,7 +149,7 @@ it("runs a scan, shows its progress and then the new scan", async () => {
   })
   expect(bar).toHaveAttribute("value", "250")
 
-  status = { ...RUNNING, phase: "scanning" }
+  status = { ...RUNNING, phase: "scanning", phase_name: "Rating all stocks" }
   expect(await screen.findByText("Rating all stocks")).toBeVisible()
 
   scan = { ...SCAN, market: { ...SCAN.market, text: "A better market" } }
@@ -163,8 +165,103 @@ it("runs a scan, shows its progress and then the new scan", async () => {
   expect(runButton()).toBeEnabled()
 })
 
+it("loads the scan when it is stored, and again after the company figures", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let status: ScanStatus = { ...RUNNING }
+  let scan: Scan = SCAN
+  const company: CompanyStatus = {
+    ...COMPANY_STATUS,
+    notice: "Figures are due.",
+  }
+  let answerAgain = () => {}
+  const newCompany = new Promise<void>((resolve) => (answerAgain = resolve))
+  const named = (text: string) => ({
+    ...SCAN,
+    market: { ...SCAN.market, text },
+  })
+  fakeApi({
+    [LATEST]: () => ok(scan),
+    [STATUS]: () => ok(status),
+    "GET /api/company/status": async () => {
+      if (status.state === "running") return ok(company)
+      await newCompany
+      return ok(COMPANY_STATUS)
+    },
+  })
+  renderApp()
+  await screen.findByText(SCAN.market.text)
+  // What a scan would do is of no interest while one runs.
+  expect(screen.queryByText("Figures are due.")).toBeNull()
+
+  scan = named("The first scan")
+  status = {
+    ...RUNNING,
+    phase: "refreshing_figures",
+    phase_name: "Downloading company figures",
+    run_id: 1,
+    done: 25,
+    total: 1502,
+  }
+  expect(await screen.findByText("The first scan")).toBeVisible()
+  expect(
+    screen.getByRole("progressbar", {
+      name: "Downloading company figures: 25 of 1,502",
+    })
+  ).toBeVisible()
+
+  scan = named("The second scan")
+  status = { ...IDLE, state: "succeeded", run_id: 2 }
+  expect(await screen.findByText("The second scan")).toBeVisible()
+  // The answer from before the run is out of date, also until the new one arrives.
+  expect(screen.queryByText("Figures are due.")).toBeNull()
+  act(answerAgain)
+  await waitFor(() => {
+    expect(screen.queryByText("Figures are due.")).toBeNull()
+  })
+})
+
+it("tells what a scan will do about missing company figures", async () => {
+  fakeApi({
+    "GET /api/company/status": ok({
+      ...COMPANY_STATUS,
+      notice: "Figures are due.",
+    }),
+  })
+  renderApp()
+  expect(await screen.findByText("Figures are due.")).toBeVisible()
+  expect(screen.queryByRole("alert")).toBeNull()
+})
+
+it("tells what the last run could not download", async () => {
+  fakeApi({
+    [STATUS]: ok({
+      ...IDLE,
+      state: "succeeded",
+      run_id: 2,
+      warning: "Old prices.",
+      notices: ["No calendar.", "Stopped early."],
+    }),
+    "GET /api/company/status": ok({
+      ...COMPANY_STATUS,
+      notice: "Figures are due.",
+    }),
+  })
+  renderApp()
+  for (const text of ["Old prices.", "No calendar.", "Stopped early."]) {
+    expect(await screen.findByText(text)).toBeVisible()
+  }
+  // The run itself said why.
+  expect(screen.queryByText("Figures are due.")).toBeNull()
+})
+
 it("picks up a run that was started earlier", async () => {
-  fakeApi({ [STATUS]: ok({ ...RUNNING, phase: "scanning" }) })
+  fakeApi({
+    [STATUS]: ok({
+      ...RUNNING,
+      phase: "scanning",
+      phase_name: "Rating all stocks",
+    }),
+  })
   renderApp()
   expect(await screen.findByText("Rating all stocks")).toBeVisible()
   expect(runButton()).toBeDisabled()

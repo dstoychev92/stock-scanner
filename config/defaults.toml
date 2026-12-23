@@ -171,6 +171,7 @@ lightness_percent = 58
 # the other companies. Names and meaning of the figures: stock_scanner/company/figures.py.
 [quality]
 min_group_size = 10          # a sector with fewer values is ranked in the whole preset
+min_figures = 5              # a company with fewer available figures gets no quality rating
 
 [quality.weights]
 revenue_growth = 1.0
@@ -243,6 +244,7 @@ volatility = 1.0
 [scan]
 min_date_coverage = 0.9      # the scan date is one on which this share of the stocks has a bar
 change_sessions = 5          # ratings are compared with those this many sessions earlier
+earnings_sessions = 5        # flag EARN: a report is due within this many sessions after the scan date
 
 # Statistics of what happened after past signals, signal combinations and ratings.
 [backtest]
@@ -280,6 +282,10 @@ company_news = 5             # headlines per stock in "company show"
 [app]                        # the local web app
 host = "127.0.0.1"           # this computer only: the app has no login
 port = 8321                  # the web app's dev server expects it too (web/vite.config.ts)
+
+[app.news]
+shown = 10                   # items of a stock on the screen, and more with each "show more"
+max_items = 500              # that one request may ask for
 
 [app.charts]
 weekly_averages = [10, 40]   # weeks; daily charts show the three averages of [signals]

@@ -107,7 +107,7 @@ def test_update_status_and_show(
     assert "-3.25%" in second
     assert "Next earnings: not known" in second
     assert "News: none stored" in second
-    assert "No recent figures. Run 'company update'." in last
+    assert "No company figures are stored for this stock. Run 'company update'." in last
     assert "XXX: not in the preset" in last
 
 
@@ -132,7 +132,8 @@ def test_enrich_takes_the_top_of_the_latest_scan(
     assert cli.main(["company", "enrich"]) == 1
     assert "No stored scan" in capsys.readouterr().out
     monkeypatch.setattr(cli, "make_price_provider", lambda settings: FakeProvider(scan_bars()))
-    cli.main(["scan", "run"])
+    cli.main(["scan", "run", "--no-company"])
+    assert provider.requests == []
     capsys.readouterr()
     assert cli.main(["company", "enrich"]) == 0
     assert "Top 1 of each rating on" in capsys.readouterr().out
@@ -212,4 +213,31 @@ def test_old_figures_are_not_shown(
     refresh_figures(["AAA"], provider, store, app_settings.company, now=lambda: long_ago)
     store.close()
     assert cli.main(["company", "show", "--tickers", "AAA"]) == 1
-    assert "No recent figures" in capsys.readouterr().out
+    assert "The company figures are too old" in capsys.readouterr().out
+
+
+def test_scan_run_downloads_company_data_and_show_prints_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "make_price_provider", lambda settings: FakeProvider(scan_bars()))
+    provider = use(monkeypatch, FakeCompanyProvider({"AAA": SOUND}))
+    assert cli.main(["scan", "run"]) == 0
+    output = capsys.readouterr().out
+    phases = ["Updating prices", "Rating all", "Downloading earnings", "Testing", "Downloading co"]
+    assert sorted(phases, key=output.index) == phases
+    assert output.index("Stored as run 1") < output.index("Downloading company figures")
+    assert output.index("Rating again") < output.index("Stored as run 2")
+    assert "Timing only, without a quality rating: 2 of 3 rated stocks" in output
+    assert "BBB is timing only: No company figures are stored for this stock." in output
+
+    assert cli.main(["scan", "show"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    [alpha] = [line for line in lines if "Alpha" in line]
+    [beta] = [line for line in lines if "Beta" in line]
+    assert "50.0 (9/9)" in alpha
+    assert "timing only" in beta
+
+    requests = len(provider.requests)
+    assert cli.main(["scan", "run", "--no-update", "--no-company"]) == 0
+    assert "(--no-company)" in capsys.readouterr().out
+    assert len(provider.requests) == requests
