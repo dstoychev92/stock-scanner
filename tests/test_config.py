@@ -35,6 +35,10 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "[prices]\nbatch_size = 0\n",
         "[prices]\nbatch_sise = 10\n",
         '[universe]\npreset = "unknown"\n',
+        '[universe]\nbenchmark = "QQQ"\n',
+        "[signals]\nsma_short = 50\n",
+        "[signals.breakout]\nretest_max_sessions = 2\n",
+        "[signals.momentum]\nmacd_fast = 26\n",
     ],
 )
 def test_invalid_values_are_rejected(tmp_path: Path, text: str) -> None:

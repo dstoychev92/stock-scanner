@@ -10,12 +10,20 @@ close_buffer_minutes = 60    # a session counts as closed this long after its cl
 [universe]
 preset = "sp1500"
 reference_tickers = ["SPY", "^VIX"]   # always downloaded, whatever the preset
+benchmark = "SPY"            # what "the market" means in comparisons; a reference ticker
 
 [universe.presets]           # preset name = member lists in stock_scanner/resources/universes
 sp500 = ["sp500"]
 sp1500 = ["sp500", "sp400", "sp600"]
 nasdaq100 = ["nasdaq100"]
 russell1000 = ["russell1000"]
+
+# A stock is rated only on days on which it passes all of these.
+[universe.filters]
+min_price = 5.0                 # the close must be above this
+min_traded_value = 20000000     # average daily close x volume must be above this
+traded_value_sessions = 20      # length of that average
+min_history_sessions = 250      # bars up to and including the day
 
 [universe.refresh]
 user_agent = "stock-scanner/0.1 (personal research tool)"
@@ -89,6 +97,53 @@ single_attempt_after_failures = 3    # a ticker missing in this many runs is not
 threads = 8                  # parallel downloads inside one request
 timeout_seconds = 20
 cache_dir = "data/cache/yfinance"   # yfinance's own time zone and cookie cache
+
+# Buy signals. "Sessions" are the stock's own daily bars. "Within the last N
+# sessions" includes the current one. Tolerances and shares are fractions: 0.02 is 2%.
+[signals]
+sma_short = 20               # simple moving averages used by several signals
+sma_medium = 50
+sma_long = 200
+swing_side_bars = 5          # a swing low is the lowest of this many bars on each side
+
+[signals.trend]
+rising_sessions = 20         # T1: the long average must be above its value this long ago
+golden_cross_sessions = 10   # T2: the cross happened within this many sessions
+weekly_average_weeks = 40    # T4
+weekly_rising_weeks = 4      # T4: the average must be above its value this many weeks ago
+
+[signals.breakout]
+high_sessions = 50           # B1: above the highest close of this many previous sessions
+volume_factor = 1.5          # B1: at least this many times the average volume
+volume_sessions = 20         # B1: length of that average, the current session left out
+year_high_sessions = 252     # B2
+retest_min_sessions = 3      # B3: the breakout is at least this many sessions old
+retest_max_sessions = 15     # B3: and at most this many
+retest_tolerance = 0.02      # B3: how close the low must come, and how far a close may fall
+
+[signals.pullback]
+touch_sessions = 3           # P1, P2: the low touched the average within this many sessions
+touch_tolerance = 0.02       # P1, P2: how close counts as a touch
+
+[signals.momentum]
+rsi_sessions = 14
+rsi_oversold = 30.0          # M1: the RSI crosses above this level
+rsi_cross_sessions = 3       # M1: within this many sessions
+divergence_sessions = 60     # M2: both swing lows lie within this many sessions
+macd_fast = 12
+macd_slow = 26
+macd_signal = 9
+macd_cross_sessions = 3      # M3: within this many sessions
+
+[signals.volume]
+obv_high_sessions = 50       # V1
+up_down_sessions = 50        # V2
+min_up_down_ratio = 1.2      # V2: up-day volume / down-day volume must be above this
+
+[signals.relative_strength]
+rank_sessions = 126          # R1: 6-month return, ranked among the eligible stocks
+top_share = 0.2              # R1: the best 20% count
+benchmark_sessions = 63      # R1: 3-month return, compared with the benchmark
 
 [storage]
 price_db = "data/prices.sqlite"
