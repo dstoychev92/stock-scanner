@@ -1,4 +1,4 @@
-import { formatScore, UNKNOWN } from "@/lib/format"
+import { DASH, formatScore, UNKNOWN } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 interface RatingChipProps {
@@ -35,7 +35,7 @@ export function RatingChip({
       )}
       style={color === null ? undefined : { backgroundColor: color }}
     >
-      {value === null ? "–" : formatScore(value)}
+      {value === null ? DASH : formatScore(value)}
     </span>
   )
 }
