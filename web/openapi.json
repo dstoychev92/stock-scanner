@@ -433,11 +433,48 @@
         "title": "ChartResponse",
         "description": "A price chart. A weekly bar has the date of the last session of its week."
       },
+      "DetailInfo": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DetailKind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "title": "DetailInfo",
+        "description": "A value behind the signals, in the `details` of a stock."
+      },
+      "DetailKind": {
+        "type": "string",
+        "enum": [
+          "price",
+          "number",
+          "flag"
+        ],
+        "title": "DetailKind",
+        "description": "What sort of value a detail is, so that a screen can format it."
+      },
       "EntryScoreInfo": {
         "properties": {
           "id": {
             "type": "string",
             "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
           },
           "groups": {
             "items": {
@@ -450,6 +487,7 @@
         "type": "object",
         "required": [
           "id",
+          "name",
           "groups"
         ],
         "title": "EntryScoreInfo",
@@ -761,6 +799,13 @@
             "type": "array",
             "title": "Signals"
           },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/DetailInfo"
+            },
+            "type": "array",
+            "title": "Details"
+          },
           "exclusion_reasons": {
             "items": {
               "$ref": "#/components/schemas/NamedItem"
@@ -798,6 +843,7 @@
           "signal_groups",
           "entry_score",
           "signals",
+          "details",
           "exclusion_reasons",
           "market_components",
           "market_figures",
@@ -856,6 +902,10 @@
       },
       "RatingOut": {
         "properties": {
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
           "timing": {
             "type": "number",
             "title": "Timing"
@@ -893,19 +943,46 @@
               }
             ],
             "title": "Buy Change"
+          },
+          "contributions": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contributions"
+          },
+          "entry_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignalGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
+          "rank",
           "timing",
           "buy",
           "color",
           "timing_only",
           "timing_change",
-          "buy_change"
+          "buy_change",
+          "contributions",
+          "entry_group"
         ],
         "title": "RatingOut",
-        "description": "One variant of a stock's rating.\n\n`color` belongs to `buy`. The changes are over the scan's `change_sessions`."
+        "description": "One variant of a stock's rating.\n\n`color` belongs to `buy`, and so does `rank`: 1 is the highest rating of the scan, and\nequal ratings share the better rank. The changes are over the scan's `change_sessions`.\n\n`contributions` are the points that each part adds to `timing`, by the id of a signal\ngroup or of the entry score; null in scans stored before they were recorded.\n`entry_group` is the group that gave the entry score, the first one if several are\nequal; null for a variant without an entry score."
       },
       "RatingsOut": {
         "properties": {

@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from stock_scanner.config import GroupWeights, RatingColorSettings, RatingSettings
-from stock_scanner.numeric import weighted_average
+from stock_scanner.numeric import weighted_average, weighted_parts
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
 
 MAX_RATING = 100.0
@@ -53,6 +53,7 @@ DEFAULT_VARIANT = TimingVariant.ALL_GROUPS
 # The groups that are alternative ways to enter, and the name of the best of them.
 ENTRY_GROUPS = (SignalGroup.BREAKOUT, SignalGroup.PULLBACK, SignalGroup.MOMENTUM)
 ENTRY = "entry"
+ENTRY_NAME = "Entry"
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,19 @@ def entry_score(groups: Mapping[SignalGroup, pd.DataFrame]) -> pd.DataFrame:
     return highest
 
 
+def best_entry_group(groups: Mapping[SignalGroup, pd.DataFrame]) -> pd.DataFrame:
+    """Return which entry group has the highest score; of equal ones the first counts.
+
+    The order is that of `ENTRY_GROUPS`. When no entry signal is active, that is the
+    first group, with a score of 0.
+    """
+    highest = entry_score(groups)
+    best = pd.DataFrame(str(ENTRY_GROUPS[0]), index=highest.index, columns=highest.columns)
+    for group in reversed(ENTRY_GROUPS):
+        best = best.mask(groups[group] == highest, str(group))
+    return best
+
+
 def timing_ratings(
     groups: Mapping[SignalGroup, pd.DataFrame], eligible: pd.DataFrame, weights: GroupWeights
 ) -> dict[TimingVariant, pd.DataFrame]:
@@ -102,15 +116,47 @@ def timing_ratings(
         eligible: Boolean, dates x tickers: passes the universe filters.
         weights: Weights of the groups and of the combined entry value.
     """
-    by_entry = {name: score for name, score in groups.items() if name not in ENTRY_GROUPS}
-    combined = {
-        TimingVariant.ALL_GROUPS: groups,
-        TimingVariant.BEST_ENTRY: {**by_entry, ENTRY: entry_score(groups)},
-    }
     by_name = weights.model_dump()
     return {
         variant: weighted_average(scores, by_name).where(eligible)
-        for variant, scores in combined.items()
+        for variant, scores in _averaged_scores(groups).items()
+    }
+
+
+def timing_contributions(
+    groups: Mapping[SignalGroup, pd.DataFrame], weights: GroupWeights
+) -> dict[TimingVariant, dict[str, pd.DataFrame]]:
+    """Return the points that each part adds to each timing rating.
+
+    The parts of a variant add up to its rating in `timing_ratings`.
+
+    Args:
+        groups: The result of `group_scores`, or some of its dates.
+        weights: Weights of the groups and of the combined entry value.
+
+    Returns:
+        Per variant, frames of points by the name of the part: the six groups for "all
+        groups"; trend, `entry`, volume and relative strength for "best entry".
+    """
+    by_name = weights.model_dump()
+    return {
+        variant: weighted_parts(scores, by_name)
+        for variant, scores in _averaged_scores(groups).items()
+    }
+
+
+def _averaged_scores(
+    groups: Mapping[SignalGroup, pd.DataFrame],
+) -> dict[TimingVariant, dict[str, pd.DataFrame]]:
+    """Return the scores that each variant is the weighted average of, by name."""
+    return {
+        TimingVariant.ALL_GROUPS: {str(group): groups[group] for group in SignalGroup},
+        TimingVariant.BEST_ENTRY: {
+            str(SignalGroup.TREND): groups[SignalGroup.TREND],
+            ENTRY: entry_score(groups),
+            str(SignalGroup.VOLUME): groups[SignalGroup.VOLUME],
+            str(SignalGroup.RELATIVE_STRENGTH): groups[SignalGroup.RELATIVE_STRENGTH],
+        },
     }
 
 

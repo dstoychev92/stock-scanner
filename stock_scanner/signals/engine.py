@@ -3,12 +3,13 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
 
 import numpy as np
 import pandas as pd
 
 from stock_scanner import indicators
-from stock_scanner.config import RelativeStrengthSettings, Settings
+from stock_scanner.config import RelativeStrengthSettings, Settings, SignalSettings
 from stock_scanner.eligibility import is_eligible
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.signals import rules
@@ -27,6 +28,40 @@ DETAIL_COLUMNS = [
     "breakout_level",
     "m3_above_zero",
 ]
+
+
+class DetailKind(StrEnum):
+    """What sort of value a detail is, so that a screen can format it."""
+
+    PRICE = "price"
+    NUMBER = "number"
+    FLAG = "flag"
+
+
+@dataclass(frozen=True)
+class DetailDescription:
+    """What a detail is called and what sort of value it is."""
+
+    name: str
+    kind: DetailKind
+
+
+def detail_descriptions(settings: SignalSettings) -> dict[str, DetailDescription]:
+    """Return how each of the `DETAIL_COLUMNS` is described to the user, in their order."""
+    descriptions = {
+        "sma20": (f"{settings.sma_short}-day average", DetailKind.PRICE),
+        "sma50": (f"{settings.sma_medium}-day average", DetailKind.PRICE),
+        "sma200": (f"{settings.sma_long}-day average", DetailKind.PRICE),
+        "rsi": (f"RSI ({settings.momentum.rsi_sessions} days)", DetailKind.NUMBER),
+        "macd": ("MACD line", DetailKind.NUMBER),
+        "macd_signal": ("MACD signal line", DetailKind.NUMBER),
+        "obv": ("On-balance volume", DetailKind.NUMBER),
+        "swing_low": ("Swing low", DetailKind.PRICE),
+        "swing_high": ("Swing high", DetailKind.PRICE),
+        "breakout_level": ("Breakout level", DetailKind.PRICE),
+        "m3_above_zero": ("Latest MACD cross above zero", DetailKind.FLAG),
+    }
+    return {name: DetailDescription(*descriptions[name]) for name in DETAIL_COLUMNS}
 
 
 @dataclass(frozen=True)

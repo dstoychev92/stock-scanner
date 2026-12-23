@@ -1,5 +1,6 @@
 """Turns the results of the other modules into the JSON shapes."""
 
+from collections.abc import Mapping
 from dataclasses import asdict
 
 from stock_scanner.about import DISCLAIMER
@@ -7,6 +8,7 @@ from stock_scanner.api.schemas import (
     BarOut,
     ChartRangeInfo,
     ChartResponse,
+    DetailInfo,
     EntryScoreInfo,
     ExcludedStockOut,
     FigureInfo,
@@ -31,22 +33,40 @@ from stock_scanner.config import ChartRangeId, RatingColorSettings, Settings
 from stock_scanner.jobs import JobStatus
 from stock_scanner.market_conditions import COMPONENT_NAMES, MarketDay, figure_descriptions
 from stock_scanner.numeric import plain_value
-from stock_scanner.rating import DEFAULT_VARIANT, ENTRY, ENTRY_GROUPS, VARIANTS, rating_color
-from stock_scanner.scan import EXCLUSION_TEXTS, ScanCounts, ScanResult, ScanRow, StockRating
+from stock_scanner.rating import (
+    DEFAULT_VARIANT,
+    ENTRY,
+    ENTRY_GROUPS,
+    ENTRY_NAME,
+    VARIANTS,
+    TimingVariant,
+    rating_color,
+)
+from stock_scanner.scan import (
+    EXCLUSION_TEXTS,
+    ScanCounts,
+    ScanResult,
+    ScanRow,
+    StockRating,
+    rating_ranks,
+)
 from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
+from stock_scanner.signals.engine import detail_descriptions
 from stock_scanner.storage.app_store import ScanRun
 
 
 def meta_response(settings: Settings) -> MetaResponse:
     """Return the labels of everything that the data refers to by id."""
     figures = figure_descriptions(settings.signals)
+    details = detail_descriptions(settings.signals)
     return MetaResponse(
         disclaimer=DISCLAIMER,
         variants=[VariantInfo(id=variant, **asdict(info)) for variant, info in VARIANTS.items()],
         default_variant=DEFAULT_VARIANT,
         signal_groups=[SignalGroupInfo(id=group, name=name) for group, name in GROUP_NAMES.items()],
-        entry_score=EntryScoreInfo(id=ENTRY, groups=list(ENTRY_GROUPS)),
+        entry_score=EntryScoreInfo(id=ENTRY, name=ENTRY_NAME, groups=list(ENTRY_GROUPS)),
         signals=[SignalInfo(**asdict(signal)) for signal in SIGNALS.values()],
+        details=[DetailInfo(id=name, **asdict(info)) for name, info in details.items()],
         exclusion_reasons=_named(EXCLUSION_TEXTS),
         market_components=_named(COMPONENT_NAMES),
         market_figures=[FigureInfo(id=name, **asdict(info)) for name, info in figures.items()],
@@ -62,7 +82,8 @@ def _named(names: dict[str, str]) -> list[NamedItem]:
 
 
 def scan_response(scan: ScanResult, colors: RatingColorSettings) -> ScanResponse:
-    """Return a scan with the colours of its ratings."""
+    """Return a scan with the colours and ranks of its ratings."""
+    ranks = {str(variant): rating_ranks(scan.rows, variant) for variant in TimingVariant}
     return ScanResponse(
         scan_date=scan.scan_date,
         created_at=scan.created_at,
@@ -71,7 +92,7 @@ def scan_response(scan: ScanResult, colors: RatingColorSettings) -> ScanResponse
         change_sessions=scan.change_sessions,
         timing_only=scan.timing_only,
         market=_market(scan.market, colors),
-        rows=[_row(row, colors) for row in scan.rows],
+        rows=[_row(row, colors, ranks) for row in scan.rows],
         excluded=[ExcludedStockOut(**asdict(stock)) for stock in scan.excluded],
     )
 
@@ -100,8 +121,13 @@ def _market(market: MarketDay, colors: RatingColorSettings) -> MarketOut:
     return MarketOut(color=rating_color(market.score, colors), **asdict(market))
 
 
-def _row(row: ScanRow, colors: RatingColorSettings) -> ScanRowOut:
-    ratings = {variant: _rating(rating, colors) for variant, rating in row.ratings.items()}
+def _row(
+    row: ScanRow, colors: RatingColorSettings, ranks: Mapping[str, Mapping[str, int]]
+) -> ScanRowOut:
+    ratings = {
+        variant: _rating(rating, colors, ranks[variant][row.ticker])
+        for variant, rating in row.ratings.items()
+    }
     return ScanRowOut(
         ticker=row.ticker,
         name=row.name,
@@ -114,8 +140,8 @@ def _row(row: ScanRow, colors: RatingColorSettings) -> ScanRowOut:
     )
 
 
-def _rating(rating: StockRating, colors: RatingColorSettings) -> RatingOut:
-    return RatingOut(color=rating_color(rating.buy, colors), **asdict(rating))
+def _rating(rating: StockRating, colors: RatingColorSettings, rank: int) -> RatingOut:
+    return RatingOut(rank=rank, color=rating_color(rating.buy, colors), **asdict(rating))
 
 
 def status_response(status: JobStatus) -> ScanStatusResponse:

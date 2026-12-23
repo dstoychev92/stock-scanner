@@ -17,10 +17,11 @@ export const META: Meta = {
   ],
   default_variant: "all_groups",
   signal_groups: [{ id: "trend", name: "Trend" }],
-  entry_score: { id: "entry", groups: ["breakout"] },
+  entry_score: { id: "entry", name: "Entry", groups: ["breakout"] },
   signals: [
     { id: "T1", group: "trend", name: "Uptrend", description: "Going up." },
   ],
+  details: [{ id: "sma20", name: "20-day average", kind: "price" }],
   exclusion_reasons: [
     { id: "no_data", name: "No price data" },
     { id: "price", name: "Price too low" },

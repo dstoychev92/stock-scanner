@@ -57,6 +57,13 @@ CREATE TABLE scan_results (
     UNIQUE (run_id, ticker)
 );
 """,
+    # The parts of the timing ratings. Rows stored before this step have none.
+    """
+ALTER TABLE scan_results ADD COLUMN all_groups_contributions TEXT;
+ALTER TABLE scan_results ADD COLUMN all_groups_entry_group TEXT;
+ALTER TABLE scan_results ADD COLUMN best_entry_contributions TEXT;
+ALTER TABLE scan_results ADD COLUMN best_entry_entry_group TEXT;
+""",
 ]
 
 
@@ -173,7 +180,7 @@ def _row_columns(row: ScanRow) -> dict[str, object]:
     ratings = {
         f"{variant}_{name}": value
         for variant, rating in row.ratings.items()
-        for name, value in asdict(rating).items()
+        for name, value in _rating_columns(rating).items()
     }
     return {
         "ticker": row.ticker,
@@ -187,6 +194,10 @@ def _row_columns(row: ScanRow) -> dict[str, object]:
         "signals": _to_json(row.signals),
         "details": _to_json(row.details),
     }
+
+
+def _rating_columns(rating: StockRating) -> dict[str, object]:
+    return {**asdict(rating), "contributions": _to_json(rating.contributions)}
 
 
 def _excluded_columns(stock: ExcludedStock) -> dict[str, object]:
@@ -222,19 +233,23 @@ def _to_scan_row(row: sqlite3.Row) -> ScanRow:
         name=row["name"],
         sector=row["sector"],
         close=row["close"],
-        ratings={
-            str(variant): StockRating(
-                timing=row[f"{variant}_timing"],
-                buy=row[f"{variant}_buy"],
-                timing_only=bool(row[f"{variant}_timing_only"]),
-                timing_change=row[f"{variant}_timing_change"],
-                buy_change=row[f"{variant}_buy_change"],
-            )
-            for variant in TimingVariant
-        },
+        ratings={str(variant): _to_rating(row, variant) for variant in TimingVariant},
         group_scores=json.loads(row["group_scores"]),
         signals=json.loads(row["signals"]),
         details=json.loads(row["details"]),
+    )
+
+
+def _to_rating(row: sqlite3.Row, variant: TimingVariant) -> StockRating:
+    contributions = row[f"{variant}_contributions"]
+    return StockRating(
+        timing=row[f"{variant}_timing"],
+        buy=row[f"{variant}_buy"],
+        timing_only=bool(row[f"{variant}_timing_only"]),
+        timing_change=row[f"{variant}_timing_change"],
+        buy_change=row[f"{variant}_buy_change"],
+        contributions=None if contributions is None else json.loads(contributions),
+        entry_group=row[f"{variant}_entry_group"],
     )
 
 

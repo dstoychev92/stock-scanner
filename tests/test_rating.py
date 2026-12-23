@@ -8,12 +8,15 @@ import pytest
 
 from stock_scanner.config import Settings
 from stock_scanner.rating import (
+    ENTRY,
     VARIANTS,
     TimingVariant,
+    best_entry_group,
     buy_rating,
     entry_score,
     group_scores,
     rating_color,
+    timing_contributions,
     timing_ratings,
 )
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
@@ -103,6 +106,68 @@ def test_changed_group_weights(settings: Settings) -> None:
     all_groups, best_entry = ratings_of(changed, "T1", "T2", "T3", "T4", "P1")
     assert all_groups == pytest.approx((3 * 100 + 2 * 50) / (3 + 1 + 2 + 1 + 1 + 1))
     assert best_entry == pytest.approx((3 * 100 + 4 * 50) / (3 + 4 + 1 + 1))
+
+
+def contributions_of(settings: Settings, *signals: str) -> tuple[dict[str, float], ...]:
+    """Return the parts of "all groups" and "best entry"; checks that they add up."""
+    groups = group_scores(active_signals({"A": signals}))
+    parts = {
+        variant: {name: points["A"].iloc[0] for name, points in by_name.items()}
+        for variant, by_name in timing_contributions(groups, settings.rating.group_weights).items()
+    }
+    ratings = ratings_of(settings, *signals)
+    assert (sum(parts[ALL].values()), sum(parts[BEST].values())) == pytest.approx(ratings)
+    return parts[ALL], parts[BEST]
+
+
+def test_contributions_by_hand(settings: Settings) -> None:
+    # Trend 50, breakout 33.3, pullback 100, momentum 66.7, volume 50, relative strength 100.
+    signals = ["T1", "T4", "B2", "P1", "P2", "M1", "M3", "V1", "R1"]
+    all_groups, best_entry = contributions_of(settings, *signals)
+    assert all_groups == pytest.approx(
+        {
+            "trend": 50 / 6,
+            "breakout": 100 / 18,
+            "pullback": 100 / 6,
+            "momentum": 100 / 9,
+            "volume": 50 / 6,
+            "relative_strength": 100 / 6,
+        }
+    )
+    assert best_entry == pytest.approx(
+        {"trend": 12.5, "entry": 25, "volume": 12.5, "relative_strength": 25}
+    )
+    assert list(all_groups) == [str(group) for group in SignalGroup]
+    assert list(best_entry) == ["trend", ENTRY, "volume", "relative_strength"]
+
+
+def test_contributions_with_changed_weights(settings: Settings) -> None:
+    changed = tune(settings, "rating.group_weights", trend=3.0, pullback=2.0, entry=4.0, volume=0.0)
+    # Trend 100, pullback 50, volume 100 (without weight), the others 0.
+    signals = ["T1", "T2", "T3", "T4", "P1", "V1", "V2"]
+    all_groups, best_entry = contributions_of(changed, *signals)
+    nothing = {"volume": 0, "relative_strength": 0}
+    assert all_groups == pytest.approx(
+        {"trend": 300 / 8, "breakout": 0, "pullback": 100 / 8, "momentum": 0, **nothing}
+    )
+    assert best_entry == pytest.approx({"trend": 300 / 8, "entry": 200 / 8, **nothing})
+
+
+@pytest.mark.parametrize(
+    ("signals", "best"),
+    [
+        (["B1", "B2", "P1", "M1"], "breakout"),  # 66.7, 50, 33.3
+        (["B1", "P1", "M1"], "pullback"),  # 33.3, 50, 33.3
+        (["B1", "P1", "M1", "M2"], "momentum"),  # 33.3, 50, 66.7
+        (["B1", "M1"], "breakout"),  # equal: the first in the order counts
+        (["P1", "P2", "M1", "M2", "M3"], "pullback"),
+        (["B1", "B2", "B3", "P1", "P2"], "breakout"),
+        ([], "breakout"),
+    ],
+)
+def test_which_entry_group_counts(signals: list[str], best: str) -> None:
+    groups = group_scores(active_signals({"A": signals, "B": ["M1"]}))
+    assert best_entry_group(groups).iloc[0].to_dict() == {"A": best, "B": "momentum"}
 
 
 def test_not_eligible_has_no_rating(settings: Settings) -> None:
