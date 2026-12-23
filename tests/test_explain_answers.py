@@ -1,5 +1,6 @@
 """The checks of an answer, the sample model, the instructions, the costs and the texts."""
 
+import hashlib
 import json
 
 import pytest
@@ -10,7 +11,7 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.checks import checked_explanation
 from stock_scanner.explain.cost import usage_cost
 from stock_scanner.explain.inputs import StockInput, build_input
-from stock_scanner.explain.prompt import system_prompt
+from stock_scanner.explain.prompt import PROMPT_VERSION, system_prompt
 from stock_scanner.explain.provider import (
     NO_USAGE,
     ExplanationRequest,
@@ -33,6 +34,9 @@ from tests.explain_helpers import GOOD_ANSWER, answer_with, with_share
 from tests.helpers import tune
 
 SmallScan = tuple[ScanResult, BacktestResult]
+
+# The version of the instructions, and the SHA-256 of their text with the default settings.
+PINNED_PROMPT = ("1", "57c3b9bc0255a49f367b137e2c308006ce95fc6f3bb3c2f098f4295fdb9c3dff")
 
 
 @pytest.fixture
@@ -211,6 +215,15 @@ def test_instructions_follow_the_settings(settings: Settings) -> None:
         "the evidence for the rating is weak",
     ):
         assert rule in text
+
+
+def test_a_changed_prompt_has_a_new_version(settings: Settings) -> None:
+    current = hashlib.sha256(system_prompt(settings).encode()).hexdigest()
+    assert (PROMPT_VERSION, current) == PINNED_PROMPT, (
+        "The instructions or their version changed. If the text is different, raise PROMPT_VERSION "
+        "in stock_scanner/explain/prompt.py, or stored explanations of the old text are used "
+        f'again. Then set PINNED_PROMPT in this test to the new version and "{current}".'
+    )
 
 
 def test_cost(settings: Settings) -> None:
