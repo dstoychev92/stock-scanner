@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 from datetime import date
 
 import pandas as pd
+from pydantic import BaseModel
 
+from stock_scanner.config import Settings
 from stock_scanner.prices.provider import BAR_COLUMNS, PriceBatch
 
 
@@ -76,3 +78,59 @@ class FakeProvider:
             else:
                 batch.bars[ticker] = frame
         return batch
+
+
+def bars_from_closes(
+    closes: Sequence[float],
+    *,
+    highs: Mapping[int, float] | None = None,
+    lows: Mapping[int, float] | None = None,
+    volumes: Mapping[int, float] | None = None,
+    start: str = "2020-01-06",
+) -> pd.DataFrame:
+    """Build raw bars on weekdays from a list of closes. The default start is a Monday.
+
+    High and low equal the close and the volume is 1000, except at the positions
+    given in the mappings; negative positions count from the end.
+    """
+    index = pd.bdate_range(start, periods=len(closes), name="date")
+    close = pd.Series(list(closes), index=index, dtype=float)
+    frame = pd.DataFrame(
+        {
+            "open": close,
+            "high": close,
+            "low": close,
+            "close": close,
+            "adj_close": close,
+            "volume": 1000.0,
+            "dividend": 0.0,
+            "split_ratio": 0.0,
+        }
+    )[BAR_COLUMNS]
+    for column, values in (("high", highs), ("low", lows), ("volume", volumes)):
+        for position, value in (values or {}).items():
+            frame.iloc[position, frame.columns.get_loc(column)] = value
+    return frame
+
+
+def price_path(first: float, *legs: tuple[float, int]) -> list[float]:
+    """Return closes that start at `first` and move in straight legs of (price, bars)."""
+    closes = [float(first)]
+    for target, count in legs:
+        begin = closes[-1]
+        closes += [begin + (target - begin) * step / count for step in range(1, count + 1)]
+    return closes
+
+
+def tune(settings: Settings, section: str, **values: object) -> Settings:
+    """Return a copy of the settings with values changed in a section such as `signals.trend`."""
+
+    def change(model: BaseModel, path: list[str]) -> BaseModel:
+        if not path:
+            return model.model_copy(update=values)
+        child = change(getattr(model, path[0]), path[1:])
+        return model.model_copy(update={path[0]: child})
+
+    changed = change(settings, section.split("."))
+    assert isinstance(changed, Settings)
+    return changed

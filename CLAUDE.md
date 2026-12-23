@@ -40,6 +40,10 @@ step; read it at the start of a session and update it at the end of every stage.
 - External services (price data, news and fundamentals, AI model) each sit
   behind one small interface so they can be replaced.
 - API keys only in `.env`. Never hard-code a key.
+- UI: React + TypeScript in `web/` talking to a thin local FastAPI layer. This
+  replaces the brief's Streamlit and Plotly (decided by the user on 2026-12-23).
+  The API and the screens contain no calculation logic; they serve and show
+  what the Python modules compute.
 - No AI model in the scan, enrich or backtest steps. Signals and statistics are
   computed in code so they are exact and repeatable.
 - Tests do not call the network. External services are faked behind their
@@ -87,6 +91,8 @@ uv run python -m stock_scanner.cli prices status      # what is cached, stale, t
     --tickers "AAPL,SPY"        # list these tickers one by one
 uv run python -m stock_scanner.cli universe refresh   # update the index member lists
     --index NAME                # only this index
+uv run python -m stock_scanner.cli signals show       # current signals and values
+    --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
 ```
 
 ## Module map
@@ -109,5 +115,20 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
   than the cached one, aborts when the provider is down.
 - `stock_scanner/prices/coverage.py`: what the cache holds, and which tickers
   look stale or thin.
+- `stock_scanner/prices/adjust.py`: the split and dividend adjustment.
+  Everything after the cache works on its output. Signals use the adjusted
+  columns; `raw_close` (the price really traded that day, later splits undone)
+  is only for the price filter and display. Give it the history up to the newest
+  cached bar, not a part cut off at an earlier date.
+- `stock_scanner/indicators.py`: moving averages, RSI, MACD, on-balance volume,
+  swing points, weekly averages. Pure functions; periods are arguments.
+- `stock_scanner/eligibility.py`: the universe filters per day, and which of
+  them a ticker fails.
+- `stock_scanner/signals/definitions.py`: the registry of signals: id, group,
+  name, description.
+- `stock_scanner/signals/rules.py`: one function per signal.
+- `stock_scanner/signals/engine.py`: all signals of one ticker or of the whole
+  universe, for every day of the history. No look-ahead: a value on a day uses
+  only bars up to that day; `tests/test_universe_signals.py` checks it.
 - `stock_scanner/logging_setup.py`: console and rotating log file.
 - `stock_scanner/cli.py`: argument parsing and printing only.

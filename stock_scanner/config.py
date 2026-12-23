@@ -59,18 +59,35 @@ class UniverseRefreshSettings(_Section):
     indexes: dict[str, IndexSource]
 
 
+class UniverseFilterSettings(_Section):
+    """What a stock must fulfil on a day to be rated on that day."""
+
+    min_price: float = Field(ge=0)
+    min_traded_value: float = Field(ge=0)
+    traded_value_sessions: int = Field(ge=1)
+    min_history_sessions: int = Field(ge=1)
+
+
 class UniverseSettings(_Section):
     """Which stocks are scanned."""
 
     preset: str
     reference_tickers: list[str]
+    benchmark: str
     presets: dict[str, list[str]]
+    filters: UniverseFilterSettings
     refresh: UniverseRefreshSettings
 
     @model_validator(mode="after")
     def _preset_exists(self) -> "UniverseSettings":
         if self.preset not in self.presets:
             raise ValueError(f"unknown preset {self.preset!r}; known: {sorted(self.presets)}")
+        return self
+
+    @model_validator(mode="after")
+    def _benchmark_is_downloaded(self) -> "UniverseSettings":
+        if self.benchmark not in self.reference_tickers:
+            raise ValueError(f"benchmark {self.benchmark!r} is not one of the reference_tickers")
         return self
 
 
@@ -111,6 +128,96 @@ class PriceSettings(_Section):
     yfinance: YFinanceSettings
 
 
+class TrendSettings(_Section):
+    """Signals T1, T2 and T4."""
+
+    rising_sessions: int = Field(ge=1)
+    golden_cross_sessions: int = Field(ge=1)
+    weekly_average_weeks: int = Field(ge=2)
+    weekly_rising_weeks: int = Field(ge=1)
+
+
+class BreakoutSettings(_Section):
+    """Signals B1, B2 and B3."""
+
+    high_sessions: int = Field(ge=1)
+    volume_factor: float = Field(gt=0)
+    volume_sessions: int = Field(ge=1)
+    year_high_sessions: int = Field(ge=1)
+    retest_min_sessions: int = Field(ge=1)
+    retest_max_sessions: int = Field(ge=1)
+    retest_tolerance: float = Field(ge=0, lt=1)
+
+    @model_validator(mode="after")
+    def _retest_range(self) -> "BreakoutSettings":
+        if self.retest_max_sessions < self.retest_min_sessions:
+            raise ValueError("retest_max_sessions must not be below retest_min_sessions")
+        return self
+
+
+class PullbackSettings(_Section):
+    """Signals P1 and P2."""
+
+    touch_sessions: int = Field(ge=1)
+    touch_tolerance: float = Field(ge=0, lt=1)
+
+
+class MomentumSettings(_Section):
+    """Signals M1, M2 and M3."""
+
+    rsi_sessions: int = Field(ge=1)
+    rsi_oversold: float = Field(gt=0, lt=100)
+    rsi_cross_sessions: int = Field(ge=1)
+    divergence_sessions: int = Field(ge=1)
+    macd_fast: int = Field(ge=1)
+    macd_slow: int = Field(ge=1)
+    macd_signal: int = Field(ge=1)
+    macd_cross_sessions: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _macd_periods(self) -> "MomentumSettings":
+        if self.macd_fast >= self.macd_slow:
+            raise ValueError("macd_fast must be below macd_slow")
+        return self
+
+
+class VolumeSettings(_Section):
+    """Signals V1 and V2."""
+
+    obv_high_sessions: int = Field(ge=2)
+    up_down_sessions: int = Field(ge=1)
+    min_up_down_ratio: float = Field(gt=0)
+
+
+class RelativeStrengthSettings(_Section):
+    """Signal R1."""
+
+    rank_sessions: int = Field(ge=1)
+    top_share: float = Field(gt=0, le=1)
+    benchmark_sessions: int = Field(ge=1)
+
+
+class SignalSettings(_Section):
+    """Periods and thresholds of the buy signals."""
+
+    sma_short: int = Field(ge=1)
+    sma_medium: int = Field(ge=1)
+    sma_long: int = Field(ge=1)
+    swing_side_bars: int = Field(ge=1)
+    trend: TrendSettings
+    breakout: BreakoutSettings
+    pullback: PullbackSettings
+    momentum: MomentumSettings
+    volume: VolumeSettings
+    relative_strength: RelativeStrengthSettings
+
+    @model_validator(mode="after")
+    def _average_order(self) -> "SignalSettings":
+        if not self.sma_short < self.sma_medium < self.sma_long:
+            raise ValueError("sma_short, sma_medium and sma_long must be increasing")
+        return self
+
+
 class StorageSettings(_Section):
     """Database files."""
 
@@ -139,6 +246,7 @@ class Settings(_Section):
     market: MarketSettings
     universe: UniverseSettings
     prices: PriceSettings
+    signals: SignalSettings
     storage: StorageSettings
     logging: LoggingSettings
     cli: CliSettings

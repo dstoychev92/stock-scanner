@@ -7,12 +7,12 @@ Read this at the start of a session. It is updated at the end of every stage.
 | Stage | What | State |
 |---|---|---|
 | Setup | Repository, `.gitignore`, `CLAUDE.md`, README | Done (2026-12-23) |
-| 1 | Price download and cache for the universe | Done (2026-12-23), waiting for the user's approval |
-| 2 | Signals, score and a plain results table | Next |
+| 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
+| 2 | Signals, score and a plain results table | In progress: part a (signals) done; b (ratings, scan), c (API, app skeleton), d (main screen) to do |
 | 3 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: wait for the user's approval of stage 1, then start stage 2 (signals,
-buy rating, market conditions chip, plain results table).
+Next step: stage 2 part b (both ratings, market conditions number, daily scan,
+scan storage and CLI), then c (FastAPI and React skeleton) and d (main screen).
 
 ## Decisions
 
@@ -28,6 +28,22 @@ Answers from the user (2026-12-23):
 - Default universe: S&P 500 + 400 + 600 (preset `sp1500`, 1,502 stocks).
 - Python: 3.12, installed through `uv` (Homebrew). The system Python is 3.9 and
   is not used.
+
+Answers from the user during stage 2 (2026-12-23):
+
+- Two timing ratings, both shown and clearly labelled. "All groups" is the
+  brief's formula: the weighted average of the six signal groups. "Best entry"
+  treats breakout, pullback and momentum as alternative ways to enter: the best
+  of the three counts, averaged with trend, volume and relative strength. In
+  both, a group's score is the share of its signals that are active. The table
+  sorts by "All groups" by default. Stage 3's backtest by rating band decides
+  which one to trust.
+- UI technology: React + FastAPI, replacing the brief's Streamlit and Plotly.
+  The user wants an app-like UI (select, click, panels); Streamlit reruns the
+  page on every click and cannot put buttons in table rows. Python keeps all
+  calculation and storage behind a thin local API; the screens are a React +
+  TypeScript app in `web/` (Vite, Tailwind with shadcn/ui, TanStack Table,
+  Lightweight Charts for prices).
 
 Design decisions taken by the lead:
 
@@ -78,6 +94,55 @@ Verified:
 - Full universe for real on 2026-12-23: 1,504 tickers (1,502 stocks, `SPY`,
   `^VIX`), 3,546,421 rows from 2016-12-22, 31 requests, 90 seconds, no
   failures. The cache file is about 270 MB.
+
+## Stage 2a: signals (done)
+
+Modules: `prices/adjust` (the one place where prices are adjusted),
+`indicators`, `eligibility` (universe filters), `signals/definitions`,
+`signals/rules`, `signals/engine`; command `signals show`.
+
+How the brief's rules were read (change here first if one is wrong):
+
+- "Within the last N sessions" includes today: 3 sessions means t-2 to t.
+- T2 also requires SMA50 to be above SMA200 today. M1 and M3 do not require the
+  line to still be above after the cross.
+- T4, the weekly uptrend: calendar weeks; today's close stands for the current
+  week; "rising" compares the 40-week average with its value at the end of the
+  completed week 4 weeks earlier.
+- B1 compares today's volume with the mean of the previous 20 sessions, today
+  left out, and that mean must be above zero. The breakout level is the highest
+  close of the previous 50 sessions.
+- B3 uses the most recent breakout that is 3 to 15 sessions old. "Came within
+  2%" means the lowest low since then is at most 2% above the level; "no close
+  more than 2% below" is checked from the day after the breakout.
+- P1 and P2: the low is within 2% of the average on either side, on any of the
+  last 3 sessions.
+- M2: both swing lows must lie within the last 60 sessions.
+- V1: equalling the 50-session high counts, but on-balance volume must have
+  moved inside the window. V2: no down-day volume with some up-day volume counts.
+- R1: ranked among the stocks eligible on that day; ties share the better rank.
+- A swing point is only known 5 sessions after its bar; signals use confirmed
+  swings only.
+- Universe filters use the price the stock really traded at on the day (later
+  splits undone) and the money traded. The cached close is adjusted for later
+  splits, which would otherwise be look-ahead in the backtest.
+
+Verified: 251 tests pass, including a no-look-ahead test for every signal, the
+details and the filters. On the real cache the whole universe over ten years
+computes in about 17 seconds (plus 8 to load), peak memory about 800 MB. On
+2026-12-21, 1,320 of 1,502 stocks pass the filters and every signal fires for a
+plausible share of them. An independent day-by-day reimplementation of the 14
+single-ticker rules matched on 7,200 random ticker-days.
+
+Notes for the next parts:
+
+- Signals are not filtered by eligibility (except R1). The rating step must
+  combine them with `eligible`.
+- The scan date must be the newest date that most tickers share, not the newest
+  date in the cache.
+- Always load a ticker's history to its newest cached bar and pick past dates
+  from the result; loading with an earlier end date loses later splits and
+  makes the as-traded price wrong.
 
 ## Known issues and notes for later stages
 
