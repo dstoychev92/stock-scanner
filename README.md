@@ -11,8 +11,9 @@ not connect to a broker and places no orders.
 ## Status
 
 In development, built in stages, one pull request per stage.
-[PROGRESS.md](PROGRESS.md) records what is done and what comes next. Stage 1
-(price download and cache) is done; stage 2 (signals, ratings, first screen) is in progress.
+[PROGRESS.md](PROGRESS.md) records what is done and what comes next. Stages 1 to 4
+(prices, signals and ratings, backtest, company data) are done; stage 5 (written explanations) is
+in progress.
 
 ## Quick start
 
@@ -51,3 +52,13 @@ uv run python -m stock_scanner.cli app
 ```
 
 The app listens on this computer only (http://127.0.0.1:8321).
+
+The last step of `scan run` writes an explanation for each top stock. By default these are
+samples written by code, marked as such, and cost nothing. No AI model is asked unless
+`provider = "anthropic"` is set in `[explain]`.
+
+```
+uv run python -m stock_scanner.cli explain run                   # write the missing ones for the latest scan
+uv run python -m stock_scanner.cli explain show --tickers "AAPL" # read one
+uv run python -m stock_scanner.cli explain status                # who writes them and what they cost
+```

@@ -56,7 +56,8 @@ step; read it at the start of a session and update it at the end of every stage.
 - `web/`: ESLint, Prettier and the type check without warnings; Vitest tests
   replace the network with `src/test/fakeApi.tsx`.
 - No AI model in the scan, enrich or backtest steps. Signals and statistics are
-  computed in code so they are exact and repeatable.
+  computed in code so they are exact and repeatable. The explanation step is the
+  only one with a model, and it comes last.
 - Tests do not call the network. External services are faked behind their
   interfaces.
 
@@ -104,10 +105,11 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
-uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures
+uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
     --no-company                # download no company figures, earnings dates or news
+    --no-explain                # write no explanations
 uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table
     --top N                     # number of stocks
     --sort best_entry           # or all_groups (the default)
@@ -133,6 +135,12 @@ uv run python -m stock_scanner.cli company show       # quality rating, next ear
 uv run python -m stock_scanner.cli company enrich     # earnings dates and news
     --tickers "AAPL,JPM"        # instead of the top stocks of the latest scan
 
+uv run python -m stock_scanner.cli explain run        # write the missing explanations of the latest scan; needs no prices
+    --tickers "AAPL,JPM"        # instead of the top stocks
+uv run python -m stock_scanner.cli explain show       # stored explanations of the latest scan
+    --tickers "AAPL,JPM"        # required
+uv run python -m stock_scanner.cli explain status     # provider, model, prices, cost today and per day
+
 uv run python -m stock_scanner.cli app                # start the app and open the browser
     --port N                    # another port than the configured one (8321)
     --no-browser                # only start the server
@@ -142,6 +150,11 @@ uv run python -m stock_scanner.cli api schema --out PATH   # write the OpenAPI d
 `company update`, `company enrich` and the company phases of `scan run` need
 `FINNHUB_API_KEY` in `.env`; without it `scan run` completes with a notice. The first
 download of all figures takes about an hour; it can be interrupted and started again.
+
+Explanations are samples written by code unless `[explain] provider` is `"anthropic"`, which
+needs `ANTHROPIC_API_KEY` in `.env` and costs money. There is deliberately no CLI option for
+it. Until the user says otherwise, nobody switches it on or runs the real client (see
+`PROGRESS.md`).
 
 The web app, from the folder `web/` (Node 24, pnpm):
 
@@ -220,6 +233,15 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   rating; no rating with fewer figures than `min_figures`.
 - `stock_scanner/market_conditions.py`: the market conditions number, and the
   names of its components and figures.
+- `stock_scanner/invalidation.py`: the invalidation level, the nearest support below the close.
+- `stock_scanner/explain/`: the written explanations, the last step and the only one with an AI
+  model. `provider.py` the model interface and its errors, `schema.py` the answer of a model,
+  `explanation.py` the checked explanation as stored, `base_rate.py`, `inputs.py` the input
+  document and its fingerprint, `prompt.py` the instructions (raise `PROMPT_VERSION` with every
+  change; a test pins the text), `checks.py` refuses answers that break a rule, `sample.py` the
+  stand-in without AI, `anthropic_model.py` the only user of the `anthropic` SDK,
+  `selection.py` the model that the settings choose, `cost.py`, `run.py` writes, reuses and
+  stops at the cost limit, `report.py`, `texts.py`.
 - `stock_scanner/analysis.py`: loads a preset once and computes signals, group
   scores, timing ratings and market conditions for every date; finds the scan
   date. The scan and the backtest both read its result and recompute nothing.
@@ -255,6 +277,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/storage/company_store.py`: company snapshots, failed downloads,
   earnings dates and news, in the same file and with the same migration list.
   Append-only: the provider has no history of its figures, so this is the record.
+- `stock_scanner/storage/explanation_store.py`: explanations and failed tries with their cost, in
+  the same file and with the same migration list. Append-only.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes, `routes.py` the endpoints, `app.py` puts the app together

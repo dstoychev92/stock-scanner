@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from stock_scanner.about import APP_NAME, app_version
 from stock_scanner.api.routes import api_router
 from stock_scanner.config import REPO_ROOT, Settings
+from stock_scanner.explain.selection import ModelFactory, make_explanation_model
 from stock_scanner.jobs import PipelineJob
 from stock_scanner.pipeline import (
     CompanyProviderFactory,
@@ -36,6 +37,7 @@ def create_app(
     *,
     make_provider: Callable[[Settings], PriceProvider] = make_price_provider,
     make_company: CompanyProviderFactory = make_company_provider,
+    make_explanations: ModelFactory = make_explanation_model,
     universe_dir: Path = UNIVERSE_DIR,
     web_dist: Path = WEB_DIST,
 ) -> FastAPI:
@@ -45,6 +47,8 @@ def create_app(
         settings: Application settings.
         make_provider: Creates the price source for a price update; Yahoo if omitted.
         make_company: Creates the source of company data; Finnhub if omitted.
+        make_explanations: Creates the writer of the explanations; the one that the
+            settings name if omitted.
         universe_dir: Folder with the member lists.
         web_dist: Folder with the built web app. It is looked for only once, here.
     """
@@ -58,7 +62,7 @@ def create_app(
     )
     # Other names would let a web page reach the app through a name that it controls.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
-    job = PipelineJob(settings, make_provider, universe_dir, make_company)
+    job = PipelineJob(settings, make_provider, universe_dir, make_company, make_explanations)
     app.include_router(api_router(settings, job, universe_dir))
     app.state.job = job
 

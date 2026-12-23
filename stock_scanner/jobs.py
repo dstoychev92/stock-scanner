@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Lock, Thread
 
 from stock_scanner.config import Settings
+from stock_scanner.explain.selection import ModelFactory
 from stock_scanner.pipeline import (
     PHASE_NAMES,
     CompanyProviderFactory,
@@ -41,14 +42,15 @@ class JobStatus:
         state: `idle` until the first job starts.
         phase: What a running job is doing.
         phase_name: The same in words.
-        done: Finished stocks of a phase that downloads.
+        done: Finished stocks of a phase that goes stock by stock.
         total: All stocks of that phase; None until the first progress.
         run_id: Id of the scan that the job stored last. A running job has one as soon as
             its first scan is stored.
         scan_date: Date of that scan.
         backtest_run_id: Id of the backtest that the job stored.
         warning: Set if a successful job had to use older prices than it asked for.
-        notices: What was skipped or failed in the download of company data.
+        notices: What was skipped or failed in the download of company data and with the
+            explanations.
         error: Why a job failed.
         started_at: Start of the job.
         finished_at: End of the job.
@@ -82,6 +84,7 @@ class PipelineJob:
         make_provider: Callable[[Settings], PriceProvider],
         directory: Path = UNIVERSE_DIR,
         make_company_provider: CompanyProviderFactory | None = None,
+        make_explanation_model: ModelFactory | None = None,
     ) -> None:
         """Prepare the runner; nothing starts yet.
 
@@ -91,9 +94,12 @@ class PipelineJob:
             directory: Folder with the member lists.
             make_company_provider: Creates the source of company data, once per job; None
                 to download none.
+            make_explanation_model: Creates the writer of the explanations, once per job;
+                None to write none.
         """
         self._settings = settings
         self._make_company_provider = make_company_provider
+        self._make_explanation_model = make_explanation_model
         self._make_provider = make_provider
         self._directory = directory
         self._lock = Lock()
@@ -142,6 +148,7 @@ class PipelineJob:
                 self._settings,
                 self._make_provider(self._settings) if update_prices else None,
                 company=self._make_company_provider,
+                explain=self._make_explanation_model,
                 directory=self._directory,
                 observer=_StatusObserver(self._change),
             )

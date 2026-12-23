@@ -137,6 +137,9 @@ def tune(settings: Settings, section: str, **values: object) -> Settings:
     return changed
 
 
+# The last session of `scan_bars`.
+FRIDAY = date(2024, 6, 14)
+
 SMALL_UNIVERSE = {"AAA": "Alpha", "BBB": "Beta", "CCC": "Gamma", "DDD": "Delta"}
 
 

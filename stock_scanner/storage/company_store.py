@@ -7,7 +7,7 @@ own record of what was known when.
 import json
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, fields
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from sqlite3 import Row
 from typing import Literal
@@ -21,7 +21,7 @@ from stock_scanner.company.provider import (
     SeriesPoint,
 )
 from stock_scanner.storage.app_store import open_app_database
-from stock_scanner.storage.sqlite import insert_rows
+from stock_scanner.storage.sqlite import insert_rows, moment_text
 
 # The newest fetch that covers a day decides whether there are earnings on that day.
 _NEXT_EARNINGS = """
@@ -95,7 +95,7 @@ class CompanyStore:
         periods = snapshot.periods
         row = {
             "ticker": snapshot.ticker,
-            "fetched_at": _moment(snapshot.fetched_at),
+            "fetched_at": moment_text(snapshot.fetched_at),
             "latest_quarter": _day(periods.quarter),
             "latest_fiscal_year": _day(periods.fiscal_year),
             "figures": json.dumps(snapshot.figures, allow_nan=False),
@@ -138,7 +138,7 @@ class CompanyStore:
 
     def add_failure(self, ticker: str, failed_at: datetime, reason: str) -> None:
         """Record that a download of a ticker's figures failed."""
-        row = {"ticker": ticker, "failed_at": _moment(failed_at), "reason": reason}
+        row = {"ticker": ticker, "failed_at": moment_text(failed_at), "reason": reason}
         with self._connection as connection:
             insert_rows(connection, "company_fetch_failures", [row])
 
@@ -175,7 +175,7 @@ class CompanyStore:
             ticker: The company that was asked for; None for the whole market.
         """
         fetch = {
-            "fetched_at": _moment(fetched_at),
+            "fetched_at": moment_text(fetched_at),
             "ticker": ticker,
             "start_date": _day(start),
             "end_date": _day(end),
@@ -209,8 +209,8 @@ class CompanyStore:
             {
                 "ticker": ticker,
                 **asdict(item),
-                "published_at": _moment(item.published_at),
-                "fetched_at": _moment(fetched_at),
+                "published_at": moment_text(item.published_at),
+                "fetched_at": moment_text(fetched_at),
             }
             for item in items
         ]
@@ -241,11 +241,6 @@ class CompanyStore:
             )
             for row in rows
         ]
-
-
-def _moment(moment: datetime) -> str:
-    """Write a moment in UTC, so that the stored texts sort by time."""
-    return moment.astimezone(UTC).isoformat(timespec="microseconds")
 
 
 def _day(day: date | None) -> str | None:

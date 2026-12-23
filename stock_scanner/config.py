@@ -424,6 +424,44 @@ class BacktestSettings(_Section):
         return self
 
 
+class ExplanationModelSettings(_Section):
+    """One AI model that can write explanations. Prices are in USD per million tokens."""
+
+    name: str
+    input_price: float = Field(ge=0)
+    output_price: float = Field(ge=0)
+
+
+class ExplainSettings(_Section):
+    """The written explanations of the top stocks. Their number is `[company.enrich] top`."""
+
+    provider: Literal["sample", "anthropic", "off"]
+    model: str
+    effort: Literal["low", "medium", "high", "xhigh", "max"]
+    # The SDK refuses more than 21,333 tokens for an answer that is not streamed.
+    max_output_tokens: int = Field(ge=1, le=21_333)
+    max_retries: int = Field(ge=0)
+    attempts: int = Field(ge=1)
+    max_consecutive_failures: int = Field(ge=1)
+    max_cost_per_day_usd: float = Field(ge=0)
+    max_news: int = Field(ge=0)
+    adjustment_min: int = Field(ge=-100, le=0)
+    adjustment_max: int = Field(ge=0, le=100)
+    models: dict[str, ExplanationModelSettings]
+
+    @model_validator(mode="after")
+    def _model_has_a_price(self) -> "ExplainSettings":
+        if self.model not in self.models:
+            raise ValueError(f"unknown model {self.model!r}; known: {sorted(self.models)}")
+        return self
+
+    @model_validator(mode="after")
+    def _adjustment_range(self) -> "ExplainSettings":
+        if self.adjustment_min >= self.adjustment_max:
+            raise ValueError("adjustment_min must be below adjustment_max")
+        return self
+
+
 class StorageSettings(_Section):
     """Database files."""
 
@@ -511,6 +549,7 @@ class Settings(_Section):
     market_conditions: MarketConditionSettings
     scan: ScanSettings
     backtest: BacktestSettings
+    explain: ExplainSettings
     storage: StorageSettings
     logging: LoggingSettings
     cli: CliSettings

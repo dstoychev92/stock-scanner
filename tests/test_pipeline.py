@@ -11,7 +11,7 @@ import pytest
 from stock_scanner.analysis import ScanError
 from stock_scanner.api_keys import ApiKeyError
 from stock_scanner.company.provider import CompanyDataError, KeyRefusedError
-from stock_scanner.config import REPO_ROOT, Settings, load_settings
+from stock_scanner.config import Settings
 from stock_scanner.jobs import JobPhase, JobRunningError, JobState, PipelineJob
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import (
@@ -29,22 +29,10 @@ from stock_scanner.signals.engine import UniverseSignals, compute_universe_signa
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
 from tests.company_helpers import SOUND, FakeCompanyProvider, earnings_on, news_item, with_metrics
-from tests.helpers import FakeProvider, scan_bars, tune, with_small_universe
+from tests.helpers import FRIDAY, FakeProvider, scan_bars
 
-FRIDAY = date(2024, 6, 14)
 TICKERS = ["SPY", "^VIX", "AAA", "BBB", "CCC", "DDD"]
 WAIT = 60
-
-
-@pytest.fixture
-def small(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
-    monkeypatch.setattr(MarketCalendar, "latest_closed_session", lambda self: FRIDAY)
-    settings = load_settings(
-        REPO_ROOT / "config/defaults.toml", tmp_path / "none.toml", root=tmp_path
-    )
-    settings = tune(settings, "prices", batch_size=4, batch_delay_seconds=0)
-    settings = tune(settings, "prices.retry", max_attempts=1)
-    return with_small_universe(settings, tmp_path)
 
 
 class Recorder(PipelineObserver):

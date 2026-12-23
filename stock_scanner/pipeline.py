@@ -1,4 +1,4 @@
-"""The daily pipeline: prices, ratings, earnings dates and news, backtest, company figures.
+"""The daily pipeline, from the prices to the written explanations; `PHASE_NAMES` has its steps.
 
 Used by the command line and by the web app's background job.
 """
@@ -23,6 +23,10 @@ from stock_scanner.company.provider import CompanyDataProvider
 from stock_scanner.company.refresh import Clock, refresh_figures, utc_now
 from stock_scanner.company.texts import enrich_notice, no_key_text, refresh_notice
 from stock_scanner.config import Settings
+from stock_scanner.explain.report import ExplainReport
+from stock_scanner.explain.run import explain_stocks
+from stock_scanner.explain.selection import ModelFactory, SelectedModel
+from stock_scanner.explain.texts import explain_notice, no_model_key_text
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
@@ -31,6 +35,7 @@ from stock_scanner.prices.yfinance_provider import YFinanceProvider
 from stock_scanner.scan import ScanResult, change_date, rate_scan, run_scan, with_earnings
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 
 CompanyProviderFactory = Callable[[Settings], CompanyDataProvider]
@@ -45,6 +50,7 @@ class JobPhase(StrEnum):
     BACKTESTING = "backtesting"
     REFRESHING_FIGURES = "refreshing_figures"
     RATING_AGAIN = "rating_again"
+    EXPLAINING = "explaining"
 
 
 PHASE_NAMES: dict[JobPhase, str] = {
@@ -54,6 +60,7 @@ PHASE_NAMES: dict[JobPhase, str] = {
     JobPhase.BACKTESTING: "Testing past signals",
     JobPhase.REFRESHING_FIGURES: "Downloading company figures",
     JobPhase.RATING_AGAIN: "Rating again with the new figures",
+    JobPhase.EXPLAINING: "Writing explanations",
 }
 
 
@@ -76,7 +83,7 @@ class PipelineObserver:
         """The backtest was stored."""
 
     def noticed(self, notice: str) -> None:
-        """Something about the company data was skipped or failed; in plain words."""
+        """Company data or explanations were skipped or failed; in plain words."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +96,9 @@ class PipelineResult:
         backtest_run_id: Id of the stored backtest.
         backtest: The backtest itself, as of the scan date.
         update: The report of the price update; None if the run had none.
-        notices: What was skipped or failed in the company phases, in plain words.
+        notices: What was skipped or failed in the company phases and with the
+            explanations, in plain words.
+        explanations: The report on the explanations; None if the run wrote none.
     """
 
     run_id: int
@@ -98,6 +107,7 @@ class PipelineResult:
     backtest: BacktestResult
     update: UpdateReport | None
     notices: list[str] = field(default_factory=list)
+    explanations: ExplainReport | None = None
 
 
 def run_pipeline(
@@ -105,6 +115,7 @@ def run_pipeline(
     provider: PriceProvider | None,
     *,
     company: CompanyProviderFactory | None = None,
+    explain: ModelFactory | None = None,
     preset: str | None = None,
     directory: Path = UNIVERSE_DIR,
     observer: PipelineObserver | None = None,
@@ -114,10 +125,11 @@ def run_pipeline(
 
     After an unsuccessful update the cached prices are still worth a scan: its date
     says how old they are, and `PipelineResult.update` tells what went wrong. Problems with
-    the company data never stop a run either; they become notices.
+    the company data or the explanations never stop a run either; they become notices.
 
     The scan is stored before the long download of company figures. If that brings new
     figures, the same timing ratings are combined with them and stored as a second scan.
+    The explanations come last, because they are about the final scan.
 
     The databases are opened and closed here, so this can run in any thread.
 
@@ -125,6 +137,7 @@ def run_pipeline(
         settings: Application settings.
         provider: The price source; None to use the cached prices as they are.
         company: Creates the source of company data; None to download none.
+        explain: Creates the writer of the explanations; None to write none.
         preset: Preset name; the configured one if omitted.
         directory: Folder with the member lists.
         observer: Is told how the run goes on.
@@ -134,7 +147,7 @@ def run_pipeline(
         ScanError: If the cache does not hold what a scan needs.
     """
     return _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now).run(
-        provider, company
+        provider, company, explain
     )
 
 
@@ -159,7 +172,10 @@ class _PipelineRun:
         self._changes_from: date | None = None
 
     def run(
-        self, prices: PriceProvider | None, company: CompanyProviderFactory | None
+        self,
+        prices: PriceProvider | None,
+        company: CompanyProviderFactory | None,
+        explain: ModelFactory | None,
     ) -> PipelineResult:
         update = None if prices is None else self._update_prices(prices)
         self._observer.phase_started(JobPhase.SCANNING)
@@ -184,7 +200,10 @@ class _PipelineRun:
         if source is not None and self._refresh_figures(source):
             self._observer.phase_started(JobPhase.RATING_AGAIN)
             scan, run_id = self._store(self._rate(scan))
-        return PipelineResult(run_id, scan, backtest_run_id, backtest, update, self._notices)
+        explanations = None if explain is None else self._explain(scan, backtest, explain)
+        return PipelineResult(
+            run_id, scan, backtest_run_id, backtest, update, self._notices, explanations
+        )
 
     def _update_prices(self, provider: PriceProvider) -> UpdateReport:
         self._observer.phase_started(JobPhase.UPDATING_PRICES)
@@ -259,10 +278,63 @@ class _PipelineRun:
         self._notice(refresh_notice(report))
         return report.fetched > 0
 
+    def _explain(
+        self, scan: ScanResult, backtest: BacktestResult, factory: ModelFactory
+    ) -> ExplainReport | None:
+        """Write the explanations of the top stocks; None if they are off or have no key."""
+        try:
+            model = factory(self._settings)
+        except ApiKeyError as error:
+            self._notice(no_model_key_text(str(error)))
+            return None
+        if model is None:
+            return None
+        self._observer.phase_started(JobPhase.EXPLAINING)
+        tickers = select_top_stocks(scan, self._settings.company.enrich.top)
+        report = explain_scan(
+            self._settings,
+            tickers,
+            scan,
+            backtest,
+            model,
+            now=self._now,
+            on_progress=self._observer.progress,
+        )
+        self._notice(explain_notice(report))
+        return report
+
     def _notice(self, notice: str | None) -> None:
         if notice is not None:
             self._notices.append(notice)
             self._observer.noticed(notice)
+
+
+def explain_scan(
+    settings: Settings,
+    tickers: Sequence[str],
+    scan: ScanResult,
+    backtest: BacktestResult,
+    model: SelectedModel,
+    *,
+    now: Clock = utc_now,
+    on_progress: ProgressCallback | None = None,
+) -> ExplainReport:
+    """Write and store the explanations of some stocks of a scan; see `explain_stocks`."""
+    with (
+        closing(ExplanationStore(settings.storage.app_db)) as store,
+        closing(CompanyStore(settings.storage.app_db)) as companies,
+    ):
+        return explain_stocks(
+            tickers,
+            scan,
+            backtest,
+            model,
+            store,
+            companies,
+            settings,
+            now=now,
+            on_progress=on_progress,
+        )
 
 
 def backtest_cached_prices(

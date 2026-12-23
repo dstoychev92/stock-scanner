@@ -1,0 +1,89 @@
+"""A checked explanation, as it is stored and shown.
+
+Unlike the answer of the model it holds what belongs beside each statement: the news items
+instead of their ids, the base rate of the outlook, and the ratings before and after the
+news adjustment.
+"""
+
+from datetime import date
+
+from pydantic import BaseModel, ConfigDict
+
+from stock_scanner.explain.base_rate import BaseRate
+from stock_scanner.explain.schema import Direction
+from stock_scanner.rating import AdjustedRating
+
+
+class _Record(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class NewsSource(_Record):
+    """A news item that a statement relies on. `link` is None if it has no web address."""
+
+    id: str
+    headline: str
+    source: str
+    date: date
+    link: str | None
+
+
+class SourcedClaim(_Record):
+    """One statement about the news with the items it rests on."""
+
+    text: str
+    sources: list[NewsSource]
+
+
+class News(_Record):
+    """What the news says; `relevant` is False if none of it is about the company."""
+
+    relevant: bool
+    summary: str
+    claims: list[SourcedClaim]
+
+
+class NewsAdjustment(_Record):
+    """The points that the news adds to every buy rating; `source` is None for 0 points."""
+
+    points: int
+    reason: str
+    source: NewsSource | None
+
+
+class Outlook(_Record):
+    """An outlook that can be scored later, and the base rate it is to be compared with.
+
+    `base_rate` is None if the backtest has too few cases of any kind.
+    """
+
+    direction: Direction
+    probability_percent: int
+    horizon_sessions: int
+    difference_from_base_rate: str
+    base_rate: BaseRate | None
+
+
+class Invalidation(_Record):
+    """The text about the invalidation level, and the level, which code computed.
+
+    `price` and `name` are None if there is no support below the close.
+    """
+
+    text: str
+    price: float | None
+    name: str | None
+
+
+class Explanation(_Record):
+    """The explanation of one stock. `ratings` holds the buy ratings by variant."""
+
+    why_now: str
+    company_quality: str
+    what_to_expect: str
+    outlook: Outlook
+    risks: list[str]
+    invalidation: Invalidation
+    news: News
+    news_adjustment: NewsAdjustment
+    ratings: dict[str, AdjustedRating]

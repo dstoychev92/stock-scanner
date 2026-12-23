@@ -20,6 +20,18 @@ def test_defaults_load(settings: Settings) -> None:
     assert settings.storage.price_db == REPO_ROOT / "data" / "prices.sqlite"
 
 
+def test_no_paid_model_is_used_by_default(settings: Settings) -> None:
+    explain = settings.explain
+    assert explain.provider == "sample"
+    assert explain.model == "claude-sonnet-5-6"
+    prices = {key: (model.input_price, model.output_price) for key, model in explain.models.items()}
+    assert prices == {
+        "claude-sonnet-5-6": (2.0, 10.0),
+        "claude-haiku-5-5": (0.1, 0.5),
+        "claude-opus-5-6": (4.0, 20.0),
+    }
+
+
 def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settings) -> None:
     changed = load_with(tmp_path, "[prices]\nhistory_years = 5\n[prices.retry]\nmax_attempts = 2\n")
     assert changed.prices.history_years == 5
@@ -69,6 +81,14 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         '[company.finnhub]\nbase_url = "http://finnhub.io/api/v1"\n',
         "[company.finnhub]\ncalls_per_minute = 0\n",
         "[company.enrich]\ntop = 0\n",
+        '[explain]\nprovider = "openai"\n',
+        '[explain]\nmodel = "claude-unknown"\n',
+        '[explain]\neffort = "extreme"\n',
+        "[explain]\nadjustment_min = 0\nadjustment_max = 0\n",
+        "[explain]\nadjustment_min = 1\n",
+        "[explain]\nmax_output_tokens = 30000\n",
+        "[explain]\nattempts = 0\n",
+        "[explain.models.claude-sonnet-5-6]\ninput_price = -1\n",
         '[app]\nhost = "0.0.0.0"\n',
         "[app.charts.ranges.2y]\nname = 'x'\nmonths = 24\ninterval = 'day'\n",
     ],

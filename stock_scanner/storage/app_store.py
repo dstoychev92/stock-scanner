@@ -1,7 +1,8 @@
 """The application's own records in SQLite. Append-only: nothing is updated or deleted.
 
 Unlike the price cache, this file cannot be rebuilt by downloading again. `AppStore` holds
-the scans and backtests; the company data in the same file belongs to `CompanyStore`.
+the scans and backtests; in the same file, the company data belongs to `CompanyStore` and the
+written explanations to `ExplanationStore`.
 """
 
 import json
@@ -189,6 +190,32 @@ ALTER TABLE scan_results ADD COLUMN best_entry_quality_points REAL;
 ALTER TABLE scan_results ADD COLUMN quality TEXT;
 ALTER TABLE scan_results ADD COLUMN earnings TEXT;
 ALTER TABLE scan_results ADD COLUMN timing_only_reason TEXT;
+""",
+    # Written explanations (`ExplanationStore`), one row per stock and try. A row has either
+    # an explanation or the reason why there is none. `input` is what the model was given.
+    """
+CREATE TABLE explanations (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    scan_date TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    effort TEXT NOT NULL,
+    answered_by TEXT,
+    prompt_version TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    input TEXT NOT NULL,
+    explanation TEXT,
+    failure TEXT,
+    attempts INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL NOT NULL,
+    CHECK ((explanation IS NULL) <> (failure IS NULL))
+);
+
+CREATE INDEX explanations_by_stock ON explanations (ticker, scan_date);
 """,
 ]
 

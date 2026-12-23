@@ -262,9 +262,41 @@ split_date = 2023-01-01
 long_horizon = 60            # the result must hold at this horizon too; one of the above
 walk_forward_first_year = 5  # the first year that is judged, counted from the first year of data
 
+# The written explanations of the top stocks; how many is [company.enrich] top. "sample" is
+# a stand-in written by code without any AI model, "off" writes nothing. "anthropic" calls
+# the Claude API, which costs money; it needs ANTHROPIC_API_KEY in the file .env.
+[explain]
+provider = "sample"
+model = "claude-sonnet-5-6"  # used by "anthropic"; one of the models below
+effort = "medium"            # how much the model thinks: low, medium, high, xhigh or max
+max_output_tokens = 16000    # per answer, the thinking included
+max_retries = 2              # of one request by the SDK, after a network or server error
+attempts = 2                 # answers asked for when one does not pass the checks
+max_consecutive_failures = 3 # then the model is unavailable: stop the run
+max_cost_per_day_usd = 2.0   # no new explanation once a day (UTC) has cost this much
+max_news = 20                # newest news items of a stock that the model is given
+adjustment_min = -15         # points by which news may change a buy rating
+adjustment_max = 15
+
+# USD per million tokens, price list of 2026-12-10.
+[explain.models.claude-sonnet-5-6]
+name = "Claude Sonnet 5.6"
+input_price = 2.00
+output_price = 10.00
+
+[explain.models.claude-haiku-5-5]    # these prices hold for prompts of up to 100,000 tokens
+name = "Claude Haiku 5.5"
+input_price = 0.10
+output_price = 0.50
+
+[explain.models.claude-opus-5-6]
+name = "Claude Opus 5.6"
+input_price = 4.00
+output_price = 20.00
+
 [storage]
 price_db = "data/prices.sqlite"   # can be rebuilt by downloading again
-app_db = "data/app.sqlite"        # scans, backtests, company data; cannot be rebuilt, only ever added to
+app_db = "data/app.sqlite"        # scans, backtests, company data, explanations; cannot be rebuilt, only ever added to
 
 [logging]
 level = "INFO"

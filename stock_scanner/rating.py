@@ -208,6 +208,38 @@ def buy_rating(
     )
 
 
+@dataclass(frozen=True)
+class AdjustedRating:
+    """A buy rating with the news adjustment. The three values always stay together.
+
+    Attributes:
+        base: The buy rating that the code computed.
+        adjustment: The points that the news adds or takes away.
+        final: Their sum, limited to 0 to 100.
+    """
+
+    base: float
+    adjustment: int
+    final: float
+
+
+def adjusted_rating(base: float, points: int, lowest: int, highest: int) -> AdjustedRating:
+    """Apply a news adjustment to a buy rating.
+
+    Args:
+        base: The buy rating; for a stock without a quality rating that is its timing rating.
+        points: The adjustment.
+        lowest: The lowest adjustment that is allowed (`[explain] adjustment_min`).
+        highest: The highest one (`[explain] adjustment_max`).
+
+    Raises:
+        ValueError: If the adjustment is outside its limits.
+    """
+    if not lowest <= points <= highest:
+        raise ValueError(f"an adjustment of {points} is not between {lowest} and {highest}")
+    return AdjustedRating(base, points, min(max(base + points, 0.0), MAX_RATING))
+
+
 def buy_weights(settings: RatingSettings) -> dict[str, float]:
     """Return the shares of the timing and the quality rating in the buy rating; their sum is 1."""
     total = settings.timing_weight + settings.quality_weight
