@@ -40,6 +40,10 @@ step; read it at the start of a session and update it at the end of every stage.
 - External services (price data, news and fundamentals, AI model) each sit
   behind one small interface so they can be replaced.
 - API keys only in `.env`. Never hard-code a key.
+- UI: React + TypeScript in `web/` talking to a thin local FastAPI layer. This
+  replaces the brief's Streamlit and Plotly (decided by the user on 2026-12-23).
+  The API and the screens contain no calculation logic; they serve and show
+  what the Python modules compute.
 - No AI model in the scan, enrich or backtest steps. Signals and statistics are
   computed in code so they are exact and repeatable.
 - Tests do not call the network. External services are faked behind their
