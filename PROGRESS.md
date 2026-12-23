@@ -8,11 +8,13 @@ Read this at the start of a session. It is updated at the end of every stage.
 |---|---|---|
 | Setup | Repository, `.gitignore`, `CLAUDE.md`, README | Done (2026-12-23) |
 | 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
-| 2 | Signals, score and a plain results table | In progress: part a (signals) done; b (ratings, scan), c (API, app skeleton), d (main screen) to do |
+| 2 | Signals, score and a plain results table | In progress: parts a (signals) and b (ratings, scan) done; c (API, app skeleton) and d (main screen) to do |
+| 9b | Alerts for held stocks (added by the user, see below) | Not started |
 | 3 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 2 part b (both ratings, market conditions number, daily scan,
-scan storage and CLI), then c (FastAPI and React skeleton) and d (main screen).
+Next step: stage 2 part c (FastAPI layer and React app skeleton), then d (main
+screen: header with the market chip, ranked table with both ratings, price
+chart for the selected stock).
 
 ## Decisions
 
@@ -48,8 +50,9 @@ Answers from the user during stage 2 (2026-12-23):
 Design decisions taken by the lead:
 
 - Two database files. `data/prices.sqlite` is the price cache and can always be
-  rebuilt by downloading again. `data/app.sqlite` (from stage 6) will hold the
-  history log, portfolio and ledgers, which cannot be rebuilt. Keeping them
+  rebuilt by downloading again. `data/app.sqlite` holds the scan results (since
+  stage 2b) and later the history log, portfolio and ledgers, which cannot be
+  rebuilt. Keeping them
   apart means the cache can be deleted without touching the user's records.
 - Config: `config/defaults.toml` is committed and holds every setting.
   `config/settings.local.toml` is not committed and overrides single values; the
@@ -143,6 +146,92 @@ Notes for the next parts:
 - Always load a ticker's history to its newest cached bar and pick past dates
   from the result; loading with an earlier end date loses later splits and
   makes the as-traded price wrong.
+
+## Stage 2b: ratings, market conditions and the scan (done)
+
+Modules: `rating`, `market_conditions`, `scan`, `storage/sqlite` (shared
+migration helper), `storage/app_store`, `numeric`; commands `scan run` and
+`scan show`.
+
+Decisions taken by the lead:
+
+- Market conditions = equal-weight average of four components, each 0 to 100:
+  index trend (share of: SPY above SMA50, above SMA200, SMA50 above SMA200);
+  breadth (mean of the percentages of eligible stocks above their SMA50 and
+  SMA200); highs and lows (new 52-week highs as a share of highs plus lows, 50
+  when there are none); volatility (where the VIX stands in its 252-session
+  range, low is good). If a component is unknown the number is unknown.
+- Scan date = the newest date with a benchmark bar and bars for at least 90% of
+  the tickers. Tickers without a bar that day are excluded as `stale`.
+- A stock that fails the universe filters has no rating (not 0) and is listed
+  as excluded with the reasons.
+- Until fundamentals exist (stage 4) the buy rating equals the timing rating
+  and is marked timing-only everywhere it is shown.
+- The rating colour is computed once, in Python (`rating_color`), and will be
+  served to the screens by the API.
+- Scan results are append-only in `data/app.sqlite`; "latest" is the last run
+  added.
+
+Verified: 336 tests pass. Real cache, scan date 2026-12-21: 1,320 of 1,502
+stocks rated in about 30 seconds; 182 excluded (traded value 158, price 20,
+history 9, stale 7). Market conditions 55.5 (index trend 33, breadth 43, highs
+and lows 62, volatility 84); the series shows a low of 28.6 on 15 Dec and 9 to
+17 in March 2020. Two stocks' ratings were recomputed by hand from their
+signals and matched.
+
+What the first real ratings look like (for stage 3 to judge):
+
+- "All groups" runs low: median 8, 95th percentile 39, maximum 64; 21 stocks at
+  or above 50 and none at 70. "Best entry": median 12, 95th percentile 56,
+  maximum 87.5; 140 at or above 50, 23 at or above 70. 304 stocks are at 0.
+- Ratings are coarse (few signals per group), so there are many ties and large
+  5-session jumps when one or two signals switch.
+- Relative strength has a single signal, so it is all or nothing: 16.7 points
+  in "All groups", 25 in "Best entry".
+
+Notes for later parts:
+
+- The market conditions series covers every date in the cache; the last row
+  can be partial. Stop at the scan date when charting or backtesting.
+- The market text says "one-year range" as fixed wording.
+- `AppStore` has no update or delete method, but nothing in the database itself
+  prevents a change. Stage 6 (history log) and stage 12 (ledger) need real
+  enforcement.
+
+## Added by the user after the brief
+
+### Alerts for held stocks (requested 2026-12-23; build as stage 9b, right after Portfolio)
+
+The user wants an "Alerts" section. Clicking it shows worrying developments for
+stocks the user currently holds: something bad is happening, or the signals for
+a held stock have turned bad. Each alert includes a suggested action (take a
+precaution, reduce, sell, or keep watching).
+
+Planned shape (to confirm with the user when the stage starts):
+
+- Where: an "Alerts" entry in the header with a count badge, opening an alerts
+  view; the same marks on the rows of My portfolio.
+- Triggers, all computed in code from data the app already has: close below the
+  invalidation level stored at purchase; uptrend or weekly uptrend lost; close
+  below the 50-day or 200-day average; rating fell sharply since purchase or
+  over the last 5 sessions; a large one-day fall on high volume; weaker than
+  the index over the holding period; negative news adjustment; earnings within
+  5 sessions; market conditions turned down.
+- Each alert: severity, what happened with the numbers and dates, what it meant
+  historically where the backtest has it (with the number of cases), and a
+  suggested action taken from a fixed, visible rule table (for example "closed
+  below your invalidation level: the setup you bought is no longer valid;
+  consider selling or setting a stop"). The AI may add a short explanation.
+- Rules that apply: thresholds are settings; the suggested action is decision
+  support and the view says it is not financial advice; no share counts or
+  money amounts go to the AI API (it may only be told the stock is held and
+  since when); alerts are logged so their usefulness can be measured later.
+- Depends on: stage 2 (signals, ratings), stage 9 (positions and the purchase
+  snapshot with its invalidation level). Better with stage 4 (news, earnings),
+  stage 5 (AI text) and stage 6 (history log). Stage 9 can be moved earlier if
+  the user wants alerts sooner.
+- Open questions for the user at that point: which triggers and thresholds;
+  whether to get a desktop notification after the daily run.
 
 ## Known issues and notes for later stages
 
