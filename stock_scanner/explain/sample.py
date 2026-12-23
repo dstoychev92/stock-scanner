@@ -6,6 +6,7 @@ It works from the input document alone, like a model does, and costs nothing.
 import json
 from typing import Any
 
+from stock_scanner.explain.explanation import Explanation
 from stock_scanner.explain.provider import NO_USAGE, ExplanationRequest, ModelReply
 from stock_scanner.explain.schema import (
     MAX_PROBABILITY,
@@ -16,9 +17,9 @@ from stock_scanner.explain.schema import (
     NewsAnswer,
     OutlookAnswer,
 )
-from stock_scanner.explain.texts import NO_LEVEL_TEXT, SAMPLE_MARKER
+from stock_scanner.explain.texts import SAMPLE_MARKER
 from stock_scanner.numeric import rounded
-from stock_scanner.texts import EARNINGS_FLAG
+from stock_scanner.texts import EARNINGS_FLAG, NO_LEVEL_TEXT
 
 # Stored as the id of the model that answered.
 SAMPLE_MODEL = "sample"
@@ -46,6 +47,14 @@ class SampleModel:
             ),
         )
         return ModelReply(answer.model_dump(mode="json"), NO_USAGE, SAMPLE_MODEL)
+
+
+def without_markers(sample: Explanation) -> Explanation:
+    """Return a sample without the marker in each text, for a display that shows it once.
+
+    What is stored keeps the markers.
+    """
+    return Explanation.model_validate_json(sample.model_dump_json().replace(_marked(""), ""))
 
 
 def _marked(text: str) -> str:

@@ -53,7 +53,8 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
   const isFiltered =
     view.search !== "" ||
     view.sector !== null ||
-    (!view.showExcluded && (view.group !== null || view.minRating > 0))
+    (!view.showExcluded &&
+      (view.group !== null || view.minRating > 0 || view.withExplanation))
   const clear = () => {
     onChange(NO_FILTERS)
   }

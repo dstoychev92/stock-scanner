@@ -24,6 +24,10 @@ const wholeNumber = numberFormat({
   maximumFractionDigits: 0,
   signDisplay: "negative",
 })
+const signedWholeNumber = numberFormat({
+  maximumFractionDigits: 0,
+  signDisplay: "exceptZero",
+})
 const twoDecimals = numberFormat({
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -94,6 +98,11 @@ export function formatPoints(value: number): string {
 /** The change of a rating: "+8.3", "-4.2", "0.0". */
 export function formatChange(value: number | null): string {
   return value === null ? DASH : signedOneDecimal(value)
+}
+
+/** The points that the news adds to a rating, a whole number: "+5", "-10". */
+export function formatAdjustment(points: number): string {
+  return signedWholeNumber(points)
 }
 
 /** A return, drop or difference, given as a fraction: 0.0104 as "+1.04%". */

@@ -77,6 +77,16 @@ def news_text(settings: Settings) -> str:
     )
 
 
-def invalidation_text(price: float) -> str:
-    """Return what the invalidation level of a stock means."""
-    return f"The setup fails on a close below {rounded(price, 2):,.2f}."
+INVALIDATION_NAME = "Invalidation level"
+INVALIDATION_TEXT = (
+    "The nearest support below the close: the highest of the latest swing low, the breakout "
+    "level while a breakout signal is active, and the average that the price came back to while "
+    "a pullback signal is active. After a close below it the setup has failed."
+)
+NO_LEVEL_TEXT = "There is no support level below the close, so there is no invalidation level."
+
+
+def invalidation_text(price: float, name: str | None = None) -> str:
+    """Return what the invalidation level of a stock means, and what it is taken from if named."""
+    origin = "" if name is None else f" ({name})"
+    return f"The setup fails on a close below {rounded(price, 2):,.2f}{origin}."

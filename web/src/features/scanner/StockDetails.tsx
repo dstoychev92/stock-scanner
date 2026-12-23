@@ -1,6 +1,7 @@
 import { ArrowLeft, X } from "lucide-react"
 import { useState } from "react"
 
+import { useExplanation } from "@/api/queries"
 import type { Meta, Scan, ScanRow } from "@/api/types"
 import { DefinitionRows } from "@/components/DefinitionRows"
 import { Button } from "@/components/ui/button"
@@ -10,6 +11,7 @@ import { BuyRatings } from "./BuyRatings"
 import { ChartSection } from "./chart/ChartSection"
 import { CompanyQuality } from "./CompanyQuality"
 import { EarningsSection } from "./EarningsSection"
+import { ExplanationSection } from "./ExplanationSection"
 import { NewsSection } from "./NewsSection"
 import { RatingBreakdown } from "./RatingBreakdown"
 import { type CasesView, SimilarCases } from "./SimilarCases"
@@ -35,6 +37,8 @@ export function StockDetails({
     horizon: null,
     likeToday: false,
   })
+  const { data: answer, error } = useExplanation(row.ticker, scan.scan_date)
+  const explanation = answer?.explanation ?? null
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-start gap-3 border-b px-3 py-2">
@@ -79,15 +83,26 @@ export function StockDetails({
         className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3"
       >
         <BuyRatings row={row} meta={meta} sessions={scan.change_sessions} />
+        <ExplanationSection
+          row={row}
+          meta={meta}
+          answer={answer}
+          error={error}
+        />
         <ChartSection ticker={row.ticker} meta={meta} />
         <RatingBreakdown row={row} meta={meta} />
-        <CompanyQuality row={row} meta={meta} />
+        <CompanyQuality row={row} meta={meta} explanation={explanation} />
         <EarningsSection earnings={row.earnings} meta={meta} />
-        <NewsSection ticker={row.ticker} meta={meta} />
+        <NewsSection
+          ticker={row.ticker}
+          meta={meta}
+          explanation={explanation}
+        />
         <SimilarCases
           row={row}
           scan={scan}
           meta={meta}
+          explanation={explanation}
           view={cases}
           onChange={setCases}
         />

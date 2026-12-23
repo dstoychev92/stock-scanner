@@ -23,7 +23,7 @@ from stock_scanner.explain.provider import (
 )
 from stock_scanner.explain.report import ExplainReport, StopReason
 from stock_scanner.explain.schema import answer_schema
-from stock_scanner.explain.selection import SelectedModel
+from stock_scanner.explain.selection import SAMPLE_PROVIDER, SelectedModel
 from stock_scanner.explain.texts import NOT_RATED_TEXT, cap_text
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage.company_store import CompanyStore
@@ -123,6 +123,7 @@ def explain_stocks(
         stop_detail=None if stop is None else stop[1],
         usage=usage,
         cost_usd=cost,
+        is_sample=model.provider == SAMPLE_PROVIDER,
     )
 
 

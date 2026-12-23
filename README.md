@@ -55,7 +55,8 @@ The app listens on this computer only (http://127.0.0.1:8321).
 
 The last step of `scan run` writes an explanation for each top stock. By default these are
 samples written by code, marked as such, and cost nothing. No AI model is asked unless
-`provider = "anthropic"` is set in `[explain]`.
+`provider = "anthropic"` is set in `[explain]`. In the app, select a stock with the tag `SAMPLE`
+or `AI` to read its explanation; the filter "With explanation" lists only these stocks.
 
 ```
 uv run python -m stock_scanner.cli explain run                   # write the missing ones for the latest scan

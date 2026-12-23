@@ -45,3 +45,6 @@ def test_unknown_levels_do_not_count(settings: Settings) -> None:
 
 def test_the_sentence() -> None:
     assert invalidation_text(1234.565) == "The setup fails on a close below 1,234.57."
+    assert invalidation_text(43.18, "50-day average") == (
+        "The setup fails on a close below 43.18 (50-day average)."
+    )

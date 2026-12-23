@@ -2,12 +2,16 @@
 
 from collections.abc import Mapping
 from dataclasses import asdict
+from datetime import date
 
 from stock_scanner.about import DISCLAIMER
 from stock_scanner.api.schemas import (
+    AdjustedRatingOut,
+    AdjustedRatingsOut,
     BacktestDefinitionOut,
     BacktestResponse,
     BarOut,
+    BaseRateOut,
     BuyRatingInfo,
     ChartRangeInfo,
     ChartResponse,
@@ -18,17 +22,29 @@ from stock_scanner.api.schemas import (
     EarningsOut,
     EntryScoreInfo,
     ExcludedStockOut,
+    ExplainedInvalidationOut,
+    ExplainedNewsOut,
+    ExplanationInfo,
+    ExplanationOut,
+    ExplanationResponse,
+    ExplanationSummaryOut,
     FigureInfo,
     FigureScoreOut,
     FlagInfo,
+    InvalidationInfo,
+    InvalidationLevelOut,
     LevelsOut,
     MarketOut,
     MeasureInfo,
     MetaResponse,
     MovingAverageOut,
     NamedItem,
+    NewsAdjustmentOut,
+    NewsClaimOut,
     NewsItemOut,
     NewsResponse,
+    NewsSourceOut,
+    OutlookOut,
     QualityOut,
     RatingCheckOut,
     RatingOut,
@@ -80,6 +96,34 @@ from stock_scanner.company.overview import FiguresCoverage
 from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.texts import figures_notice
 from stock_scanner.config import ChartRangeId, RatingColorSettings, Settings
+from stock_scanner.explain.explanation import (
+    Explanation,
+    ExplanationState,
+    NewsSource,
+    Outlook,
+)
+from stock_scanner.explain.sample import without_markers
+from stock_scanner.explain.selection import SAMPLE_PROVIDER
+from stock_scanner.explain.texts import (
+    ADJUSTMENT_NAME,
+    BASE_RATE_NAME,
+    BASE_RATE_NOTE,
+    EXPLANATION_FLAG,
+    EXPLANATION_NAME,
+    NO_ADJUSTMENT_TEXT,
+    OUTLOOK_TITLE,
+    RISKS_TITLE,
+    SAMPLE_FLAG,
+    SAMPLE_MARKER,
+    WHY_TITLE,
+    adjustment_description,
+    base_rate_text,
+    failed_text,
+    not_written_text,
+    outlook_text,
+    written_by_text,
+)
+from stock_scanner.invalidation import invalidation_level
 from stock_scanner.jobs import JobStatus
 from stock_scanner.market_conditions import COMPONENT_NAMES, MarketDay, figure_descriptions
 from stock_scanner.numeric import plain_value
@@ -107,16 +151,21 @@ from stock_scanner.scan import (
 from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
 from stock_scanner.signals.engine import detail_descriptions
 from stock_scanner.storage.app_store import ScanRun
+from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationSummary
 from stock_scanner.texts import (
     ALL_TIMING_ONLY_TEXT,
     BUY_RATING_NAME,
     BUY_RATING_TEXT,
     CHANGE_TEXT,
+    INVALIDATION_NAME,
+    INVALIDATION_TEXT,
+    NO_LEVEL_TEXT,
     QUALITY_NAME,
     QUALITY_TEXT,
     TIMING_ONLY_NAME,
     TIMING_ONLY_TEXT,
     earnings_flag,
+    invalidation_text,
     news_text,
 )
 
@@ -134,6 +183,10 @@ def meta_response(settings: Settings) -> MetaResponse:
         company_figures=[CompanyFigureInfo(**asdict(figure)) for figure in FIGURES.values()],
         figure_scopes=_named(SCOPE_NAMES),
         earnings_flag=FlagInfo(**asdict(earnings_flag(settings))),
+        invalidation=InvalidationInfo(
+            name=INVALIDATION_NAME, description=INVALIDATION_TEXT, none=NO_LEVEL_TEXT
+        ),
+        explanation=_explanation_info(settings),
         news=news_text(settings),
         news_shown=settings.app.news.shown,
         signal_groups=[SignalGroupInfo(id=group, name=name) for group, name in GROUP_NAMES.items()],
@@ -164,13 +217,37 @@ def _buy_rating_info(settings: Settings) -> BuyRatingInfo:
     )
 
 
+def _explanation_info(settings: Settings) -> ExplanationInfo:
+    return ExplanationInfo(
+        name=EXPLANATION_NAME,
+        sample_notice=SAMPLE_MARKER,
+        flag=FlagInfo(**asdict(EXPLANATION_FLAG)),
+        sample_flag=FlagInfo(**asdict(SAMPLE_FLAG)),
+        why=WHY_TITLE,
+        outlook=OUTLOOK_TITLE,
+        risks=RISKS_TITLE,
+        base_rate=DescribedName(name=BASE_RATE_NAME, description=BASE_RATE_NOTE),
+        news_adjustment=DescribedName(
+            name=ADJUSTMENT_NAME, description=adjustment_description(settings)
+        ),
+        no_adjustment=NO_ADJUSTMENT_TEXT,
+    )
+
+
 def _named(names: Mapping[str, str]) -> list[NamedItem]:
     return [NamedItem(id=item, name=name) for item, name in names.items()]
 
 
-def scan_response(scan: ScanResult, settings: Settings) -> ScanResponse:
-    """Return a scan with the colours and ranks of its ratings and its backtest subjects."""
-    colors = settings.rating.color
+def scan_response(
+    scan: ScanResult, explanations: Mapping[str, ExplanationSummary], settings: Settings
+) -> ScanResponse:
+    """Return a scan with what belongs to its ratings: colours, ranks, backtest subjects.
+
+    Args:
+        scan: The scan.
+        explanations: The state of the explanations for its date, by ticker.
+        settings: Application settings.
+    """
     ranks = {str(variant): rating_ranks(scan.rows, variant) for variant in TimingVariant}
     return ScanResponse(
         scan_date=scan.scan_date,
@@ -180,9 +257,9 @@ def scan_response(scan: ScanResult, settings: Settings) -> ScanResponse:
         change_sessions=scan.change_sessions,
         timing_only=scan.timing_only,
         timing_only_count=scan.timing_only_count,
-        market=_market(scan.market, colors),
+        market=_market(scan.market, settings.rating.color),
         market_regime=regime_of_day(scan.market.score, settings.backtest.market_threshold),
-        rows=[_row(row, colors, ranks, settings.backtest.band_width) for row in scan.rows],
+        rows=[_row(row, ranks, explanations.get(row.ticker), settings) for row in scan.rows],
         excluded=[ExcludedStockOut(**asdict(stock)) for stock in scan.excluded],
     )
 
@@ -213,16 +290,18 @@ def _market(market: MarketDay, colors: RatingColorSettings) -> MarketOut:
 
 def _row(
     row: ScanRow,
-    colors: RatingColorSettings,
     ranks: Mapping[str, Mapping[str, int]],
-    band_width: int,
+    explanation: ExplanationSummary | None,
+    settings: Settings,
 ) -> ScanRowOut:
+    colors = settings.rating.color
     ratings = {
         variant: _rating(rating, colors, ranks[variant][row.ticker])
         for variant, rating in row.ratings.items()
     }
     timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
-    subjects = stock_subjects(row.group_scores, timing, row.signals, band_width)
+    subjects = stock_subjects(row.group_scores, timing, row.signals, settings.backtest.band_width)
+    level = invalidation_level(row.close, row.signals, row.details, settings.signals)
     return ScanRowOut(
         ticker=row.ticker,
         name=row.name,
@@ -239,6 +318,20 @@ def _row(
         if row.timing_only
         else None,
         earnings=None if row.earnings is None else EarningsOut(**asdict(row.earnings)),
+        invalidation=None if level is None else _level(level.price, level.name),
+        explanation=None if explanation is None else _explanation_summary(explanation),
+    )
+
+
+def _level(price: float, name: str) -> InvalidationLevelOut:
+    return InvalidationLevelOut(price=price, name=name)
+
+
+def _explanation_summary(summary: ExplanationSummary) -> ExplanationSummaryOut:
+    return ExplanationSummaryOut(
+        state=summary.state,
+        is_sample=summary.provider == SAMPLE_PROVIDER,
+        points=summary.points,
     )
 
 
@@ -375,6 +468,121 @@ def news_response(ticker: str, items: list[NewsItem], total: int) -> NewsRespons
             for item in items
         ],
     )
+
+
+def explanation_response(
+    ticker: str,
+    scan_date: date,
+    record: ExplanationRecord | None,
+    settings: Settings,
+) -> ExplanationResponse:
+    """Return the explanation of a stock, or why there is none.
+
+    Args:
+        ticker: Canonical ticker.
+        scan_date: Date of the scan that is explained.
+        record: The newest one with an explanation, else the newest failure; None without any.
+        settings: Application settings.
+    """
+    explanation = None if record is None else record.explanation
+    if record is None:
+        state, message = ExplanationState.NONE, not_written_text(settings)
+    elif explanation is None:
+        state, message = ExplanationState.FAILED, failed_text(record.failure or "")
+    else:
+        state, message = ExplanationState.WRITTEN, None
+    return ExplanationResponse(
+        ticker=ticker,
+        scan_date=scan_date,
+        state=state,
+        message=message,
+        created_at=None if record is None else record.created_at,
+        explanation=None
+        if record is None or explanation is None
+        else _explanation(record, explanation, settings),
+    )
+
+
+def _explanation(
+    record: ExplanationRecord, explanation: Explanation, settings: Settings
+) -> ExplanationOut:
+    key = record.key
+    is_sample = key.provider == SAMPLE_PROVIDER
+    model = None
+    if is_sample:
+        explanation = without_markers(explanation)
+    else:
+        known = settings.explain.models.get(key.model)
+        model = key.model if known is None else known.name
+    level, news, adjustment = (
+        explanation.invalidation,
+        explanation.news,
+        explanation.news_adjustment,
+    )
+    has_level = level.price is not None and level.name is not None
+    return ExplanationOut(
+        provider=key.provider,
+        model=model,
+        answered_by=record.answered_by,
+        written_by=written_by_text(model),
+        is_sample=is_sample,
+        sample_notice=SAMPLE_MARKER if is_sample else None,
+        why_now=explanation.why_now,
+        company_quality=explanation.company_quality,
+        what_to_expect=explanation.what_to_expect,
+        outlook=_outlook(explanation.outlook),
+        risks=explanation.risks,
+        invalidation=ExplainedInvalidationOut(
+            text=level.text,
+            sentence=invalidation_text(level.price, level.name) if has_level else None,
+            level=_level(level.price, level.name) if has_level else None,
+        ),
+        news=ExplainedNewsOut(
+            relevant=news.relevant,
+            summary=news.summary,
+            claims=[
+                NewsClaimOut(text=claim.text, sources=[_source(item) for item in claim.sources])
+                for claim in news.claims
+            ],
+        ),
+        news_adjustment=NewsAdjustmentOut(
+            points=adjustment.points,
+            reason=adjustment.reason,
+            source=None if adjustment.source is None else _source(adjustment.source),
+        ),
+        ratings=AdjustedRatingsOut(
+            **{
+                variant: AdjustedRatingOut(
+                    **asdict(rating), color=rating_color(rating.final, settings.rating.color)
+                )
+                for variant, rating in explanation.ratings.items()
+            }
+        ),
+    )
+
+
+def _outlook(outlook: Outlook) -> OutlookOut:
+    rate = outlook.base_rate
+    return OutlookOut(
+        sentence=outlook_text(outlook),
+        direction=outlook.direction,
+        probability_percent=outlook.probability_percent,
+        horizon_sessions=outlook.horizon_sessions,
+        base_rate_text=base_rate_text(outlook),
+        base_rate=None
+        if rate is None
+        else BaseRateOut(
+            percent=rate.percent(outlook.direction),
+            cases=rate.cases,
+            past_days=rate.past_days,
+            fallback=rate.fallback,
+        ),
+        difference_from_base_rate=outlook.difference_from_base_rate,
+    )
+
+
+def _source(item: NewsSource) -> NewsSourceOut:
+    return NewsSourceOut(headline=item.headline, source=item.source, date=item.date, link=item.link)
 
 
 def company_status_response(

@@ -360,6 +360,73 @@
         }
       }
     },
+    "/api/stocks/{ticker}/explanation": {
+      "get": {
+        "summary": "Stock Explanation",
+        "description": "Return the explanation of a stock for a scan date, by default that of the latest scan.",
+        "operationId": "stock_explanation",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          },
+          {
+            "name": "scan_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scan Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplanationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/company/status": {
       "get": {
         "summary": "Company Status",
@@ -382,6 +449,52 @@
   },
   "components": {
     "schemas": {
+      "AdjustedRatingOut": {
+        "properties": {
+          "base": {
+            "type": "number",
+            "title": "Base"
+          },
+          "adjustment": {
+            "type": "integer",
+            "title": "Adjustment"
+          },
+          "final": {
+            "type": "number",
+            "title": "Final"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base",
+          "adjustment",
+          "final",
+          "color"
+        ],
+        "title": "AdjustedRatingOut",
+        "description": "A buy rating with the news adjustment. `color` belongs to `final`."
+      },
+      "AdjustedRatingsOut": {
+        "properties": {
+          "all_groups": {
+            "$ref": "#/components/schemas/AdjustedRatingOut"
+          },
+          "best_entry": {
+            "$ref": "#/components/schemas/AdjustedRatingOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "all_groups",
+          "best_entry"
+        ],
+        "title": "AdjustedRatingsOut",
+        "description": "Both adjusted buy ratings of a stock, by the id of the variant."
+      },
       "BacktestDefinitionOut": {
         "properties": {
           "horizons": {
@@ -583,6 +696,35 @@
         ],
         "title": "BarOut",
         "description": "One bar, adjusted for splits and dividends."
+      },
+      "BaseRateOut": {
+        "properties": {
+          "percent": {
+            "type": "number",
+            "title": "Percent"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "past_days": {
+            "type": "string",
+            "title": "Past Days"
+          },
+          "fallback": {
+            "type": "boolean",
+            "title": "Fallback"
+          }
+        },
+        "type": "object",
+        "required": [
+          "percent",
+          "cases",
+          "past_days",
+          "fallback"
+        ],
+        "title": "BaseRateOut",
+        "description": "How often past cases went the way of an outlook, in percent.\n\n`past_days` names the signal groups of these cases, or all stock-days if `fallback`."
       },
       "BuyRatingInfo": {
         "properties": {
@@ -881,6 +1023,15 @@
         "title": "DetailKind",
         "description": "What sort of value a detail is, so that a screen can format it."
       },
+      "Direction": {
+        "type": "string",
+        "enum": [
+          "above",
+          "below"
+        ],
+        "title": "Direction",
+        "description": "Where the close at the end of the horizon is expected, against today's close."
+      },
       "EarningsOut": {
         "properties": {
           "date": {
@@ -1004,6 +1155,328 @@
         ],
         "title": "ExcludedStockOut",
         "description": "A stock without a rating, and the ids of the reasons."
+      },
+      "ExplainedInvalidationOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sentence"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvalidationLevelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "sentence",
+          "level"
+        ],
+        "title": "ExplainedInvalidationOut",
+        "description": "What is written about the invalidation level, and the level as it was then.\n\n`sentence` says what the level means. It and `level` are null without a level."
+      },
+      "ExplainedNewsOut": {
+        "properties": {
+          "relevant": {
+            "type": "boolean",
+            "title": "Relevant"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/NewsClaimOut"
+            },
+            "type": "array",
+            "title": "Claims"
+          }
+        },
+        "type": "object",
+        "required": [
+          "relevant",
+          "summary",
+          "claims"
+        ],
+        "title": "ExplainedNewsOut",
+        "description": "What the news says; `relevant` is false if none of it is about the company."
+      },
+      "ExplanationInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sample_notice": {
+            "type": "string",
+            "title": "Sample Notice"
+          },
+          "flag": {
+            "$ref": "#/components/schemas/FlagInfo"
+          },
+          "sample_flag": {
+            "$ref": "#/components/schemas/FlagInfo"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why"
+          },
+          "outlook": {
+            "type": "string",
+            "title": "Outlook"
+          },
+          "risks": {
+            "type": "string",
+            "title": "Risks"
+          },
+          "base_rate": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "news_adjustment": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "no_adjustment": {
+            "type": "string",
+            "title": "No Adjustment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "sample_notice",
+          "flag",
+          "sample_flag",
+          "why",
+          "outlook",
+          "risks",
+          "base_rate",
+          "news_adjustment",
+          "no_adjustment"
+        ],
+        "title": "ExplanationInfo",
+        "description": "The fixed texts around the written explanations.\n\n`flag` and `sample_flag` mark a stock whose explanation is by the AI model or a sample.\n`no_adjustment` is for a news adjustment of 0 points."
+      },
+      "ExplanationOut": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered By"
+          },
+          "written_by": {
+            "type": "string",
+            "title": "Written By"
+          },
+          "is_sample": {
+            "type": "boolean",
+            "title": "Is Sample"
+          },
+          "sample_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Notice"
+          },
+          "why_now": {
+            "type": "string",
+            "title": "Why Now"
+          },
+          "company_quality": {
+            "type": "string",
+            "title": "Company Quality"
+          },
+          "what_to_expect": {
+            "type": "string",
+            "title": "What To Expect"
+          },
+          "outlook": {
+            "$ref": "#/components/schemas/OutlookOut"
+          },
+          "risks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Risks"
+          },
+          "invalidation": {
+            "$ref": "#/components/schemas/ExplainedInvalidationOut"
+          },
+          "news": {
+            "$ref": "#/components/schemas/ExplainedNewsOut"
+          },
+          "news_adjustment": {
+            "$ref": "#/components/schemas/NewsAdjustmentOut"
+          },
+          "ratings": {
+            "$ref": "#/components/schemas/AdjustedRatingsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "answered_by",
+          "written_by",
+          "is_sample",
+          "sample_notice",
+          "why_now",
+          "company_quality",
+          "what_to_expect",
+          "outlook",
+          "risks",
+          "invalidation",
+          "news",
+          "news_adjustment",
+          "ratings"
+        ],
+        "title": "ExplanationOut",
+        "description": "A written explanation and who wrote it.\n\nThe texts of a sample come without the marker they are stored with, so whoever shows any\nof them must show `sample_notice`; it is null for the AI model. `model` is the name of the\nmodel that was asked for (null for a sample) and `answered_by` the id of the one that\nanswered. `written_by` says it in words."
+      },
+      "ExplanationResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "scan_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Scan Date"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExplanationState"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExplanationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "scan_date",
+          "state",
+          "message",
+          "created_at",
+          "explanation"
+        ],
+        "title": "ExplanationResponse",
+        "description": "The newest explanation of a stock for a scan date, if there is one.\n\n`explanation` is set if `state` is `written`. Otherwise `message` says why there is none.\n`created_at` is when it was asked for; null if it never was."
+      },
+      "ExplanationState": {
+        "type": "string",
+        "enum": [
+          "written",
+          "failed",
+          "none"
+        ],
+        "title": "ExplanationState",
+        "description": "Whether a stock has an explanation."
+      },
+      "ExplanationSummaryOut": {
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/ExplanationState"
+          },
+          "is_sample": {
+            "type": "boolean",
+            "title": "Is Sample"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "is_sample",
+          "points"
+        ],
+        "title": "ExplanationSummaryOut",
+        "description": "What the list says about the explanation of a stock, which has its own endpoint.\n\n`state` is never `none` here. `points` is the news adjustment; null after a failure."
       },
       "FigureInfo": {
         "properties": {
@@ -1176,6 +1649,49 @@
         ],
         "title": "HealthResponse",
         "description": "The API is up."
+      },
+      "InvalidationInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "none": {
+            "type": "string",
+            "title": "None"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "none"
+        ],
+        "title": "InvalidationInfo",
+        "description": "What the invalidation level is; `none` is for a stock without one."
+      },
+      "InvalidationLevelOut": {
+        "properties": {
+          "price": {
+            "type": "number",
+            "title": "Price"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "price",
+          "name"
+        ],
+        "title": "InvalidationLevelOut",
+        "description": "The price below which a setup has failed, and the name of what it is taken from."
       },
       "JobPhase": {
         "type": "string",
@@ -1387,6 +1903,12 @@
           "earnings_flag": {
             "$ref": "#/components/schemas/FlagInfo"
           },
+          "invalidation": {
+            "$ref": "#/components/schemas/InvalidationInfo"
+          },
+          "explanation": {
+            "$ref": "#/components/schemas/ExplanationInfo"
+          },
           "news": {
             "type": "string",
             "title": "News"
@@ -1458,6 +1980,8 @@
           "company_figures",
           "figure_scopes",
           "earnings_flag",
+          "invalidation",
+          "explanation",
           "news",
           "news_shown",
           "signal_groups",
@@ -1519,6 +2043,58 @@
         ],
         "title": "NamedItem",
         "description": "Something with an id used in the data and a name for the screen."
+      },
+      "NewsAdjustmentOut": {
+        "properties": {
+          "points": {
+            "type": "integer",
+            "title": "Points"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewsSourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "points",
+          "reason",
+          "source"
+        ],
+        "title": "NewsAdjustmentOut",
+        "description": "The points that the news adds to both buy ratings; `source` is null for 0 points."
+      },
+      "NewsClaimOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/NewsSourceOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "sources"
+        ],
+        "title": "NewsClaimOut",
+        "description": "One statement about the news with the items it rests on."
       },
       "NewsItemOut": {
         "properties": {
@@ -1588,6 +2164,92 @@
         ],
         "title": "NewsResponse",
         "description": "The newest stored news of a stock, newest first, and how many items are stored."
+      },
+      "NewsSourceOut": {
+        "properties": {
+          "headline": {
+            "type": "string",
+            "title": "Headline"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "required": [
+          "headline",
+          "source",
+          "date",
+          "link"
+        ],
+        "title": "NewsSourceOut",
+        "description": "A news item that a statement relies on. `link` is null if it has no web address."
+      },
+      "OutlookOut": {
+        "properties": {
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "probability_percent": {
+            "type": "integer",
+            "title": "Probability Percent"
+          },
+          "horizon_sessions": {
+            "type": "integer",
+            "title": "Horizon Sessions"
+          },
+          "base_rate_text": {
+            "type": "string",
+            "title": "Base Rate Text"
+          },
+          "base_rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BaseRateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "difference_from_base_rate": {
+            "type": "string",
+            "title": "Difference From Base Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sentence",
+          "direction",
+          "probability_percent",
+          "horizon_sessions",
+          "base_rate_text",
+          "base_rate",
+          "difference_from_base_rate"
+        ],
+        "title": "OutlookOut",
+        "description": "An outlook as a sentence and in its parts.\n\n`base_rate_text` goes behind the name of the base rate. `base_rate` is null if the\nbacktest has too few cases; the text says so."
       },
       "QualityOut": {
         "properties": {
@@ -2102,6 +2764,26 @@
                 "type": "null"
               }
             ]
+          },
+          "invalidation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvalidationLevelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExplanationSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -2117,10 +2799,12 @@
           "backtest_subjects",
           "quality",
           "timing_only_reason",
-          "earnings"
+          "earnings",
+          "invalidation",
+          "explanation"
         ],
         "title": "ScanRowOut",
-        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each timing rating, then its active signals. `quality` is null without\nusable company figures, `earnings` in scans stored before it was recorded.\n`timing_only_reason` is a sentence for stocks without a quality rating, else null."
+        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each timing rating, then its active signals. `quality` is null without\nusable company figures, `earnings` in scans stored before it was recorded.\n`timing_only_reason` is a sentence for stocks without a quality rating, else null.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for."
       },
       "ScanRunOut": {
         "properties": {
@@ -2271,6 +2955,17 @@
             "type": "array",
             "title": "Notices"
           },
+          "explanations": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanations"
+          },
           "error": {
             "anyOf": [
               {
@@ -2319,6 +3014,7 @@
           "backtest_run_id",
           "warning",
           "notices",
+          "explanations",
           "error",
           "started_at",
           "finished_at"

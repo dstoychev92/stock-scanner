@@ -1,8 +1,8 @@
 import { useCompanyStatus, useRunScanError, useScanStatus } from "@/api/queries"
 
 /**
- * Tells what went wrong with the last run of the pipeline, and which company figures are
- * missing; nothing if all is well.
+ * Tells what went wrong with the last run of the pipeline, what it wrote and what that cost,
+ * and which company figures are missing; nothing if there is nothing to tell.
  */
 export function ScanNotice() {
   const status = useScanStatus()
@@ -28,9 +28,11 @@ export function ScanNotice() {
       </p>
     )
   }
-  const notices = [job?.warning, ...(job?.notices ?? [])].filter(
-    (notice) => notice != null
-  )
+  const notices = [
+    job?.warning,
+    ...(job?.notices ?? []),
+    job?.explanations,
+  ].filter((notice) => notice != null)
   // What the last run has to say goes first: it also tells why figures are missing.
   // While the state of the figures is asked for again, the known one is out of date.
   const isIdle = job && job.state !== "running" && !company.isFetching

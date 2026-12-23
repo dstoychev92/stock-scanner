@@ -15,6 +15,8 @@ export interface ScannerView {
   group: SignalGroup | null
   /** Applies to the rating ranked by. */
   minRating: number
+  /** Only stocks with an explanation. */
+  withExplanation: boolean
   showExcluded: boolean
   /** The ticker of the selected stock. */
   selected: string | null
@@ -26,6 +28,7 @@ export const NO_FILTERS = {
   sector: null,
   group: null,
   minRating: 0,
+  withExplanation: false,
 } satisfies Partial<ScannerView>
 
 const MAX_RATING = 100
@@ -59,6 +62,7 @@ export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {
       meta.signal_groups.find(({ id }) => id === params.get("group"))?.id ??
       null,
     minRating: parseMinRating(params.get("min") ?? ""),
+    withExplanation: params.get("explained") === "1",
     showExcluded: params.get("view") === "excluded",
     selected: params.get("stock"),
   }
@@ -81,6 +85,7 @@ export function viewToUrl(view: ScannerView, meta: Meta): URLSearchParams {
   add("sector", view.sector)
   add("group", view.group)
   add("min", String(view.minRating), view.minRating > 0)
+  add("explained", "1", view.withExplanation)
   add("view", "excluded", view.showExcluded)
   add("stock", view.selected)
   return params

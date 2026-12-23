@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Meta, Scan } from "@/api/types"
 import {
   type Answer,
-  CHART,
   fakeApi,
   fakeNews,
   httpError,
@@ -15,6 +14,7 @@ import {
   renderApp,
 } from "@/test/fakeApi"
 import { BACKTEST } from "@/test/fakeBacktest"
+import { stockEndpoints } from "@/test/fakeExplanations"
 import { STOCKS } from "@/test/fakeStocks"
 
 // The chart has its own tests.
@@ -51,18 +51,7 @@ async function open(
     "GET /api/backtest/latest": backtest,
     "GET /api/meta": ok(meta),
     "GET /api/scan/latest": ok(scan),
-    ...Object.fromEntries(
-      scan.rows.map(({ ticker }) => [
-        `GET /api/stocks/${ticker}/chart`,
-        ok({ ...CHART, ticker }),
-      ])
-    ),
-    ...Object.fromEntries(
-      scan.rows.map(({ ticker }) => [
-        `GET /api/stocks/${ticker}/news`,
-        ok(fakeNews(ticker, 0)),
-      ])
-    ),
+    ...stockEndpoints(scan.rows),
     ...endpoints,
   })
   renderApp(`/scanner${search}`, <Address />)
@@ -561,6 +550,7 @@ describe("the details", () => {
         .map((region) => region.getAttribute("aria-label"))
     ).toEqual([
       "Ratings",
+      "Explanation",
       "Price chart",
       "Timing breakdown",
       "Company quality",
@@ -721,14 +711,15 @@ describe("the earnings", () => {
 
 describe("the news", () => {
   const section = () => screen.getByRole("region", { name: "News" })
-  const NEWS = "GET /api/stocks/AAA/news"
+  // Without an explanation, whose claims have links and lists of their own.
+  const NEWS = "GET /api/stocks/BBB/news"
 
   it("open in a new tab, and more on demand", async () => {
     const answers = (request: Request) => {
       const limit = Number(new URL(request.url).searchParams.get("limit"))
-      return ok(fakeNews("AAA", Math.min(limit, 13), 13))
+      return ok(fakeNews("BBB", Math.min(limit, 13), 13))
     }
-    await open("?stock=AAA", STOCKS, META, ok(BACKTEST), { [NEWS]: answers })
+    await open("?stock=BBB", STOCKS, META, ok(BACKTEST), { [NEWS]: answers })
     const link = await within(section()).findByRole("link", {
       name: "Headline 1",
     })
@@ -748,9 +739,9 @@ describe("the news", () => {
   })
 
   it("without a web address are no link", async () => {
-    const news = fakeNews("AAA", 1)
+    const news = fakeNews("BBB", 1)
     const items = news.items.map((item) => ({ ...item, link: null }))
-    await open("?stock=AAA", STOCKS, META, ok(BACKTEST), {
+    await open("?stock=BBB", STOCKS, META, ok(BACKTEST), {
       [NEWS]: ok({ ...news, items }),
     })
     expect(await within(section()).findByText("Headline 1")).toBeVisible()
@@ -758,14 +749,14 @@ describe("the news", () => {
   })
 
   it("say which stocks have any, and when they cannot be loaded", async () => {
-    await open("?stock=AAA")
+    await open("?stock=BBB")
     expect(
       await within(section()).findByText(
         "No news is stored for this stock. News is for the top stocks only."
       )
     ).toBeVisible()
     cleanup()
-    await open("?stock=AAA", STOCKS, META, ok(BACKTEST), {
+    await open("?stock=BBB", STOCKS, META, ok(BACKTEST), {
       [NEWS]: httpError(500, "Broken."),
     })
     expect(await within(section()).findByRole("alert")).toHaveTextContent(

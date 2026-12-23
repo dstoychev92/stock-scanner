@@ -82,6 +82,30 @@ export const META: Meta = {
     name: "Earnings report soon",
     description: "It changes no rating.",
   },
+  invalidation: {
+    name: "Invalidation level",
+    description: "The nearest support.",
+    none: "There is no level.",
+  },
+  explanation: {
+    name: "Explanation",
+    sample_notice: "Only a sample.",
+    flag: { id: "AI", name: "Explained", description: "By the model." },
+    sample_flag: {
+      id: "SAMPLE",
+      name: "Sample explanation",
+      description: "By code.",
+    },
+    why: "Why this rating",
+    outlook: "Outlook",
+    risks: "Risks",
+    base_rate: { name: "Base rate", description: "How it is measured." },
+    news_adjustment: {
+      name: "News adjustment",
+      description: "At most 15 points.",
+    },
+    no_adjustment: "The news changes nothing.",
+  },
   news: "News is for the top stocks only.",
   news_shown: 10,
   signal_groups: [
@@ -213,6 +237,7 @@ export const IDLE: ScanStatus = {
   backtest_run_id: null,
   warning: null,
   notices: [],
+  explanations: null,
   error: null,
   started_at: null,
   finished_at: null,

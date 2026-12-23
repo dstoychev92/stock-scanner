@@ -281,7 +281,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   the same file and with the same migration list. Append-only.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
-  results to shapes, `routes.py` the endpoints, `app.py` puts the app together
+  results to shapes (a sample explanation loses its marker in each text there and gets one
+  notice instead), `routes.py` the endpoints, `app.py` puts the app together
   and serves `web/dist`, `server.py` runs it.
 - `stock_scanner/logging_setup.py`: console and rotating log file.
 - `stock_scanner/cli.py`: argument parsing and printing only.
@@ -298,6 +299,11 @@ In `web/src/`:
   `StockDetails.tsx` (its content), with `SimilarCases.tsx` for the backtest of the
   stock's groups, rating bands and signals, `BuyRatings.tsx`, `CompanyQuality.tsx`,
   `EarningsSection.tsx` and `NewsSection.tsx`. `RowHint.tsx` is a hint in a table row.
+  The written explanation of a stock is loaded once, in `StockDetails.tsx`:
+  `ExplanationSection.tsx` shows why it is rated so and the outlook, or why there is no
+  explanation; `ExplainedText.tsx` marks its other texts, which stand beside the data they are
+  about. `NewsSourceLine.tsx` and `NewsLink.tsx` are the sources of a statement,
+  `ExplanationTag.tsx` the mark in the table.
 - `features/backtest/`: the Backtest page. `view.ts` is its state and the form of it
   in the URL, `statistics.ts` finds and orders the figures, `columns.ts` names and
   formats them. `BacktestTables.tsx` puts the page together: `StatisticsTable.tsx`
@@ -312,4 +318,4 @@ In `web/src/`:
 - `lib/`: `format.ts` is how numbers, dates and times are written, with the same
   rounding as `rounded` in `stock_scanner/numeric.py`; `useUrlView.ts` keeps the state of a page and the URL
   in step; small hooks.
-- `test/`: the fake API, and the stocks and the backtest of the tests.
+- `test/`: the fake API, and the stocks, the explanations and the backtest of the tests.

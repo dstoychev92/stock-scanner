@@ -2,7 +2,14 @@ import { Link } from "react-router"
 
 import { isNotFound } from "@/api/client"
 import { useLatestBacktest } from "@/api/queries"
-import type { Backtest, Meta, Regime, Scan, ScanRow } from "@/api/types"
+import type {
+  Backtest,
+  Explanation,
+  Meta,
+  Regime,
+  Scan,
+  ScanRow,
+} from "@/api/types"
 import { BACKTEST } from "@/app/sections"
 import { Choice } from "@/components/Choice"
 import { BacktestNotes } from "@/features/backtest/BacktestNotes"
@@ -17,6 +24,8 @@ import { SubjectName } from "@/features/backtest/SubjectName"
 import { ALL_DAYS } from "@/features/backtest/view"
 import { DASH } from "@/lib/format"
 import { cn } from "@/lib/utils"
+
+import { ExplainedText } from "./ExplainedText"
 
 const WIDTHS: Partial<Record<ColumnId, string>> = {
   cases: "w-17",
@@ -39,12 +48,14 @@ interface SimilarCasesProps {
   row: ScanRow
   scan: Scan
   meta: Meta
+  explanation: Explanation | null
   view: CasesView
   onChange: (view: CasesView) => void
 }
 
 /** What happened after past days that were like this stock's today. */
 export function SimilarCases(props: SimilarCasesProps) {
+  const { explanation, meta } = props
   const { data: backtest, error } = useLatestBacktest()
   let content = <p className="text-muted-foreground">Loading the backtest…</p>
   if (backtest) {
@@ -68,6 +79,11 @@ export function SimilarCases(props: SimilarCasesProps) {
       className="flex flex-col gap-2"
     >
       <h3 className="font-semibold">After similar past cases</h3>
+      {explanation && (
+        <ExplainedText explanation={explanation} meta={meta}>
+          <p>{explanation.what_to_expect}</p>
+        </ExplainedText>
+      )}
       {content}
     </section>
   )
