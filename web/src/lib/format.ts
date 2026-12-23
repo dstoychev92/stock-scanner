@@ -34,6 +34,16 @@ const signedOneDecimal = numberFormat({
   maximumFractionDigits: 1,
   signDisplay: "exceptZero",
 })
+const signedTwoDecimals = numberFormat({
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  signDisplay: "exceptZero",
+})
+const exactlyOneDecimal = numberFormat({
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+  signDisplay: "negative",
+})
 const abbreviated = numberFormat(
   { notation: "compact", maximumFractionDigits: 1 },
   "en-US"
@@ -78,6 +88,21 @@ export function formatPoints(value: number): string {
 /** The change of a rating: "+8.3", "-4.2", "0.0". */
 export function formatChange(value: number | null): string {
   return value === null ? DASH : signedOneDecimal(value)
+}
+
+/** A return, drop or difference, given as a fraction: 0.0104 as "+1.04%". */
+export function formatReturn(fraction: number | null): string {
+  return fraction === null ? DASH : `${signedTwoDecimals(100 * fraction)}%`
+}
+
+/** A share, given as a fraction: 0.5422 as "54.2%". */
+export function formatShare(fraction: number | null): string {
+  return fraction === null ? DASH : `${exactlyOneDecimal(100 * fraction)}%`
+}
+
+/** A correlation from -1 to 1: "+0.57", "-0.86". */
+export function formatCorrelation(value: number | null): string {
+  return value === null ? UNKNOWN : signedTwoDecimals(value)
 }
 
 /** 238.5 as "238.50". */

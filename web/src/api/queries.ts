@@ -16,6 +16,7 @@ const STATUS_POLL_MS = 1000
 const keys = {
   meta: ["meta"],
   latestScan: ["scan", "latest"],
+  latestBacktest: ["backtest", "latest"],
   status: ["scan-status"],
   charts: ["chart"],
   runScan: ["run-scan"],
@@ -46,6 +47,14 @@ export function useLatestScan() {
   })
 }
 
+/** The statistics of past signals and ratings; a "not found" error if none are stored. */
+export function useLatestBacktest() {
+  return useQuery({
+    queryKey: keys.latestBacktest,
+    queryFn: ({ signal }) => api.latestBacktest(signal),
+  })
+}
+
 export function useChart(ticker: string, range: ChartRange) {
   return useQuery({
     queryKey: [...keys.charts, ticker, range],
@@ -65,8 +74,9 @@ export function useScanStatus() {
       const before = queryClient.getQueryData<ScanStatus>(keys.status)
       const status = await api.scanStatus(signal)
       if (before && status.run_id !== null && status.run_id !== before.run_id) {
-        // A new scan was stored: the old scan and charts are out of date.
+        // A new scan was stored: the old scan, backtest and charts are out of date.
         void queryClient.invalidateQueries({ queryKey: keys.latestScan })
+        void queryClient.invalidateQueries({ queryKey: keys.latestBacktest })
         void queryClient.invalidateQueries({ queryKey: keys.charts })
       }
       return status
