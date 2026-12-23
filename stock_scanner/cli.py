@@ -4,14 +4,20 @@ import argparse
 import sys
 from collections.abc import Sequence
 
+import pandas as pd
+
 from stock_scanner.config import Settings, load_settings
+from stock_scanner.eligibility import failed_filters
 from stock_scanner.logging_setup import setup_logging
 from stock_scanner.market_calendar import MarketCalendar
+from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport, update_prices
 from stock_scanner.prices.yfinance_provider import YFinanceProvider
+from stock_scanner.signals.definitions import SIGNALS
+from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
@@ -36,7 +42,7 @@ def make_member_list_source(settings: Settings) -> MemberListSource:
 
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
-    groups = parser.add_subparsers(required=True, metavar="{prices,universe}")
+    groups = parser.add_subparsers(required=True, metavar="{prices,universe,signals}")
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
     update = prices.add_parser("update", help="download missing sessions")
@@ -52,6 +58,11 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     refresh = universe.add_parser("refresh", help="download the index member lists again")
     refresh.add_argument("--index", choices=sorted(settings.universe.refresh.indexes))
     refresh.set_defaults(command=_universe_refresh)
+
+    signals = groups.add_parser("signals", help="buy signals").add_subparsers(required=True)
+    show = signals.add_parser("show", help="show the current signals of some tickers")
+    show.add_argument("--tickers", required=True, help="tickers to show: A,B,C")
+    show.set_defaults(command=_signals_show)
     return parser
 
 
@@ -154,6 +165,54 @@ def _universe_refresh(settings: Settings, options: argparse.Namespace) -> int:
         outcome = "refreshed" if result.problem is None else f"NOT refreshed: {result.problem}"
         print(f"{result.index:<12} {result.members:>5} members  {outcome}")
     return 1 if any(result.problem for result in results) else 0
+
+
+def _signals_show(settings: Settings, options: argparse.Namespace) -> int:
+    wanted = unique_tickers(options.tickers.split(","))
+    benchmark = settings.universe.benchmark
+    members = list(preset_members(settings.universe)["ticker"])
+    store = PriceStore(settings.storage.price_db)
+    try:
+        # Relative strength is a rank, so the whole preset is needed.
+        bars = store.load_many(unique_tickers([*members, *wanted]))
+        benchmark_bars = store.load_bars(benchmark)
+    finally:
+        store.close()
+    if benchmark_bars.empty:
+        print(f"The benchmark {benchmark} is not in the price cache. Run 'prices update' first.")
+        return 1
+    signals = compute_universe_signals(bars, benchmark_bars, settings)
+    for ticker in wanted:
+        if ticker not in bars:
+            print(f"{ticker}: not in the price cache")
+            continue
+        failed = failed_filters(
+            adjusted_bars(bars[ticker]), settings.universe.filters, bars[ticker].index[-1]
+        )
+        _print_signals(ticker, signals, failed)
+        if ticker not in members:
+            print("  Note: not in the preset; ranked together with it for relative strength")
+    return 0 if any(ticker in bars for ticker in wanted) else 1
+
+
+def _print_signals(ticker: str, signals: UniverseSignals, failed: Sequence[str]) -> None:
+    details = signals.latest_details.loc[ticker]
+    day = details["last_date"]
+    print(f"{ticker}: last bar {day.date()}")
+    print(f"  Universe filters: {'FAILS ' + ', '.join(failed) if failed else 'passes'}")
+    active = [entry for entry in SIGNALS.values() if signals.active[entry.id].at[day, ticker]]
+    print(f"  Active signals: {len(active)}")
+    for signal in active:
+        print(f"    {signal.id}  {signal.name} ({signal.group})")
+    print("  Values:")
+    for name, value in details.drop("last_date").items():
+        if pd.isna(value):
+            text = "-"
+        elif isinstance(value, float):
+            text = f"{value:,.2f}"
+        else:
+            text = "yes" if value else "no"
+        print(f"    {name:<15} {text:>18}")
 
 
 if __name__ == "__main__":

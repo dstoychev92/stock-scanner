@@ -10,7 +10,7 @@ from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProviderError
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.universe import read_member_list
-from tests.helpers import FakeProvider, make_bars
+from tests.helpers import FakeProvider, bars_from_closes, make_bars
 
 FRIDAY = date(2024, 6, 14)
 CLOSES = {"2024-06-12": 102.0, "2024-06-13": 103.0, "2024-06-14": 104.0}
@@ -142,3 +142,41 @@ def test_universe_refresh(
     assert cli.main(["universe", "refresh", "--index", "sp500"]) == 1
     assert "NOT refreshed" in capsys.readouterr().out
     assert not (tmp_path / "sp500.csv").exists()
+
+
+def test_signals_show(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    # 300 rising sessions that end on the target session; MSFT is too thinly traded.
+    rising = bars_from_closes([100.0 + day for day in range(300)], start="2023-04-24")
+    assert rising.index[-1].date() == FRIDAY
+    bars = {
+        "AAPL": rising.assign(volume=1_000_000.0),
+        "MSFT": rising,
+        "ZZZ1": rising.iloc[-1:],
+        "SPY": rising,
+    }
+    use_provider(monkeypatch, FakeProvider(bars))
+    assert cli.main(["prices", "update", "--tickers", "AAPL,MSFT,ZZZ1,SPY"]) == 0
+    capsys.readouterr()
+
+    assert cli.main(["signals", "show", "--tickers", "aapl,MSFT,ZZZ1,NOPE"]) == 0
+    apple, microsoft, short = capsys.readouterr().out.split(": last bar 2024-06-14")[1:]
+    assert "Universe filters: passes" in apple
+    assert "T1  Uptrend (trend)" in apple
+    assert "B2  New 52-week high (breakout)" in apple
+    assert "389.50" in apple  # the average of the closes 380 to 399
+    assert "FAILS traded_value" in microsoft
+    assert "FAILS traded_value, history" in short
+    assert "Active signals: 0" in short
+    assert "not in the preset" in short
+    assert "NOPE: not in the price cache" in short
+
+
+def test_signals_show_without_data(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["signals", "show", "--tickers", "AAPL"]) == 1
+    assert "benchmark SPY is not in the price cache" in capsys.readouterr().out
+    use_provider(monkeypatch, FakeProvider({"SPY": make_bars(CLOSES)}))
+    cli.main(["prices", "update", "--tickers", "SPY"])
+    assert cli.main(["signals", "show", "--tickers", "AAPL"]) == 1
+    assert "AAPL: not in the price cache" in capsys.readouterr().out
