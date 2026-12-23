@@ -1,0 +1,81 @@
+/** The one way to call the API. */
+
+import createClient from "openapi-fetch"
+
+import type { paths } from "./schema"
+import type { Chart, ChartRange, Meta, Scan, ScanStatus } from "./types"
+
+/** A request that failed. `status` is null if no answer came at all. */
+export class ApiError extends Error {
+  readonly status: number | null
+
+  constructor(message: string, status: number | null) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+  }
+}
+
+const client = createClient<paths>({
+  baseUrl: window.location.origin,
+  // Looked up per call, so that tests can replace it.
+  fetch: (request) => fetch(request),
+})
+
+export const api = {
+  meta: (signal?: AbortSignal): Promise<Meta> =>
+    answer(client.GET("/api/meta", { signal })),
+
+  latestScan: (signal?: AbortSignal): Promise<Scan> =>
+    answer(client.GET("/api/scan/latest", { signal })),
+
+  scanStatus: (signal?: AbortSignal): Promise<ScanStatus> =>
+    answer(client.GET("/api/scan/status", { signal })),
+
+  runScan: (updatePrices: boolean): Promise<ScanStatus> =>
+    answer(
+      client.POST("/api/scan/run", { body: { update_prices: updatePrices } })
+    ),
+
+  chart: (
+    ticker: string,
+    range: ChartRange,
+    signal?: AbortSignal
+  ): Promise<Chart> =>
+    answer(
+      client.GET("/api/stocks/{ticker}/chart", {
+        params: { path: { ticker }, query: { range } },
+        signal,
+      })
+    ),
+}
+
+async function answer<T>(
+  call: Promise<{ data?: T; error?: unknown; response: Response }>
+): Promise<T> {
+  let result
+  try {
+    result = await call
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error
+    }
+    throw new ApiError("The app's server does not answer.", null)
+  }
+  if (result.data === undefined) {
+    const { status } = result.response
+    throw new ApiError(
+      detail(result.error) ?? `The server answered with an error (${status}).`,
+      status
+    )
+  }
+  return result.data
+}
+
+/** The API's own explanation; invalid input has a list there instead of a text. */
+function detail(body: unknown): string | null {
+  if (typeof body === "object" && body !== null && "detail" in body) {
+    return typeof body.detail === "string" ? body.detail : null
+  }
+  return null
+}

@@ -50,6 +50,10 @@ dist/
 .coverage.*
 htmlcov/
 
+# Web app: installed packages and the build
+node_modules/
+web/dist/
+
 # Editors
 .idea/
 .vscode/
