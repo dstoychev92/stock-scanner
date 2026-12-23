@@ -42,6 +42,16 @@ class MarketCalendar:
         following = pd.Timestamp(day) + timedelta(days=1)
         return self._calendar.date_to_session(following, direction="next").date()
 
+    def session_after(self, day: date, count: int) -> date:
+        """Return the `count`-th session after `day`: 1 for the next one."""
+        sessions = self._calendar.sessions
+        return sessions[sessions.searchsorted(pd.Timestamp(day), side="right") + count - 1].date()
+
+    def session_before(self, day: date, count: int) -> date:
+        """Return the `count`-th session before `day`: 1 for the last one."""
+        sessions = self._calendar.sessions
+        return sessions[sessions.searchsorted(pd.Timestamp(day), side="left") - count].date()
+
     def is_session(self, day: date) -> bool:
         """Return whether the exchange trades on `day`."""
         return self._calendar.is_session(pd.Timestamp(day))

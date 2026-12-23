@@ -7,7 +7,12 @@ import pandas as pd
 import pytest
 
 from stock_scanner.backtest.result import BacktestDefinition, BandMeasure, Regime
-from stock_scanner.backtest.stats import Cases, rank_correlation, summarise
+from stock_scanner.backtest.stats import (
+    Cases,
+    rank_correlation,
+    rank_correlation_between,
+    summarise,
+)
 from stock_scanner.backtest.subjects import (
     BASELINE,
     BENCHMARK,
@@ -98,6 +103,16 @@ def test_rounding_errors_are_not_gains() -> None:
 def test_rank_correlation(values: list[float], expected: float | None) -> None:
     result = rank_correlation(values)
     assert result == (None if expected is None else pytest.approx(expected))
+
+
+def test_rank_correlation_of_pairs_does_not_depend_on_their_order() -> None:
+    # Ranks 1.5, 1.5, 3 against 1, 3, 2.
+    first, second = [40.0, 40.0, 70.0], [-1.0, 5.0, 2.0]
+    result = rank_correlation_between(first, second)
+    assert result == pytest.approx(0.0)
+    assert rank_correlation_between(first[::-1], second[::-1]) == pytest.approx(0.0)
+    assert rank_correlation_between([1.0, 1.0, 1.0], second) is None
+    assert rank_correlation_between([1.0, 2.0], [1.0, 2.0]) is None
 
 
 def test_every_stock_day_has_one_combination_of_groups() -> None:

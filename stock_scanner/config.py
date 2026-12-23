@@ -462,6 +462,28 @@ class ExplainSettings(_Section):
         return self
 
 
+class HistorySettings(_Section):
+    """The history log and what happened after its entries."""
+
+    track_sessions: int = Field(ge=1)
+    entries_for_explanation: int = Field(ge=0)
+    give_up_sessions: int = Field(ge=1)
+
+
+class TrackRecordSettings(_Section):
+    """The figures on how good the logged outlooks were."""
+
+    min_cases: int = Field(ge=1)
+    band_width: int = Field(ge=1, le=50)
+
+    @model_validator(mode="after")
+    def _bands_cover_the_probabilities(self) -> "TrackRecordSettings":
+        # The likelier direction has a probability from 50 to 100.
+        if 50 % self.band_width:
+            raise ValueError("band_width must divide 50")
+        return self
+
+
 class StorageSettings(_Section):
     """Database files."""
 
@@ -550,6 +572,8 @@ class Settings(_Section):
     scan: ScanSettings
     backtest: BacktestSettings
     explain: ExplainSettings
+    history: HistorySettings
+    track_record: TrackRecordSettings
     storage: StorageSettings
     logging: LoggingSettings
     cli: CliSettings

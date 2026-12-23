@@ -294,9 +294,23 @@ name = "Claude Opus 5.6"
 input_price = 4.00
 output_price = 20.00
 
+# The history log: every day's top stocks, what the app said about them, and what the price
+# did afterwards, after each of the [backtest] horizons.
+[history]
+track_sessions = 60          # a stock is logged for this many sessions after it was last a top stock
+entries_for_explanation = 5  # earlier entries of a stock that the model is given
+# A price that is still missing this many sessions after the day it is needed for counts as
+# never coming: the stock stopped trading. This is final, so it leaves time for late data.
+give_up_sessions = 10
+
+# How good the logged outlooks were.
+[track_record]
+min_cases = 30               # figures from fewer cases are shown, but marked as too few to judge by
+band_width = 10              # points of stated probability per band, from 50 on; must divide 50
+
 [storage]
 price_db = "data/prices.sqlite"   # can be rebuilt by downloading again
-app_db = "data/app.sqlite"        # scans, backtests, company data, explanations; cannot be rebuilt, only ever added to
+app_db = "data/app.sqlite"        # scans, backtests, company data, explanations, history log; cannot be rebuilt, only ever added to
 
 [logging]
 level = "INFO"
