@@ -104,6 +104,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backtest/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest Backtest
+         * @description Return the statistics of past signals and ratings that were stored last.
+         */
+        get: operations["latest_backtest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scan/run": {
         parameters: {
             query?: never;
@@ -169,6 +189,65 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * BacktestDefinitionOut
+         * @description What a backtest was made with. Horizons are in sessions, `band_width` in points.
+         */
+        BacktestDefinitionOut: {
+            /** Horizons */
+            horizons: number[];
+            /** Default Horizon */
+            default_horizon: number;
+            /** Band Width */
+            band_width: number;
+            /** Min Cases */
+            min_cases: number;
+            /** Market Threshold */
+            market_threshold: number;
+            /** Benchmark */
+            benchmark: string;
+        };
+        /**
+         * BacktestResponse
+         * @description A stored backtest. `too_few_cases` is shown in place of missing figures.
+         *
+         *     `checks` holds every variant, horizon and regime; `notes` belong to every display.
+         */
+        BacktestResponse: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Preset */
+            preset: string;
+            definition: components["schemas"]["BacktestDefinitionOut"];
+            /** Notes */
+            notes: string[];
+            /** Too Few Cases */
+            too_few_cases: string;
+            /** Regimes */
+            regimes: components["schemas"]["RegimeInfo"][];
+            /** Measures */
+            measures: components["schemas"]["MeasureInfo"][];
+            /** Subjects */
+            subjects: components["schemas"]["SubjectInfo"][];
+            /** Statistics */
+            statistics: components["schemas"]["StatisticOut"][];
+            /** Checks */
+            checks: components["schemas"]["RatingCheckOut"][];
+        };
+        /**
+         * BandMeasure
+         * @description What rating bands can be ranked by: the name of a field of `Summary`.
+         * @enum {string}
+         */
+        BandMeasure: "mean_return" | "mean_excess_return";
+        /**
          * BarOut
          * @description One bar, adjusted for splits and dividends.
          */
@@ -227,6 +306,12 @@ export interface components {
             averages: components["schemas"]["MovingAverageOut"][];
             levels: components["schemas"]["LevelsOut"];
         };
+        /**
+         * CheckOutcome
+         * @description What all measures together say about a rating.
+         * @enum {string}
+         */
+        CheckOutcome: "confirmed" | "not_confirmed" | "unknown";
         /**
          * DetailInfo
          * @description A value behind the signals, in the `details` of a stock.
@@ -365,6 +450,15 @@ export interface components {
             text: string;
         };
         /**
+         * MeasureInfo
+         * @description What rating bands are ranked by.
+         */
+        MeasureInfo: {
+            id: components["schemas"]["BandMeasure"];
+            /** Name */
+            name: string;
+        };
+        /**
          * MetaResponse
          * @description Names and descriptions for everything the other endpoints refer to by id.
          */
@@ -411,6 +505,23 @@ export interface components {
             name: string;
         };
         /**
+         * RatingCheckOut
+         * @description Whether the backtest confirms a rating, by all measures together.
+         */
+        RatingCheckOut: {
+            variant: components["schemas"]["TimingVariant"];
+            /** Horizon */
+            horizon: number;
+            regime: components["schemas"]["Regime"];
+            outcome: components["schemas"]["CheckOutcome"];
+            /** Label */
+            label: string;
+            /** Sentence */
+            sentence: string;
+            /** Validations */
+            validations: components["schemas"]["ValidationOut"][];
+        };
+        /**
          * RatingOut
          * @description One variant of a stock's rating.
          *
@@ -452,6 +563,23 @@ export interface components {
             best_entry: components["schemas"]["RatingOut"];
         };
         /**
+         * Regime
+         * @description Which days count, by the market conditions number of the day.
+         * @enum {string}
+         */
+        Regime: "all" | "market_high" | "market_low";
+        /**
+         * RegimeInfo
+         * @description Which days count. `today_name` is for the regime that today's market belongs to.
+         */
+        RegimeInfo: {
+            id: components["schemas"]["Regime"];
+            /** Name */
+            name: string;
+            /** Today Name */
+            today_name: string;
+        };
+        /**
          * ScanCountsOut
          * @description Totals of a scan. A stock excluded for two reasons counts under both.
          */
@@ -470,6 +598,9 @@ export interface components {
         /**
          * ScanResponse
          * @description A stored scan. `rows` are sorted by the default rating, highest first.
+         *
+         *     `market_regime` is the backtest's regime that the scan date belongs to; null if the
+         *     market conditions are unknown.
          */
         ScanResponse: {
             /**
@@ -490,6 +621,7 @@ export interface components {
             /** Timing Only */
             timing_only: boolean;
             market: components["schemas"]["MarketOut"];
+            market_regime: components["schemas"]["Regime"] | null;
             /** Rows */
             rows: components["schemas"]["ScanRowOut"][];
             /** Excluded */
@@ -498,6 +630,9 @@ export interface components {
         /**
          * ScanRowOut
          * @description A rated stock. `close` is the price at which it really traded.
+         *
+         *     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
+         *     its band in each rating, then its active signals.
          */
         ScanRowOut: {
             /** Ticker */
@@ -519,6 +654,8 @@ export interface components {
             details: {
                 [key: string]: number | boolean | null;
             };
+            /** Backtest Subjects */
+            backtest_subjects: components["schemas"]["SubjectRef"][];
         };
         /**
          * ScanRunOut
@@ -602,6 +739,73 @@ export interface components {
             description: string;
         };
         /**
+         * StatisticOut
+         * @description The figures of one subject; returns, drops and shares are fractions.
+         *
+         *     All figures are null without enough cases. `mean_over_baseline` is against the
+         *     baseline of the same horizon and regime. The comparisons with the benchmark are null
+         *     for the benchmark itself, and in backtests stored before they were recorded.
+         */
+        StatisticOut: {
+            subject: components["schemas"]["SubjectRef"];
+            /** Horizon */
+            horizon: number;
+            regime: components["schemas"]["Regime"];
+            /** Cases */
+            cases: number;
+            /** Stocks */
+            stocks: number;
+            /** Enough Cases */
+            enough_cases: boolean;
+            /** Mean Return */
+            mean_return: number | null;
+            /** Mean Over Baseline */
+            mean_over_baseline: number | null;
+            /** Mean Excess Return */
+            mean_excess_return: number | null;
+            /** Median Return */
+            median_return: number | null;
+            /** Positive Share */
+            positive_share: number | null;
+            /** Beat Benchmark Share */
+            beat_benchmark_share: number | null;
+            /** Mean Drop */
+            mean_drop: number | null;
+            /** Benchmark Mean Return */
+            benchmark_mean_return: number | null;
+        };
+        /**
+         * SubjectInfo
+         * @description Something the backtest has statistics for.
+         *
+         *     `signal` is the id of the signal and `variant` the rating of a band; null for others.
+         */
+        SubjectInfo: {
+            kind: components["schemas"]["SubjectKind"];
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Signal */
+            signal: string | null;
+            variant: components["schemas"]["TimingVariant"] | null;
+        };
+        /**
+         * SubjectKind
+         * @description The sorts of subjects.
+         * @enum {string}
+         */
+        SubjectKind: "baseline" | "benchmark" | "signal" | "groups" | "band";
+        /**
+         * SubjectRef
+         * @description Names one subject of the backtest, in the statistics and in a scan's stocks.
+         */
+        SubjectRef: {
+            kind: components["schemas"]["SubjectKind"];
+            /** Key */
+            key: string;
+        };
+        /**
          * TimingVariant
          * @description The two ways to combine the signal groups.
          * @enum {string}
@@ -621,6 +825,18 @@ export interface components {
             ctx?: Record<string, never>;
         };
         /**
+         * ValidationOut
+         * @description The rank correlation of the rating bands with one measure, from -1 to 1.
+         */
+        ValidationOut: {
+            measure: components["schemas"]["BandMeasure"];
+            /** Correlation */
+            correlation: number | null;
+            verdict: components["schemas"]["Verdict"];
+            /** Sentence */
+            sentence: string;
+        };
+        /**
          * VariantInfo
          * @description One of the two ratings.
          */
@@ -631,6 +847,12 @@ export interface components {
             /** Description */
             description: string;
         };
+        /**
+         * Verdict
+         * @description What the rank correlation of the rating bands with one measure says.
+         * @enum {string}
+         */
+        Verdict: "better" | "worse" | "unclear" | "unknown";
     };
     responses: never;
     parameters: never;
@@ -765,6 +987,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScanRunOut"][];
+                };
+            };
+        };
+    };
+    latest_backtest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BacktestResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
