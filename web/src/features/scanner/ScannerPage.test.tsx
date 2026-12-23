@@ -1,10 +1,19 @@
-import { act, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { Meta, Scan } from "@/api/types"
-import { CHART, fakeApi, META, ok, renderApp } from "@/test/fakeApi"
+import {
+  type Answer,
+  CHART,
+  fakeApi,
+  httpError,
+  META,
+  ok,
+  renderApp,
+} from "@/test/fakeApi"
+import { BACKTEST } from "@/test/fakeBacktest"
 import { STOCKS } from "@/test/fakeStocks"
 
 // The chart has its own tests.
@@ -30,8 +39,14 @@ function Address() {
   return <output data-testid="address">{useLocation().search}</output>
 }
 
-async function open(search = "", scan: Scan = STOCKS, meta: Meta = META) {
+async function open(
+  search = "",
+  scan: Scan = STOCKS,
+  meta: Meta = META,
+  backtest: Answer = ok(BACKTEST)
+) {
   fakeApi({
+    "GET /api/backtest/latest": backtest,
     "GET /api/meta": ok(meta),
     "GET /api/scan/latest": ok(scan),
     ...Object.fromEntries(
@@ -438,6 +453,7 @@ describe("the details", () => {
       "Ratings",
       "Price chart",
       "Rating breakdown",
+      "After similar past cases",
       "Indicator values",
     ])
     const breakdown = panel.getByRole("region", { name: "Rating breakdown" })
@@ -489,5 +505,153 @@ describe("the details", () => {
     await user.keyboard("{Escape}")
     expect(screen.queryByRole("complementary")).toBeNull()
     await expectAddress("")
+  })
+})
+
+describe("the check of the ratings", () => {
+  const marks = (area: HTMLElement) =>
+    within(area).getAllByRole("link", { name: /by the backtest$/ })
+
+  it("is beside the filters, for the rating ranked by", async () => {
+    await open()
+    const filters = screen.getByRole("region", { name: "Filters" })
+    await within(filters).findByRole("link")
+    const [mark] = marks(filters)
+    expect(mark).toHaveTextContent("Not confirmed by the backtest")
+    expect(mark).toHaveAttribute("href", "/backtest?show=ratings")
+    act(() => {
+      mark?.focus()
+    })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "The check of all_groups, 20, all."
+    )
+    await rankBy("Best entry")
+    act(() => {
+      marks(filters)[0]?.blur()
+      marks(filters)[0]?.focus()
+    })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "The check of best_entry, 20, all."
+    )
+  })
+
+  it("is below both ratings in the details, also when confirmed", async () => {
+    const definition = { ...BACKTEST.definition, default_horizon: 5 }
+    await open("?stock=AAA", STOCKS, META, ok({ ...BACKTEST, definition }))
+    const ratings = screen.getByRole("region", { name: "Ratings" })
+    await within(ratings).findAllByRole("link")
+    expect(marks(ratings).map((mark) => mark.textContent)).toEqual([
+      "Not confirmed by the backtest",
+      "Confirmed by the backtest",
+    ])
+  })
+
+  it("leads to the rating bands", async () => {
+    await open()
+    await user.click(
+      await screen.findByRole("link", { name: /by the backtest$/ })
+    )
+    expect(
+      await screen.findByRole("table", { name: "Rating bands of All groups" })
+    ).toBeVisible()
+  })
+
+  it("is absent without a backtest", async () => {
+    await open("?stock=AAA", STOCKS, META, httpError(404, "None."))
+    await screen.findByText(/No backtest is stored yet/)
+    expect(screen.queryByRole("link", { name: /by the backtest$/ })).toBeNull()
+  })
+})
+
+describe("similar past cases", () => {
+  const section = () =>
+    screen.getByRole("region", { name: "After similar past cases" })
+  const cases = () =>
+    within(section())
+      .getAllByRole("row")
+      .slice(1)
+      .map((entry) => [...entry.children].map((cell) => cell.textContent))
+  const switchTo = (group: string, name: string) =>
+    user.click(
+      within(
+        within(section()).getByRole("radiogroup", { name: group })
+      ).getByRole("radio", { name })
+    )
+
+  it("show the baseline and the subjects of the stock", async () => {
+    await open("?stock=AAA")
+    await within(section()).findByRole("table")
+    expect(cases().map(([name]) => name)).toEqual([
+      "Baseline (all rated stocks)",
+      "Trend + Pullback + Volume",
+      "All groups 50 to under 60",
+      "Best entry 60 to under 70",
+      "T1Uptrend",
+      "P1Dip",
+      "V1Heavy",
+    ])
+    expect(cases()[1]).toEqual([
+      "Trend + Pullback + Volume",
+      "300",
+      "+0.48%",
+      "-0.56%",
+      "-0.64%",
+      "54.3%",
+      "-7.30%",
+    ])
+    for (const note of BACKTEST.notes) {
+      expect(within(section()).getByText(note)).toBeVisible()
+    }
+    expect(
+      within(section()).getByRole("link", { name: "All statistics" })
+    ).toHaveAttribute("href", "/backtest")
+  })
+
+  it("say when there are too few", async () => {
+    await open("?stock=CCC")
+    await within(section()).findByRole("table")
+    expect(cases()[3]).toEqual([
+      "Best entry 70 to under 80",
+      "3",
+      "fewer than 30 cases",
+    ])
+  })
+
+  it("switch the horizon and the days, also for the next stock", async () => {
+    await open("?stock=AAA")
+    await within(section()).findByRole("table")
+    const mean = () => cases()[0]?.[2]
+    expect(mean()).toBe("+1.04%")
+    await switchTo("Sessions", "5")
+    expect(mean()).toBe("+11.04%")
+    await switchTo("Days", "Like today, good")
+    expect(mean()).toBe("+31.04%")
+    await user.click(row("BBB"))
+    expect(cases()[1]?.[0]).toBe("No active signal")
+    expect(mean()).toBe("+31.04%")
+    await switchTo("Days", "All days")
+    expect(mean()).toBe("+11.04%")
+  })
+
+  it("have no days to choose if today's market is unknown", async () => {
+    await open("?stock=AAA", { ...STOCKS, market_regime: null })
+    await within(section()).findByRole("table")
+    expect(
+      within(section()).queryByRole("radiogroup", { name: "Days" })
+    ).toBeNull()
+  })
+
+  it("say when no backtest is stored or it cannot be loaded", async () => {
+    await open("?stock=AAA", STOCKS, META, httpError(404, "None."))
+    expect(
+      await within(section()).findByText(
+        "No backtest is stored yet. The next scan run stores one."
+      )
+    ).toBeVisible()
+    cleanup()
+    await open("?stock=AAA", STOCKS, META, httpError(500, "Broken."))
+    expect(await within(section()).findByRole("alert")).toHaveTextContent(
+      "The backtest could not be loaded. Broken."
+    )
   })
 })
