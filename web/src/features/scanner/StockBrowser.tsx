@@ -1,0 +1,133 @@
+import { useCallback, useMemo, useRef, useState } from "react"
+
+import type { Meta, Scan } from "@/api/types"
+import { Button } from "@/components/ui/button"
+import { useMediaQuery } from "@/lib/useMediaQuery"
+
+import { DetailsPanel } from "./DetailsPanel"
+import { ExcludedTable } from "./ExcludedTable"
+import { filterExcluded, filterRated } from "./filterStocks"
+import { RatedTable } from "./RatedTable"
+import { StockDetails } from "./StockDetails"
+import { Toolbar } from "./Toolbar"
+import { useScannerView } from "./useScannerView"
+import { NO_FILTERS } from "./view"
+
+const ROOM_FOR_PANEL = "(min-width: 1100px)"
+
+/** The list of stocks with its filters, and the details of the selected one. */
+export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
+  const [view, onChange] = useScannerView(meta)
+  const hasRoom = useMediaQuery(ROOM_FOR_PANEL)
+  const tableRef = useRef<HTMLTableElement>(null)
+
+  // Remembered so that the arrow keys go on from there after closing the details.
+  const [lastSelected, setLastSelected] = useState(view.selected)
+  if (view.selected !== null && view.selected !== lastSelected) {
+    setLastSelected(view.selected)
+  }
+
+  const rated = useMemo(
+    () => filterRated(scan.rows, view, meta),
+    [scan.rows, view, meta]
+  )
+  const excluded = useMemo(
+    () => filterExcluded(scan.excluded, view),
+    [scan.excluded, view]
+  )
+  const sectors = useMemo(
+    () =>
+      [
+        ...new Set([...scan.rows, ...scan.excluded].map((row) => row.sector)),
+      ].sort(),
+    [scan]
+  )
+
+  const focusTable = useCallback(() => {
+    tableRef.current?.focus({ preventScroll: true })
+  }, [])
+  const close = useCallback(() => {
+    onChange({ selected: null })
+    focusTable()
+  }, [onChange, focusTable])
+
+  const isFiltered =
+    view.search !== "" ||
+    view.sector !== null ||
+    (!view.showExcluded && (view.group !== null || view.minRating > 0))
+  const clear = () => {
+    onChange(NO_FILTERS)
+  }
+  const empty = (
+    <div className="flex flex-col items-center gap-2 px-4 py-12">
+      <p>
+        {isFiltered
+          ? "No stock matches these filters."
+          : "There are no stocks in this list."}
+      </p>
+      {isFiltered && (
+        <Button size="sm" variant="outline" onClick={clear}>
+          Clear filters
+        </Button>
+      )}
+    </div>
+  )
+
+  // Also shown while a filter hides its row; not for tickers without a rating.
+  const selectedRow = view.showExcluded
+    ? undefined
+    : scan.rows.find(({ ticker }) => ticker === view.selected)
+
+  return (
+    <div className="flex min-h-80 flex-1 gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <Toolbar
+          meta={meta}
+          view={view}
+          onChange={onChange}
+          sectors={sectors}
+          ratedCount={scan.rows.length}
+          excludedCount={scan.excluded.length}
+          shownCount={view.showExcluded ? excluded.length : rated.length}
+          isFiltered={isFiltered}
+          onClear={clear}
+        />
+        {view.showExcluded ? (
+          <ExcludedTable
+            meta={meta}
+            rows={excluded}
+            scrollKey={`${view.search}|${view.sector ?? ""}`}
+            empty={empty}
+          />
+        ) : (
+          <RatedTable
+            scan={scan}
+            meta={meta}
+            rows={rated}
+            view={view}
+            onChange={onChange}
+            lastSelected={lastSelected}
+            tableRef={tableRef}
+            empty={empty}
+          />
+        )}
+      </div>
+      {selectedRow && (
+        <DetailsPanel
+          title={`Details of ${selectedRow.ticker}`}
+          coversTable={!hasRoom}
+          onClose={close}
+          onClosed={focusTable}
+        >
+          <StockDetails
+            row={selectedRow}
+            scan={scan}
+            meta={meta}
+            onClose={close}
+            coversTable={!hasRoom}
+          />
+        </DetailsPanel>
+      )}
+    </div>
+  )
+}
