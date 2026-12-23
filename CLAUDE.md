@@ -118,6 +118,8 @@ uv run python -m stock_scanner.cli backtest show      # the latest stored backte
     --horizon 20                # sessions after the day of the signal: 5, 20 or 60
     --regime all                # or market_high, market_low: days by market conditions
     --date YYYY-MM-DD           # the newest backtest as of that date
+uv run python -m stock_scanner.cli backtest weights   # test other group weights on later years; changes and stores nothing
+    --preset NAME               # another preset than the configured one
 
 uv run python -m stock_scanner.cli app                # start the app and open the browser
     --port N                    # another port than the configured one (8321)
@@ -187,10 +189,14 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/backtest/`: what happened after past signals. `outcomes.py`
   forward returns and largest drops, `subjects.py` what is reported on and which
   stock-days belong to it (also those of one stock today), `regimes.py` which
-  market regime a day belongs to, `validation.py` whether higher rating bands did
-  better, `stats.py` the figures of a set of cases, `result.py` the result
+  market regime a day belongs to, `cases.py` the cases of an analysis and the
+  statistics of chosen ones (shared by the backtest and the weight study),
+  `validation.py` whether higher rating bands did better, `stats.py` the figures of a set of cases, `result.py` the result
   with the comparison with the baseline and the correlation of the rating bands,
-  `run.py` puts it together, `texts.py` names, sentences and the notes that every
+  `run.py` puts it together, `weight_fit.py` the fixed procedures that derive
+  weights from past cases, `weight_study.py` fits them before a split date, judges
+  them after it and walks forward by year (it reports only),
+  `texts.py` names, sentences and the notes that every
   display must show. Figures whose `enough_cases` is false are stored, but a display must
   not show them.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.

@@ -118,9 +118,22 @@ def timing_ratings(
     """
     by_name = weights.model_dump()
     return {
-        variant: weighted_average(scores, by_name).where(eligible)
-        for variant, scores in _averaged_scores(groups).items()
+        variant: timing_rating(parts, eligible, by_name)
+        for variant, parts in rating_parts(groups).items()
     }
+
+
+def timing_rating(
+    parts: Mapping[str, pd.DataFrame], eligible: pd.DataFrame, weights: Mapping[str, float]
+) -> pd.DataFrame:
+    """Return one timing rating, dates x tickers; NaN where a stock is not eligible.
+
+    Args:
+        parts: The scores of one variant, as `rating_parts` returns them.
+        eligible: Boolean, dates x tickers: passes the universe filters.
+        weights: A weight for at least every part. Only their ratio matters.
+    """
+    return weighted_average(parts, weights).where(eligible)
 
 
 def timing_contributions(
@@ -140,15 +153,17 @@ def timing_contributions(
     """
     by_name = weights.model_dump()
     return {
-        variant: weighted_parts(scores, by_name)
-        for variant, scores in _averaged_scores(groups).items()
+        variant: weighted_parts(scores, by_name) for variant, scores in rating_parts(groups).items()
     }
 
 
-def _averaged_scores(
+def rating_parts(
     groups: Mapping[SignalGroup, pd.DataFrame],
 ) -> dict[TimingVariant, dict[str, pd.DataFrame]]:
-    """Return the scores that each variant is the weighted average of, by name."""
+    """Return the scores that each variant is the weighted average of, by name.
+
+    The names are those of the fields of `GroupWeights`.
+    """
     return {
         TimingVariant.ALL_GROUPS: {str(group): groups[group] for group in SignalGroup},
         TimingVariant.BEST_ENTRY: {

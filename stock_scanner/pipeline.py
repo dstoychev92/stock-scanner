@@ -11,6 +11,7 @@ from pathlib import Path
 from stock_scanner.analysis import UniverseAnalysis, analyse_universe
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.backtest.run import run_backtest
+from stock_scanner.backtest.weight_study import WeightStudy, run_weight_study
 from stock_scanner.config import Settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProvider
@@ -102,6 +103,23 @@ def backtest_cached_prices(
     backtest = run_backtest(_analyse(settings, preset, directory), settings)
     with closing(AppStore(settings.storage.app_db)) as store:
         return store.save_backtest(backtest), backtest
+
+
+def study_weights(
+    settings: Settings, preset: str | None = None, directory: Path = UNIVERSE_DIR
+) -> WeightStudy:
+    """Run the weight study of a preset on the cached prices. Nothing is stored.
+
+    Args:
+        settings: Application settings.
+        preset: Preset name; the configured one if omitted.
+        directory: Folder with the member lists.
+
+    Raises:
+        ScanError: If the cache does not hold what an analysis needs.
+        StudyError: If the history is too short.
+    """
+    return run_weight_study(_analyse(settings, preset, directory), settings)
 
 
 def _analyse(settings: Settings, preset: str | None, directory: Path) -> UniverseAnalysis:

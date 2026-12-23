@@ -10,6 +10,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+NO_EXIT = -1
+
 
 @dataclass(frozen=True)
 class Outcomes:
@@ -77,3 +79,23 @@ def universe_outcomes(
         outcomes.drops[rows, column] = ticker["drops"].to_numpy()
         outcomes.benchmark_returns[rows, column] = ticker["benchmark_returns"].to_numpy()
     return outcomes
+
+
+def exit_rows(
+    bars_by_ticker: Mapping[str, pd.DataFrame], dates: pd.DatetimeIndex, horizon: int
+) -> np.ndarray:
+    """Return on which date the window after each day ends, for the same windows.
+
+    Args:
+        bars_by_ticker: As for `universe_outcomes`.
+        dates: As for `universe_outcomes`.
+        horizon: Bars from the day to the exit.
+
+    Returns:
+        Positions in `dates`, dates x tickers; `NO_EXIT` where the window is not complete.
+    """
+    exits = np.full((len(dates), len(bars_by_ticker)), NO_EXIT, dtype=np.int32)
+    for column, bars in enumerate(bars_by_ticker.values()):
+        rows = dates.get_indexer(bars.index)
+        exits[rows[:-horizon], column] = rows[horizon:]
+    return exits

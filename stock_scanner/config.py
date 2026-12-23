@@ -1,6 +1,7 @@
 """Typed application settings, loaded from TOML files."""
 
 import tomllib
+from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
@@ -286,6 +287,14 @@ class ScanSettings(_Section):
     change_sessions: int = Field(ge=1)
 
 
+class WeightStudySettings(_Section):
+    """The test of other group weights on years that they were not fitted to."""
+
+    split_date: date
+    long_horizon: int
+    walk_forward_first_year: int = Field(ge=2)
+
+
 class BacktestSettings(_Section):
     """The statistics of past signals and ratings."""
 
@@ -295,6 +304,7 @@ class BacktestSettings(_Section):
     min_cases: int = Field(ge=1)
     market_threshold: float = Field(ge=0, le=100)
     validation_threshold: float = Field(gt=0, le=1)
+    weight_study: WeightStudySettings
 
     @model_validator(mode="after")
     def _horizons_increase(self) -> "BacktestSettings":
@@ -302,6 +312,9 @@ class BacktestSettings(_Section):
             raise ValueError("horizons must be increasing")
         if self.default_horizon not in self.horizons:
             raise ValueError(f"default_horizon {self.default_horizon} is not one of the horizons")
+        long_horizon = self.weight_study.long_horizon
+        if long_horizon not in self.horizons or long_horizon <= self.default_horizon:
+            raise ValueError("long_horizon must be one of the horizons above default_horizon")
         return self
 
     @model_validator(mode="after")
