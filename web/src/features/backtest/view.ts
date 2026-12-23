@@ -1,0 +1,75 @@
+/** What the backtest page shows, and its form in the URL. */
+
+import { BACKTEST } from "@/app/sections"
+import type { Backtest, Regime } from "@/api/types"
+
+import { COLUMN_IDS, type ColumnId } from "./columns"
+
+export type Kind = "signals" | "groups" | "ratings"
+
+export const KINDS: { id: Kind; name: string }[] = [
+  { id: "signals", name: "Signals" },
+  { id: "groups", name: "Signal groups" },
+  { id: "ratings", name: "Rating bands" },
+]
+
+export interface BacktestView {
+  kind: Kind
+  /** In sessions. */
+  horizon: number
+  regime: Regime
+  /** The column that the tables are sorted by; null for the usual order. */
+  sortBy: ColumnId | null
+  descending: boolean
+}
+
+const DEFAULT_KIND: Kind = "signals"
+export const ALL_DAYS: Regime = "all"
+
+/** The address of the rating bands, for the default horizon and all days. */
+export const RATING_BANDS_LINK = `${BACKTEST.path}?show=${"ratings" satisfies Kind}`
+
+export function viewFromUrl(
+  params: URLSearchParams,
+  { definition, regimes }: Backtest
+): BacktestView {
+  const horizon = Number(params.get("horizon"))
+  return {
+    kind: KINDS.find(({ id }) => id === params.get("show"))?.id ?? DEFAULT_KIND,
+    horizon: definition.horizons.includes(horizon)
+      ? horizon
+      : definition.default_horizon,
+    regime: regimes.find(({ id }) => id === params.get("days"))?.id ?? ALL_DAYS,
+    sortBy: COLUMN_IDS.find((id) => id === params.get("sort")) ?? null,
+    descending: params.get("dir") !== "asc",
+  }
+}
+
+/** Only what differs from the defaults, so that the address stays short. */
+export function viewToUrl(
+  view: BacktestView,
+  { definition }: Backtest
+): URLSearchParams {
+  const params = new URLSearchParams()
+  if (view.kind !== DEFAULT_KIND) params.set("show", view.kind)
+  if (view.horizon !== definition.default_horizon) {
+    params.set("horizon", String(view.horizon))
+  }
+  if (view.regime !== ALL_DAYS) params.set("days", view.regime)
+  if (view.sortBy !== null) {
+    params.set("sort", view.sortBy)
+    if (!view.descending) params.set("dir", "asc")
+  }
+  return params
+}
+
+/** The order after a click on a column: highest first, lowest first, the usual order. */
+export function sortedBy(
+  { sortBy, descending }: BacktestView,
+  column: ColumnId
+): Pick<BacktestView, "sortBy" | "descending"> {
+  if (sortBy !== column) return { sortBy: column, descending: true }
+  return descending
+    ? { sortBy: column, descending: false }
+    : { sortBy: null, descending: true }
+}

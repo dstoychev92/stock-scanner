@@ -10,6 +10,8 @@ import { createQueryClient } from "@/api/queries"
 import type { Bar, Chart, Meta, Rating, Scan, ScanStatus } from "@/api/types"
 import { AppRoutes } from "@/app/AppRoutes"
 
+import { BACKTEST } from "./fakeBacktest"
+
 export const META: Meta = {
   disclaimer: "This is a research aid, not financial advice.",
   variants: [
@@ -84,6 +86,7 @@ export const SCAN: Scan = {
     mkt: true,
     text: "43% of stocks above their 50-day average",
   },
+  market_regime: "market_high",
   rows: [],
   excluded: [],
 }
@@ -157,12 +160,13 @@ export function httpError(status: number, detail: string): Answer {
 
 /**
  * Replaces the network. Endpoints are named "GET /api/meta"; the given ones are added to
- * a working API with one stored scan. Returns the mocked `fetch`.
+ * a working API with one stored scan and backtest. Returns the mocked `fetch`.
  */
 export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
   const all: Record<string, Endpoint> = {
     "GET /api/meta": ok(META),
     "GET /api/scan/latest": ok(SCAN),
+    "GET /api/backtest/latest": ok(BACKTEST),
     "GET /api/scan/status": ok(IDLE),
     ...endpoints,
   }

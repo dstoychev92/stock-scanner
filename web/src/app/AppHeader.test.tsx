@@ -49,7 +49,11 @@ it("shows the market conditions, the dates and the footer note", async () => {
   expect(header().getByText("Mon, 21 Dec 2026")).toBeVisible()
   expect(header().getByText(/your time/)).toHaveTextContent(/Scanned .* 2026/)
   expect(await screen.findByText(META.disclaimer)).toBeVisible()
-  expect(header().getAllByRole("link")).toHaveLength(1)
+  expect(
+    header()
+      .getAllByRole("link")
+      .map((link) => link.textContent)
+  ).toEqual(["Scanner", "Backtest"])
   expect(runButton()).toBeEnabled()
   expect(screen.queryByRole("alert")).toBeNull()
 })
