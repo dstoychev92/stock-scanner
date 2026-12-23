@@ -287,7 +287,7 @@ def test_invalidation_levels_in_the_scan(
     client_for: ClientFactory, small: Settings, scan: ScanResult
 ) -> None:
     first, *others = scan.rows
-    supported = replace(first, details={**first.details, "swing_low": first.close - 1})
+    supported = replace(first, details={**first.details, "low_since_swing_low": first.close - 1})
     without = [replace(row, details=dict.fromkeys(row.details)) for row in others]
     with closing(AppStore(small.storage.app_db)) as store:
         store.save_scan(replace(scan, rows=[supported, *without]))

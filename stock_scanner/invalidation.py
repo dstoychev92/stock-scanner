@@ -2,6 +2,9 @@
 
 It is the nearest support: the highest of the levels that hold today's setup up. Computed in
 code only; the explanation step is given the level and never makes one.
+
+The swing low itself is not a candidate, because the price can have closed below it since. The
+lowest low since then cannot have been closed below.
 """
 
 from collections.abc import Collection, Mapping
@@ -15,13 +18,14 @@ from stock_scanner.signals.engine import detail_descriptions
 class InvalidationSource(StrEnum):
     """What a level can come from: the name of the detail (`DETAIL_COLUMNS`) that holds it."""
 
-    SWING_LOW = "swing_low"
+    LOW_SINCE_SWING_LOW = "low_since_swing_low"
     BREAKOUT_LEVEL = "breakout_level"
     MEDIUM_AVERAGE = "sma50"
     SHORT_AVERAGE = "sma20"
 
 
-# A level counts only while one of these signals is active; the swing low always does.
+# A level counts only while one of these signals is active; the lowest low since
+# the swing low always does.
 _NEEDED_SIGNALS: dict[InvalidationSource, frozenset[str]] = {
     InvalidationSource.BREAKOUT_LEVEL: frozenset({"B1", "B3"}),
     InvalidationSource.MEDIUM_AVERAGE: frozenset({"P1"}),

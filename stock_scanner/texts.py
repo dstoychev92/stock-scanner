@@ -79,9 +79,10 @@ def news_text(settings: Settings) -> str:
 
 INVALIDATION_NAME = "Invalidation level"
 INVALIDATION_TEXT = (
-    "The nearest support below the close: the highest of the latest swing low, the breakout "
-    "level while a breakout signal is active, and the average that the price came back to while "
-    "a pullback signal is active. After a close below it the setup has failed."
+    "The nearest support below the close. It is the highest of these: the lowest low since the "
+    "latest swing low, the breakout level while a breakout signal is active, and the average that "
+    "the price came back to while a pullback signal is active. After a close below it the setup "
+    "has failed."
 )
 NO_LEVEL_TEXT = "There is no support level below the close, so there is no invalidation level."
 
