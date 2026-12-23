@@ -7,6 +7,8 @@ interface RatingChipProps {
   value: number | null
   /** The colour that the API sends with the value; never computed here. */
   color: string | null
+  /** Set for a rating without company quality: marked with a "T" and a dashed line. */
+  isTimingOnly?: boolean
   className?: string
 }
 
@@ -15,12 +17,14 @@ export function RatingChip({
   label,
   value,
   color,
+  isTimingOnly = false,
   className,
 }: RatingChipProps) {
-  const text =
+  const number =
     value === null
       ? `${label}: ${UNKNOWN}`
       : `${label}: ${formatScore(value)} of 100`
+  const text = isTimingOnly ? `${number}, timing only` : number
   return (
     <span
       role="img"
@@ -31,11 +35,14 @@ export function RatingChip({
         color === null
           ? "bg-muted text-muted-foreground"
           : "text-chip-foreground",
+        isTimingOnly &&
+          "gap-1 outline-1 -outline-offset-2 outline-chip-foreground outline-dashed",
         className
       )}
       style={color === null ? undefined : { backgroundColor: color }}
     >
       {value === null ? DASH : formatScore(value)}
+      {isTimingOnly && <span className="text-[10px]">T</span>}
     </span>
   )
 }

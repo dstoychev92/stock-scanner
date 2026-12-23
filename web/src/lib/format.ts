@@ -1,6 +1,6 @@
 /** How numbers, dates and times are written on the screens. */
 
-import type { DetailKind, FigureKind } from "@/api/types"
+import type { DetailKind, FigureKind, FigureUnit } from "@/api/types"
 
 export const UNKNOWN = "unknown"
 
@@ -56,6 +56,12 @@ const sessionDate = new Intl.DateTimeFormat(LOCALE, {
   year: "numeric",
   timeZone: "UTC",
 })
+const plainDate = new Intl.DateTimeFormat(LOCALE, {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+})
 const localTime = new Intl.DateTimeFormat(LOCALE, {
   day: "numeric",
   month: "short",
@@ -100,6 +106,11 @@ export function formatShare(fraction: number | null): string {
   return fraction === null ? DASH : `${exactlyOneDecimal(100 * fraction)}%`
 }
 
+/** The weight of a part of a rating, given as a fraction: 0.6 as "60%". */
+export function formatWeight(fraction: number): string {
+  return `${oneDecimal(100 * fraction)}%`
+}
+
 /** A correlation from -1 to 1: "+0.57", "-0.86". */
 export function formatCorrelation(value: number | null): string {
   return value === null ? UNKNOWN : signedTwoDecimals(value)
@@ -127,9 +138,39 @@ export function formatDetail(
     : twoDecimals(value)
 }
 
+/** A figure of a company; `isLoss` marks one without a value because of a loss. */
+export function formatCompanyFigure(
+  value: number | null,
+  unit: FigureUnit,
+  isLoss = false
+): string {
+  if (isLoss) return "loss"
+  if (value === null) return DASH
+  switch (unit) {
+    case "percent":
+      return formatShare(value / 100)
+    case "share":
+      return formatShare(value)
+    case "sign":
+      return value > 0 ? "positive" : value < 0 ? "negative" : "zero"
+    case "multiple":
+      return twoDecimals(value)
+  }
+}
+
+/** How far a session is away: "in 1 session", "in 12 sessions". */
+export function formatSessionsAway(sessions: number): string {
+  return `in ${formatCount(sessions)} ${sessions === 1 ? "session" : "sessions"}`
+}
+
 /** A session date such as "2026-12-21" as "Mon, 21 Dec 2026". */
 export function formatSessionDate(isoDate: string): string {
   return sessionDate.format(new Date(`${isoDate}T00:00:00Z`))
+}
+
+/** A date that need not be a session: "2026-09-30" as "30 Sep 2026". */
+export function formatDate(isoDate: string): string {
+  return plainDate.format(new Date(`${isoDate}T00:00:00Z`))
 }
 
 /** A moment in the time zone of this computer. */

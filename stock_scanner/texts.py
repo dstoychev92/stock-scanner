@@ -24,8 +24,7 @@ CHANGE_TEXT = (
 
 TIMING_ONLY_NAME = "Timing only"
 TIMING_ONLY_TEXT = (
-    "There are no usable company figures for this stock, so its buy rating is the timing rating "
-    "alone."
+    "Without usable company figures, the buy rating of a stock is its timing rating alone."
 )
 ALL_TIMING_ONLY_TEXT = (
     "There are no usable company figures for any stock of this scan, so every buy rating is the "

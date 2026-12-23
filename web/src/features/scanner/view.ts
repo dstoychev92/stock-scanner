@@ -3,7 +3,7 @@
 import type { Meta, SignalGroup, TimingVariant } from "@/api/types"
 
 /** The columns that the table can be sorted by. "rating" is the one ranked by. */
-export type SortColumn = "rating" | "ticker" | "sector" | "close"
+export type SortColumn = "rating" | "ticker" | "sector" | "close" | "quality"
 
 export interface ScannerView {
   rankBy: TimingVariant
@@ -32,8 +32,14 @@ const MAX_RATING = 100
 const DESCENDING_FIRST: Record<SortColumn, boolean> = {
   rating: true,
   close: true,
+  quality: true,
   ticker: false,
   sector: false,
+}
+
+/** Whether a column of the table has an order of its own. */
+export function isSortColumn(id: string): id is SortColumn {
+  return Object.hasOwn(DESCENDING_FIRST, id)
 }
 
 export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {

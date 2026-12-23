@@ -5,17 +5,13 @@ import { formatCount } from "@/lib/format"
 export function ScanProgress() {
   const status = useScanStatus()
   if (status.isError || status.data?.state !== "running") return null
-  const { phase, done, total } = status.data
+  const { phase_name: phase, done, total } = status.data
   const counted = done !== null && total !== null
-  let text = "Rating all stocks"
-  if (phase === "updating_prices") {
-    text = counted
-      ? `Updating prices: ${formatCount(done)} of ${formatCount(total)}`
-      : "Updating prices"
-  }
+  const count = counted ? `: ${formatCount(done)} of ${formatCount(total)}` : ""
   return (
     <label className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-      {text}
+      {phase}
+      {count}
       <progress
         className="h-1.5 w-24 accent-foreground"
         {...(counted ? { value: done, max: total } : {})}

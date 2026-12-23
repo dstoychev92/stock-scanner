@@ -255,7 +255,7 @@ it("says when no backtest is stored, and shows the first one", async () => {
   expect(await screen.findByText("No backtest yet")).toBeVisible()
   expect(screen.getByText(/The next scan run computes/)).toBeVisible()
   stored = true
-  status = { ...IDLE, state: "succeeded", run_id: 2 }
+  status = { ...IDLE, state: "succeeded", run_id: 2, backtest_run_id: 2 }
   await user.click(screen.getByRole("button", { name: "Run scan" }))
   expect(await screen.findByRole("table", { name: "Signals" })).toBeVisible()
 })

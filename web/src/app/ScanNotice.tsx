@@ -1,8 +1,12 @@
-import { useRunScanError, useScanStatus } from "@/api/queries"
+import { useCompanyStatus, useRunScanError, useScanStatus } from "@/api/queries"
 
-/** Tells what went wrong with the last run of the pipeline; nothing if all is well. */
+/**
+ * Tells what went wrong with the last run of the pipeline, and which company figures are
+ * missing; nothing if all is well.
+ */
 export function ScanNotice() {
   const status = useScanStatus()
+  const company = useCompanyStatus()
   const startError = useRunScanError()
   const job = status.data
 
@@ -24,12 +28,19 @@ export function ScanNotice() {
       </p>
     )
   }
-  if (job?.warning) {
-    return (
-      <p role="status" className="border-b px-4 py-1.5">
-        {job.warning}
-      </p>
-    )
+  const notices = [job?.warning, ...(job?.notices ?? [])].filter(
+    (notice) => notice != null
+  )
+  // What the last run has to say goes first: it also tells why figures are missing.
+  if (job && job.state !== "running" && !job.notices.length) {
+    if (company.data?.notice) notices.push(company.data.notice)
   }
-  return null
+  if (notices.length === 0) return null
+  return (
+    <div role="status" className="border-b px-4 py-1.5">
+      {notices.map((notice) => (
+        <p key={notice}>{notice}</p>
+      ))}
+    </div>
+  )
 }

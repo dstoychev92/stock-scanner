@@ -166,6 +166,9 @@ function Cases({
           ))}
         </tbody>
       </table>
+      <p className="text-xs text-muted-foreground">
+        The bands are those of the timing ratings. {meta.buy_rating.check_scope}
+      </p>
       <BacktestNotes notes={backtest.notes} />
       <Link
         to={BACKTEST.path}

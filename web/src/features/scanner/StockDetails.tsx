@@ -3,14 +3,15 @@ import { useState } from "react"
 
 import type { Meta, Scan, ScanRow } from "@/api/types"
 import { DefinitionRows } from "@/components/DefinitionRows"
-import { Hint } from "@/components/Hint"
 import { Button } from "@/components/ui/button"
-import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
 import { formatDetail, formatPrice, formatSessionDate } from "@/lib/format"
 
+import { BuyRatings } from "./BuyRatings"
 import { ChartSection } from "./chart/ChartSection"
+import { CompanyQuality } from "./CompanyQuality"
+import { EarningsSection } from "./EarningsSection"
+import { NewsSection } from "./NewsSection"
 import { RatingBreakdown } from "./RatingBreakdown"
-import { RatingWithChange } from "./RatingWithChange"
 import { type CasesView, SimilarCases } from "./SimilarCases"
 
 interface StockDetailsProps {
@@ -77,37 +78,12 @@ export function StockDetails({
         key={row.ticker}
         className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3"
       >
-        <section aria-label="Ratings" className="flex flex-col gap-1">
-          <dl className="flex flex-wrap gap-x-8 gap-y-1">
-            {meta.variants.map(({ id, name, description }) => (
-              <div
-                key={id}
-                className="grid grid-cols-[auto_auto] items-center gap-x-2"
-              >
-                <dt>
-                  <Hint text={description}>{name}</Hint>
-                </dt>
-                <dd>
-                  <RatingWithChange
-                    label={name}
-                    rating={row.ratings[id]}
-                    sessions={scan.change_sessions}
-                  />
-                </dd>
-                <dd className="col-span-2">
-                  <RatingCheckMark variant={id} />
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p className="text-xs text-muted-foreground">
-            {meta.variants.some(({ id }) => row.ratings[id].timing_only) &&
-              "Timing only, without company quality. "}
-            Beside each rating: change over {scan.change_sessions} sessions.
-          </p>
-        </section>
+        <BuyRatings row={row} meta={meta} sessions={scan.change_sessions} />
         <ChartSection ticker={row.ticker} meta={meta} />
         <RatingBreakdown row={row} meta={meta} />
+        <CompanyQuality row={row} meta={meta} />
+        <EarningsSection earnings={row.earnings} meta={meta} />
+        <NewsSection ticker={row.ticker} meta={meta} />
         <SimilarCases
           row={row}
           scan={scan}

@@ -1,6 +1,6 @@
 import { Link } from "react-router"
 
-import { useLatestBacktest } from "@/api/queries"
+import { useLatestBacktest, useMeta } from "@/api/queries"
 import type { TimingVariant } from "@/api/types"
 import {
   Tooltip,
@@ -14,10 +14,12 @@ import { ALL_DAYS, RATING_BANDS_LINK } from "./view"
 
 /**
  * Beside a rating: whether the backtest confirms it, for the default horizon and all days.
- * It links to the rating bands. Nothing without a stored backtest.
+ * It says that only the timing part is covered, and links to the rating bands. Nothing
+ * without a stored backtest.
  */
 export function RatingCheckMark({ variant }: { variant: TimingVariant }) {
   const { data: backtest } = useLatestBacktest()
+  const { data: meta } = useMeta()
   const check =
     backtest &&
     findCheck(backtest, variant, backtest.definition.default_horizon, ALL_DAYS)
@@ -29,10 +31,16 @@ export function RatingCheckMark({ variant }: { variant: TimingVariant }) {
           <CheckLabel
             check={check}
             className="underline decoration-dotted underline-offset-3"
-          />
+          />{" "}
+          <span className="ml-1 whitespace-nowrap text-muted-foreground">
+            (timing part only)
+          </span>
         </Link>
       </TooltipTrigger>
-      <TooltipContent>{check.sentence}</TooltipContent>
+      <TooltipContent>
+        <p>{check.sentence}</p>
+        <p>{meta?.buy_rating.check_scope}</p>
+      </TooltipContent>
     </Tooltip>
   )
 }
