@@ -50,8 +50,8 @@ class JobStatus:
         scan_date: Date of that scan.
         backtest_run_id: Id of the backtest that the job stored.
         warning: Set if a successful job had to use older prices than it asked for.
-        notices: What was skipped or failed in the download of company data and with the
-            explanations.
+        notices: What was skipped or failed in the download of company data, with the
+            explanations and with the history.
         explanations: What a successful job wrote about the top stocks and what that cost, in
             plain words; None if it wrote no explanations.
         error: Why a job failed.

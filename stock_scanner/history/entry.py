@@ -1,0 +1,150 @@
+"""One entry of the history log: what the app knew and said about one stock at one time.
+
+An entry is a snapshot. It repeats everything it needs instead of pointing to records, so that
+nothing that is stored or changed later can alter it.
+"""
+
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from enum import StrEnum
+
+from stock_scanner.explain.base_rate import BaseRate
+from stock_scanner.explain.explanation import Explanation
+from stock_scanner.explain.selection import SAMPLE_PROVIDER
+from stock_scanner.invalidation import InvalidationSource
+
+
+class LogSource(StrEnum):
+    """What made the app assess the stock. Checks on demand will be a second source."""
+
+    DAILY_RUN = "daily_run"
+
+
+class Track(StrEnum):
+    """Which set of rating weights and instructions an assessment used. There is one so far."""
+
+    MAIN = "main"
+
+
+# In place of the scan's exclusion reasons, for a stock that the scan does not have at all.
+NOT_IN_SCAN = "not_in_scan"
+
+
+@dataclass(frozen=True)
+class LoggedRating:
+    """One variant of the rating. The parts are kept apart, never only the final number.
+
+    Attributes:
+        timing: The timing rating.
+        base: The buy rating that the code computed.
+        final: The buy rating after the news adjustment; `base` if there was none.
+    """
+
+    timing: float
+    base: float
+    final: float
+
+
+@dataclass(frozen=True)
+class LoggedLevel:
+    """The invalidation level and what it came from."""
+
+    price: float
+    source: InvalidationSource
+
+
+@dataclass(frozen=True)
+class Headline:
+    """A news item that was available. `id` is the one that the explanation cites."""
+
+    id: str
+    published_at: datetime
+    headline: str
+    source: str
+    link: str | None
+
+
+@dataclass(frozen=True)
+class LoggedExplanation:
+    """The explanation, who wrote it, and the base rates that stood beside it.
+
+    Attributes:
+        record_id: Id of the stored explanation that this is a copy of.
+        provider: Who was asked: `sample` or the provider of an AI model.
+        model: Id of the model that was asked for.
+        answered_by: Id of the model that answered.
+        effort: How much the model was asked to think.
+        prompt_version: Version of the instructions.
+        content: The checked explanation in full.
+        base_rates: The base rate of every horizon that had one, as the writer was given them.
+    """
+
+    record_id: int
+    provider: str
+    model: str
+    answered_by: str | None
+    effort: str
+    prompt_version: str
+    content: Explanation
+    base_rates: tuple[BaseRate, ...]
+
+    @property
+    def is_sample(self) -> bool:
+        """Whether code wrote it as a stand-in, and no AI model."""
+        return self.provider == SAMPLE_PROVIDER
+
+
+@dataclass(frozen=True)
+class LogEntry:
+    """One stock as it was assessed.
+
+    Attributes:
+        logged_at: When the entry was made.
+        scan_date: Date of the prices that the assessment rests on.
+        ticker: Canonical ticker.
+        source: What made the app assess it.
+        track: Which weights and instructions were used.
+        run_id: Id of the stored scan; None for an assessment without one.
+        top_group: Whether it was one of the top stocks of the scan. If not, it is logged
+            because it was one recently.
+        name: Company name.
+        sector: Its sector.
+        close: The price at which it traded at the close; None without one on the scan date.
+        ratings: The ratings by variant; empty if it was not rated.
+        quality: The quality rating; None without one.
+        adjustment: The points of the news adjustment; None without an explanation.
+        group_scores: Score per signal group; empty if it was not rated.
+        signals: Ids of the active signals.
+        exclusion_reasons: Why it was not rated: reasons of the scan, or `NOT_IN_SCAN`.
+        invalidation: The invalidation level; None if there was none.
+        market_score: The market conditions number.
+        headlines: The news items that were there for the explanation, newest first.
+        explanation: The explanation; None if there was none for this assessment.
+        id: Its number in the store; None before it is stored. It is not compared.
+    """
+
+    logged_at: datetime
+    scan_date: date
+    ticker: str
+    source: LogSource
+    track: Track
+    run_id: int | None
+    top_group: bool
+    name: str
+    sector: str
+    close: float | None
+    ratings: dict[str, LoggedRating]
+    quality: float | None
+    adjustment: int | None
+    group_scores: dict[str, float]
+    signals: tuple[str, ...]
+    exclusion_reasons: tuple[str, ...]
+    invalidation: LoggedLevel | None
+    market_score: float | None
+    headlines: tuple[Headline, ...]
+    explanation: LoggedExplanation | None
+    id: int | None = field(default=None, compare=False)
+
+    def says_the_same(self, other: "LogEntry") -> bool:
+        """Return whether two entries differ in nothing but the run and the time."""
+        return replace(self, logged_at=other.logged_at, run_id=other.run_id) == other

@@ -43,9 +43,13 @@ def test_explanations_come_last_and_use_the_final_scan(small: Settings, tmp_path
         observer=recorder,
     )
     phases = [event for event in recorder.events if isinstance(event, JobPhase)]
-    assert phases[-2:] == [JobPhase.RATING_AGAIN, JobPhase.EXPLAINING]
+    assert phases[-3:] == [
+        JobPhase.RATING_AGAIN,
+        JobPhase.EXPLAINING,
+        JobPhase.RECORDING_HISTORY,
+    ]
     assert recorder.events.index(JobPhase.EXPLAINING) > recorder.events.index("scan 2")
-    assert recorder.events[-1] == (3, 3)
+    assert recorder.events[-2] == (3, 3)
     assert result.notices == []
     assert result.explanations is not None
     assert sorted(result.explanations.written) == ["AAA", "BBB", "CCC"]

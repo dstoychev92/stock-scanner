@@ -225,12 +225,23 @@ class CompanyStore:
             "SELECT COUNT(*) FROM company_news WHERE ticker = ?", (ticker,)
         ).fetchone()[0]
 
-    def news(self, ticker: str, limit: int) -> list[NewsItem]:
-        """Return the newest stored news items of a ticker, newest first."""
+    def news(self, ticker: str, limit: int, known_by: datetime | None = None) -> list[NewsItem]:
+        """Return the newest stored news items of a ticker, newest first.
+
+        Args:
+            ticker: Canonical ticker.
+            limit: The most items to return.
+            known_by: Ignore what was downloaded after this moment.
+        """
         rows = self._connection.execute(
-            "SELECT * FROM company_news WHERE ticker = ?"
-            " ORDER BY published_at DESC, id DESC LIMIT ?",
-            (ticker, limit),
+            "SELECT * FROM company_news WHERE ticker = :ticker"
+            " AND (:known_by IS NULL OR fetched_at <= :known_by)"
+            " ORDER BY published_at DESC, id DESC LIMIT :limit",
+            {
+                "ticker": ticker,
+                "limit": limit,
+                "known_by": None if known_by is None else moment_text(known_by),
+            },
         )
         return [
             NewsItem(

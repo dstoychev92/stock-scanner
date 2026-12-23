@@ -1,0 +1,251 @@
+"""Writes the history log: an entry for every top stock of a scan and every tracked stock."""
+
+import json
+from dataclasses import dataclass
+from datetime import date
+
+from stock_scanner.company.enrich import select_top_stocks
+from stock_scanner.company.refresh import Clock, utc_now
+from stock_scanner.config import Settings
+from stock_scanner.explain.base_rate import BaseRate
+from stock_scanner.explain.inputs import RATING_DECIMALS, numbered_news
+from stock_scanner.history.entry import (
+    NOT_IN_SCAN,
+    Headline,
+    LogEntry,
+    LoggedExplanation,
+    LoggedLevel,
+    LoggedRating,
+    LogSource,
+    Track,
+)
+from stock_scanner.invalidation import invalidation_level
+from stock_scanner.market_calendar import MarketCalendar
+from stock_scanner.numeric import rounded
+from stock_scanner.rating import adjusted_rating
+from stock_scanner.scan import ExcludedStock, ScanResult, ScanRow
+from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
+from stock_scanner.storage.history_store import HistoryStore
+
+
+@dataclass(frozen=True)
+class LogReport:
+    """What one run wrote into the log.
+
+    Attributes:
+        scan_date: The date of the scan.
+        top: Stocks in the top group.
+        tracked: Stocks that are logged because they were in it recently.
+        added: Entries added; the other stocks have an entry that says the same.
+    """
+
+    scan_date: date
+    top: int
+    tracked: int
+    added: int
+
+
+def tracked_stocks(
+    store: HistoryStore, scan_date: date, settings: Settings, calendar: MarketCalendar, track: Track
+) -> list[str]:
+    """Return the stocks of the log that were top stocks recently, by ticker.
+
+    Those are the last `[history] track_sessions` sessions before the scan date, and earlier
+    runs of the scan date itself.
+    """
+    start = calendar.session_before(scan_date, settings.history.track_sessions)
+    return store.top_stocks_between(start, scan_date, track)
+
+
+def log_scan(
+    scan: ScanResult,
+    run_id: int,
+    store: HistoryStore,
+    explanations: ExplanationStore,
+    companies: CompanyStore,
+    settings: Settings,
+    calendar: MarketCalendar,
+    *,
+    source: LogSource = LogSource.DAILY_RUN,
+    track: Track = Track.MAIN,
+    now: Clock = utc_now,
+) -> LogReport:
+    """Add an entry for every top stock of a stored scan and every tracked stock.
+
+    A stock whose newest entry for this scan date says the same gets no second one.
+
+    Args:
+        scan: The scan.
+        run_id: Its id in the store.
+        store: The log.
+        explanations: Holds what was written about the stocks.
+        companies: Holds the news.
+        settings: Application settings.
+        calendar: The sessions of the exchange.
+        source: What made the app assess the stocks.
+        track: Which weights and instructions were used.
+        now: Returns the current time.
+    """
+    top = select_top_stocks(scan, settings.company.enrich.top)
+    tracked = [
+        ticker
+        for ticker in tracked_stocks(store, scan.scan_date, settings, calendar, track)
+        if ticker not in top
+    ]
+    logged = store.newest_entries(scan.scan_date, source, track)
+    build = _EntryBuilder(
+        scan, run_id, store, explanations, companies, settings, source, track, now
+    )
+    entries = [build.entry(ticker, top_group=ticker in top) for ticker in [*top, *tracked]]
+    new = [
+        entry
+        for entry in entries
+        if entry.ticker not in logged or not entry.says_the_same(logged[entry.ticker])
+    ]
+    store.add_entries(new)
+    return LogReport(scan.scan_date, len(top), len(tracked), len(new))
+
+
+class _EntryBuilder:
+    """Builds the entries of one scan."""
+
+    def __init__(
+        self,
+        scan: ScanResult,
+        run_id: int,
+        store: HistoryStore,
+        explanations: ExplanationStore,
+        companies: CompanyStore,
+        settings: Settings,
+        source: LogSource,
+        track: Track,
+        now: Clock,
+    ) -> None:
+        self._scan = scan
+        self._run_id = run_id
+        self._store = store
+        self._explanations = explanations
+        self._companies = companies
+        self._settings = settings
+        self._source = source
+        self._track = track
+        self._moment = now()
+        self._rows = {row.ticker: row for row in scan.rows}
+        self._excluded = {stock.ticker: stock for stock in scan.excluded}
+
+    def entry(self, ticker: str, *, top_group: bool) -> LogEntry:
+        """Return the entry of a stock, whether the scan rated it, excluded it or lacks it."""
+        if ticker in self._rows:
+            return self._rated(self._rows[ticker], top_group)
+        if ticker in self._excluded:
+            stock = self._excluded[ticker]
+        else:
+            # Only a stock that is in the log is tracked, so there is an entry.
+            last = self._store.entries(ticker)[0]
+            stock = ExcludedStock(ticker, last.name, last.sector, None, [NOT_IN_SCAN])
+        return self._entry(
+            stock, top_group, exclusion_reasons=tuple(stock.reasons), headlines=(), explanation=None
+        )
+
+    def _rated(self, row: ScanRow, top_group: bool) -> LogEntry:
+        written = self._explanation(row)
+        points = None if written is None else written.explanation.news_adjustment.points
+        level = invalidation_level(row.close, row.signals, row.details, self._settings.signals)
+        return self._entry(
+            row,
+            top_group,
+            ratings={
+                variant: LoggedRating(
+                    timing=rating.timing, base=rating.buy, final=_final(rating.buy, points)
+                )
+                for variant, rating in row.ratings.items()
+            },
+            quality=None if row.quality is None else row.quality.quality.rating,
+            adjustment=points,
+            group_scores=row.group_scores,
+            signals=tuple(row.signals),
+            invalidation=None if level is None else LoggedLevel(level.price, level.source),
+            headlines=self._headlines(row.ticker, written) if top_group or written else (),
+            explanation=None if written is None else _logged_explanation(written),
+        )
+
+    def _entry(self, stock: ScanRow | ExcludedStock, top_group: bool, **values: object) -> LogEntry:
+        """Return an entry with what every entry has, and the given values."""
+        return LogEntry(
+            **{
+                "logged_at": self._moment,
+                "scan_date": self._scan.scan_date,
+                "ticker": stock.ticker,
+                "source": self._source,
+                "track": self._track,
+                "run_id": self._run_id,
+                "top_group": top_group,
+                "name": stock.name,
+                "sector": stock.sector,
+                "close": stock.close,
+                "ratings": {},
+                "quality": None,
+                "adjustment": None,
+                "group_scores": {},
+                "signals": (),
+                "exclusion_reasons": (),
+                "invalidation": None,
+                "market_score": self._scan.market.score,
+                **values,
+            }
+        )
+
+    def _explanation(self, row: ScanRow) -> ExplanationRecord | None:
+        """Return the stored explanation of this assessment; None if there is none.
+
+        That is the last thing written about the stock for the scan date. It does not count if
+        it failed, or if it was written for other ratings than those of this scan.
+        """
+        record = self._explanations.newest_record(row.ticker, self._scan.scan_date)
+        if record is None or record.explanation is None:
+            return None
+        fits = all(
+            rounded(record.explanation.ratings[variant].base, RATING_DECIMALS)
+            == rounded(rating.buy, RATING_DECIMALS)
+            for variant, rating in row.ratings.items()
+        )
+        return record if fits else None
+
+    def _headlines(self, ticker: str, written: ExplanationRecord | None) -> tuple[Headline, ...]:
+        """Return the news items under the ids that the explanation knows them by."""
+        known_by = self._moment if written is None else written.created_at
+        news = self._companies.news(ticker, self._settings.explain.max_news, known_by)
+        return tuple(
+            Headline(item_id, item.published_at, item.headline, item.source, item.link)
+            for item_id, item in numbered_news(news, self._scan.scan_date, self._settings).items()
+        )
+
+
+def _final(base: float, points: int | None) -> float:
+    # The limits of an adjustment were checked when the explanation was written.
+    return base if points is None else adjusted_rating(base, points, points, points).final
+
+
+def _logged_explanation(record: ExplanationRecord) -> LoggedExplanation:
+    # The base rates are those in the document that the writer was given.
+    rates = json.loads(record.input_document)["outlook"]["base_rates"]
+    return LoggedExplanation(
+        record_id=record.id,
+        provider=record.key.provider,
+        model=record.key.model,
+        answered_by=record.answered_by,
+        effort=record.key.effort,
+        prompt_version=record.key.prompt_version,
+        content=record.explanation,
+        base_rates=tuple(
+            BaseRate(
+                horizon=rate["horizon_sessions"],
+                above_percent=rate["above_percent"],
+                cases=rate["cases"],
+                past_days=rate["past_days"],
+                fallback=rate["fallback"],
+            )
+            for rate in rates
+        ),
+    )

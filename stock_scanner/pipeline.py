@@ -1,8 +1,9 @@
-"""The daily pipeline, from the prices to the written explanations; `PHASE_NAMES` has its steps.
+"""The daily pipeline, from the prices to the history log; `PHASE_NAMES` has its steps.
 
 Used by the command line and by the web app's background job.
 """
 
+import logging
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -27,6 +28,10 @@ from stock_scanner.explain.report import ExplainReport
 from stock_scanner.explain.run import explain_stocks
 from stock_scanner.explain.selection import ModelFactory, SelectedModel
 from stock_scanner.explain.texts import explain_notice, no_model_key_text
+from stock_scanner.history.fill import FillReport, awaited_outcomes, fill_outcomes
+from stock_scanner.history.outcomes import DueOutcome
+from stock_scanner.history.record import LogReport, log_scan
+from stock_scanner.history.texts import log_failed_text, outcomes_failed_text
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
@@ -36,7 +41,10 @@ from stock_scanner.scan import ScanResult, change_date, rate_scan, run_scan, wit
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
+from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
+
+logger = logging.getLogger(__name__)
 
 CompanyProviderFactory = Callable[[Settings], CompanyDataProvider]
 
@@ -50,7 +58,9 @@ class JobPhase(StrEnum):
     BACKTESTING = "backtesting"
     REFRESHING_FIGURES = "refreshing_figures"
     RATING_AGAIN = "rating_again"
+    FILLING_OUTCOMES = "filling_outcomes"
     EXPLAINING = "explaining"
+    RECORDING_HISTORY = "recording_history"
 
 
 PHASE_NAMES: dict[JobPhase, str] = {
@@ -60,7 +70,9 @@ PHASE_NAMES: dict[JobPhase, str] = {
     JobPhase.BACKTESTING: "Testing past signals",
     JobPhase.REFRESHING_FIGURES: "Downloading company figures",
     JobPhase.RATING_AGAIN: "Rating again with the new figures",
+    JobPhase.FILLING_OUTCOMES: "Filling in what happened since",
     JobPhase.EXPLAINING: "Writing explanations",
+    JobPhase.RECORDING_HISTORY: "Recording the history",
 }
 
 
@@ -83,7 +95,7 @@ class PipelineObserver:
         """The backtest was stored."""
 
     def noticed(self, notice: str) -> None:
-        """Company data or explanations were skipped or failed; in plain words."""
+        """Company data, explanations or the history were skipped or failed; in plain words."""
 
 
 @dataclass(frozen=True)
@@ -96,9 +108,11 @@ class PipelineResult:
         backtest_run_id: Id of the stored backtest.
         backtest: The backtest itself, as of the scan date.
         update: The report of the price update; None if the run had none.
-        notices: What was skipped or failed in the company phases and with the
-            explanations, in plain words.
+        notices: What was skipped or failed in the company phases, with the explanations and
+            with the history, in plain words.
         explanations: The report on the explanations; None if the run wrote none.
+        outcomes: The outcomes of earlier entries that were filled in; None if that failed.
+        logged: What was added to the history log; None if that failed.
     """
 
     run_id: int
@@ -108,6 +122,8 @@ class PipelineResult:
     update: UpdateReport | None
     notices: list[str] = field(default_factory=list)
     explanations: ExplainReport | None = None
+    outcomes: FillReport | None = None
+    logged: LogReport | None = None
 
 
 def run_pipeline(
@@ -125,11 +141,15 @@ def run_pipeline(
 
     After an unsuccessful update the cached prices are still worth a scan: its date
     says how old they are, and `PipelineResult.update` tells what went wrong. Problems with
-    the company data or the explanations never stop a run either; they become notices.
+    the company data, the explanations or the history never stop a run either; they become
+    notices.
 
     The scan is stored before the long download of company figures. If that brings new
     figures, the same timing ratings are combined with them and stored as a second scan.
-    The explanations come last, because they are about the final scan.
+    The explanations are about the final scan. Outcomes are filled in before them, because an
+    explanation is given those of the earlier entries: filled in afterwards, they would change
+    its input, and a second run of the day would pay for it again. The history log comes last,
+    because it records all of this.
 
     The databases are opened and closed here, so this can run in any thread.
 
@@ -200,14 +220,27 @@ class _PipelineRun:
         if source is not None and self._refresh_figures(source):
             self._observer.phase_started(JobPhase.RATING_AGAIN)
             scan, run_id = self._store(self._rate(scan))
+        outcomes = self._fill_outcomes()
         explanations = None if explain is None else self._explain(scan, backtest, explain)
+        logged = self._log(scan, run_id)
         return PipelineResult(
-            run_id, scan, backtest_run_id, backtest, update, self._notices, explanations
+            run_id=run_id,
+            scan=scan,
+            backtest_run_id=backtest_run_id,
+            backtest=backtest,
+            update=update,
+            notices=self._notices,
+            explanations=explanations,
+            outcomes=outcomes,
+            logged=logged,
         )
 
     def _update_prices(self, provider: PriceProvider) -> UpdateReport:
         self._observer.phase_started(JobPhase.UPDATING_PRICES)
-        tickers = preset_tickers(self._settings, self._preset, directory=self._directory)
+        members = preset_tickers(self._settings, self._preset, directory=self._directory)
+        # A logged stock can have left the preset, and its outcomes still need prices.
+        waiting = [entry.ticker for entry in awaited_history(self._settings)]
+        tickers = unique_tickers([*members, *waiting])
         update = update_price_cache(self._settings, provider, tickers, self._observer.progress)
         self._observer.prices_updated(update)
         return update
@@ -303,10 +336,70 @@ class _PipelineRun:
         self._notice(explain_notice(report))
         return report
 
+    def _fill_outcomes(self) -> FillReport | None:
+        """Fill in the outcomes of earlier entries that the prices decide by now."""
+        try:
+            awaited = awaited_history(self._settings)
+            if not awaited:
+                return FillReport(known=0, unavailable=0)
+            self._observer.phase_started(JobPhase.FILLING_OUTCOMES)
+            return fill_history(self._settings, awaited, now=self._now)
+        except Exception as error:
+            # The scan is stored and worth showing, whatever went wrong here.
+            logger.exception("Filling in outcomes failed")
+            self._notice(outcomes_failed_text(_reason(error)))
+            return None
+
+    def _log(self, scan: ScanResult, run_id: int) -> LogReport | None:
+        """Add the results of this run to the history log."""
+        self._observer.phase_started(JobPhase.RECORDING_HISTORY)
+        try:
+            return record_history(self._settings, scan, run_id, now=self._now)
+        except Exception as error:
+            logger.exception("Writing the history log failed")
+            self._notice(log_failed_text(_reason(error)))
+            return None
+
     def _notice(self, notice: str | None) -> None:
         if notice is not None:
             self._notices.append(notice)
             self._observer.noticed(notice)
+
+
+def _reason(error: Exception) -> str:
+    return str(error) or type(error).__name__
+
+
+def awaited_history(settings: Settings) -> list[DueOutcome]:
+    """Return every outcome that the history log still waits for."""
+    with closing(HistoryStore(settings.storage.app_db)) as store:
+        return awaited_outcomes(store, settings, MarketCalendar(settings.market))
+
+
+def fill_history(
+    settings: Settings, awaited: Sequence[DueOutcome], *, now: Clock = utc_now
+) -> FillReport:
+    """Store the awaited outcomes that the cached prices decide; see `fill_outcomes`."""
+    with (
+        closing(HistoryStore(settings.storage.app_db)) as store,
+        closing(PriceStore(settings.storage.price_db)) as prices,
+    ):
+        calendar = MarketCalendar(settings.market)
+        return fill_outcomes(awaited, store, prices, settings, calendar, now())
+
+
+def record_history(
+    settings: Settings, scan: ScanResult, run_id: int, *, now: Clock = utc_now
+) -> LogReport:
+    """Add a stored scan to the history log; see `log_scan`."""
+    path = settings.storage.app_db
+    with (
+        closing(HistoryStore(path)) as store,
+        closing(ExplanationStore(path)) as explanations,
+        closing(CompanyStore(path)) as companies,
+    ):
+        calendar = MarketCalendar(settings.market)
+        return log_scan(scan, run_id, store, explanations, companies, settings, calendar, now=now)
 
 
 def explain_scan(
@@ -323,6 +416,7 @@ def explain_scan(
     with (
         closing(ExplanationStore(settings.storage.app_db)) as store,
         closing(CompanyStore(settings.storage.app_db)) as companies,
+        closing(HistoryStore(settings.storage.app_db)) as history,
     ):
         return explain_stocks(
             tickers,
@@ -332,6 +426,7 @@ def explain_scan(
             store,
             companies,
             settings,
+            history=history,
             now=now,
             on_progress=on_progress,
         )
