@@ -1,0 +1,142 @@
+import pandas as pd
+import pytest
+
+from stock_scanner.company.figures import FIGURES, FigureScope
+from stock_scanner.config import QualitySettings, Settings
+from stock_scanner.quality import CompanyQuality, FigureScore, rate_quality, scores
+
+
+def rules(settings: Settings, min_group_size: int = 2, **weights: float) -> QualitySettings:
+    changed = settings.quality.weights.model_copy(update=weights)
+    return QualitySettings(min_group_size=min_group_size, weights=changed)
+
+
+def rate(
+    settings: QualitySettings, figure: str, values: dict[str, float | None], sectors: str = ""
+) -> dict[str, FigureScore]:
+    """Rank one figure; `sectors` has a letter per ticker, by default the same for all."""
+    names = dict(zip(values, sectors or "A" * len(values), strict=True))
+    rated = rate_quality({t: {figure: v} for t, v in values.items()}, names, settings)
+    return {ticker: quality.figures[figure] for ticker, quality in rated.items()}
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ([1.0, 2.0, 3.0], [0, 50, 100]),
+        ([3.0, 1.0, 9.0, 5.0, 7.0], [25, 0, 100, 50, 75]),
+        # One lower value and one other equal value, of three others: 100 x 1.5 / 3.
+        ([1.0, 2.0, 2.0, 3.0], [0, 50, 50, 100]),
+        ([1.0, 1.0, 1.0, 5.0, 6.0], [25, 25, 25, 75, 100]),
+        ([4.0, 4.0], [50, 50]),
+        ([4.0], [50]),
+        ([4.0, None, 6.0], [0, None, 100]),
+        ([None, 4.0], [None, 50]),
+        ([None, None], [None, None]),
+    ],
+)
+def test_scores_by_hand(values: list, expected: list) -> None:
+    series = pd.Series(values, dtype=float)
+    up = scores(series, higher_is_better=True)
+    assert [None if pd.isna(v) else v for v in up] == expected
+    down = scores(series, higher_is_better=False)
+    assert [None if pd.isna(v) else v for v in down] == [
+        None if v is None else 100 - v for v in expected
+    ]
+
+
+def test_a_low_debt_scores_high_and_a_missing_one_not_at_all(settings: Settings) -> None:
+    ranked = rate(rules(settings), "debt", {"A": 0.1, "B": 0.5, "C": None, "D": 0.3})
+    assert [ranked[t].score for t in "ABCD"] == [100, 0, None, 50]
+    assert ranked["C"] == FigureScore(None)
+    assert ranked["A"].group_size == 3
+
+
+def test_sector_figures_are_ranked_in_the_sector(settings: Settings) -> None:
+    margins = {"A1": 1.0, "A2": 2.0, "A3": 3.0, "B1": 10.0, "B2": 20.0, "B3": None}
+    ranked = rate(rules(settings, 3), "operating_margin", margins, "AAABBB")
+    assert [ranked[t].score for t in ("A1", "A2", "A3")] == [0, 50, 100]
+    assert (ranked["A1"].scope, ranked["A1"].group_size) == (FigureScope.SECTOR, 3)
+    # Two values are too few: 3 of the 4 others in the whole preset are lower than B1.
+    assert [ranked[t].score for t in ("B1", "B2", "B3")] == [75, 100, None]
+    assert (ranked["B1"].scope, ranked["B1"].group_size) == (FigureScope.PRESET, 5)
+
+
+def test_exactly_the_minimum_is_enough(settings: Settings) -> None:
+    margins = {"A1": 1.0, "A2": 2.0, "B1": 10.0, "B2": 20.0}
+    scopes = {
+        size: rate(rules(settings, size), "operating_margin", margins, "AABB")["A1"].scope
+        for size in (2, 3)
+    }
+    assert scopes == {2: FigureScope.SECTOR, 3: FigureScope.PRESET}
+
+
+def test_other_figures_are_ranked_in_the_whole_preset(settings: Settings) -> None:
+    growth = {"A1": 1.0, "A2": 2.0, "B1": 3.0}
+    ranked = rate(rules(settings), "revenue_growth", growth, "AAB")
+    assert [entry.score for entry in ranked.values()] == [0, 50, 100]
+    assert {entry.scope for entry in ranked.values()} == {FigureScope.PRESET}
+
+
+def test_the_sign_of_the_cash_flow_scores_on_its_side_of_the_middle(settings: Settings) -> None:
+    signs = {"A": 1.0, "B": 1.0, "C": 1.0, "D": 0.0, "E": -1.0}
+    ranked = rate(rules(settings), "free_cash_flow", signs)
+    # A: two lower ones and two others that are equal, of four.
+    assert [entry.score for entry in ranked.values()] == [75, 75, 75, 25, 0]
+
+
+COMPANIES = {
+    "A": {"revenue_growth": 10.0, "debt": 0.1, "pe": 10.0},
+    "B": {"revenue_growth": 20.0, "debt": 0.2, "pe": None},
+    "C": {"revenue_growth": 30.0, "debt": None, "pe": 40.0},
+    "D": {},
+}
+
+
+def rate_companies(settings: QualitySettings) -> dict[str, CompanyQuality]:
+    return rate_quality(COMPANIES, dict.fromkeys(COMPANIES, "Tech"), settings)
+
+
+def test_the_rating_is_the_average_of_what_is_available(settings: Settings) -> None:
+    rated = rate_companies(rules(settings))
+    # Growth 0, debt 100, P/E 100; growth 50, debt 0; growth 100, P/E 0.
+    assert rated["A"].rating == pytest.approx(200 / 3)
+    assert (rated["B"].rating, rated["C"].rating) == (25, 50)
+    assert [rated[t].available for t in "ABCD"] == [3, 2, 2, 0]
+    assert rated["D"].rating is None
+    assert {quality.total for quality in rated.values()} == {9}
+    assert list(rated["D"].figures) == list(FIGURES)
+
+
+def test_all_figures_with_unequal_weights(settings: Settings) -> None:
+    low, high = dict.fromkeys(FIGURES, 1.0), dict.fromkeys(FIGURES, 2.0)
+    sectors = {"L": "Tech", "H": "Tech"}
+    equal = rate_quality({"L": low, "H": high}, sectors, rules(settings))
+    # The higher values win in six figures and lose in debt and the two valuations.
+    assert equal["H"].rating == pytest.approx(600 / 9)
+    assert equal["L"].rating == pytest.approx(300 / 9)
+    assert equal["H"].available == 9
+    weighted = rate_quality({"L": low, "H": high}, sectors, rules(settings, debt=4.0))
+    assert weighted["H"].rating == pytest.approx(600 / 12)
+
+
+def test_a_figure_without_weight_does_not_count(settings: Settings) -> None:
+    rated = rate_companies(rules(settings, debt=0.0, pe=0.0))
+    assert [rated[t].rating for t in "ABC"] == [0, 50, 100]
+    assert rated["A"].available == 3
+    alone = {"A": {"debt": 0.1}, "B": {"debt": 0.2}}
+    rated = rate_quality(alone, {"A": "Tech", "B": "Tech"}, rules(settings, debt=0.0))
+    assert rated["A"].rating is None
+
+
+def test_sector_median_for_display(settings: Settings) -> None:
+    pes = {"A": 10.0, "B": 20.0, "C": 60.0, "D": None, "E": 5.0}
+    figures = {ticker: {"pe": pe} for ticker, pe in pes.items()}
+    sectors = {"A": "Tech", "B": "Tech", "C": "Tech", "D": "Tech", "E": "Energy"}
+    rated = rate_quality(figures, sectors, rules(settings, 3))
+    assert [rated[t].sector_pe for t in "ABCDE"] == [20, 20, 20, 20, None]
+    assert [rated[t].pe_to_sector for t in "ABCDE"] == [0.5, 1, 3, None, None]
+
+
+def test_no_company_at_all(settings: Settings) -> None:
+    assert rate_quality({}, {}, settings.quality) == {}
