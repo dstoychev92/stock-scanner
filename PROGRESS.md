@@ -10,12 +10,13 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
 | 2 | Signals, score and a plain results table | Done and approved (2026-12-23), pull requests 2 to 5; layout for 1600 px in 6 |
 | 9b | Alerts for held stocks (added by the user, see below) | Not started |
-| 3 | Backtest statistics | Done (2026-12-23) in pull requests 7 and 8, waiting for the user's approval. Open decision: the rating weights (see "Stage 3") |
+| 3 | Backtest statistics | Done (2026-12-23) in pull requests 7 to 9, waiting for the user's approval. The weight study found no weights that hold up (see "Stage 3c") |
 | 4 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the user's decision on the rating weights (stage 3 found that the
-ratings are not confirmed by the backtest), then stage 4 (fundamentals and the
-quality score; needs a Finnhub key in `.env`).
+Next step: the user's decision on how to go on after the weight study (no
+candidate passed; both ratings stay marked "Not confirmed by the backtest"),
+then stage 4 (fundamentals and the quality score; needs a Finnhub key in
+`.env`).
 
 ## Decisions
 
@@ -315,9 +316,9 @@ What the real backtest says (as of 2026-12-21, 2.3 million cases):
   confirmed.
 - In no signal or band did more than half of the cases beat SPY.
 
-Open decision (the brief: "If they do not, the weights are wrong and must be
-revised before the rating is trusted"): how to revise the weights. Until
-then the screens mark both ratings "Not confirmed by the backtest".
+The brief says: "If they do not, the weights are wrong and must be revised
+before the rating is trusted". The user asked for a weight study (stage 3c,
+below). The screens mark both ratings "Not confirmed by the backtest".
 
 Known weaknesses:
 
@@ -329,6 +330,56 @@ Known weaknesses:
 - With two navigation items the market text in the header is cut at 1600 px
   (full text on hover); more sections will need another place for it.
 - Scan and backtest are saved in two transactions.
+
+## Stage 3c: weight study (done, requested by the user)
+
+`backtest weights` (modules `backtest/weight_fit.py`, `weight_study.py`,
+`cases.py`; settings `[backtest.weight_study]`). It prints a report and
+changes nothing. The stored backtest is unchanged by the shared refactor (all
+909 rows identical).
+
+Design, fixed before looking: weights are fitted on cases that end before
+2023-01-01 and judged only on cases from that date on; a window that crosses
+the split is in neither. No hand-picked weights, because the full-period
+results had been seen: two mechanical procedures (least squares on the return
+over SPY without negative coefficients; and the difference in return over SPY
+between cases with and without a part active). No negative weights: they
+would turn the rating into a bet on beaten-down stocks, which the brief does
+not describe. A candidate passes only if, on the test period at 20 sessions,
+higher bands did better by both measures, the upper half of the bands beat
+the lower half, and it is confirmed or better than today's weights at 60
+sessions. A walk forward by year shows whether the fitted weights are stable.
+
+Result on the real data (1,156,800 fitting cases, 1,141,533 test cases):
+
+- No candidate passes, for either rating.
+- Both procedures give trend, breakout, pullback and volume a weight of zero,
+  every time. What remains is momentum and relative strength for "All
+  groups" and relative strength alone for "Best entry".
+- "All groups" by regression comes closest (+0.75 by mean return, +0.43 over
+  SPY at 20 sessions; the threshold is +0.5), but its good figures come from
+  2025 alone; 2023 and 2026 are negative.
+- "Best entry" reduced to one yes/no signal fills two bands, so the check
+  cannot be made; stocks with that signal still trailed SPY by 0.01 points.
+- The fitted weights swing between 100 % momentum and 100 % relative strength
+  from year to year. Pooled over 2020 to 2026 the walk forward is negative.
+- Today's equal weights are confirmed at 20 sessions neither before nor after
+  the split. At 60 sessions after the split "Best entry" is confirmed
+  (+0.52 / +0.78), not before it, and in weak markets the order is reversed.
+
+Reading: reweighting these six groups does not make the ratings predictive
+at the horizons the user holds stocks for. The ratings describe how many of
+the classic setups are present; the backtest does not show that this was
+followed by better results. The mark "Not confirmed by the backtest" stays.
+
+Verified: 528 tests pass (46 new, including proofs that bars after the split
+cannot change the fitted weights). The lead reran the study on the real data
+(identical output, 64 s, 3.5 GB). The implementer recomputed five figures
+with plain pandas (identical).
+
+Limits: 2023 to 2026 is not a pristine test (full-period results were seen
+before the study was designed); no significance measure; rank correlation
+counts every band equally; the study needs about 3.5 GB of memory.
 
 ## Added by the user after the brief
 
