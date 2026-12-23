@@ -1,0 +1,104 @@
+# Every setting and threshold of the application, with its default value.
+# To change one, put the same key in config/settings.local.toml (not committed);
+# values there override the ones here. Relative paths start at the repository root.
+
+[market]
+calendar = "XNYS"            # exchange_calendars code of the trading calendar
+currency = "USD"
+close_buffer_minutes = 60    # a session counts as closed this long after its close
+
+[universe]
+preset = "sp1500"
+reference_tickers = ["SPY", "^VIX"]   # always downloaded, whatever the preset
+
+[universe.presets]           # preset name = member lists in stock_scanner/resources/universes
+sp500 = ["sp500"]
+sp1500 = ["sp500", "sp400", "sp600"]
+nasdaq100 = ["nasdaq100"]
+russell1000 = ["russell1000"]
+
+[universe.refresh]
+user_agent = "stock-scanner/0.1 (personal research tool)"
+timeout_seconds = 30
+
+# Per index: where the member list comes from, which table columns to read, and
+# how many members are plausible. A list outside the range is refused.
+[universe.refresh.indexes.sp500]
+url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+ticker_column = "Symbol"
+name_column = "Security"
+sector_column = "GICS Sector"
+min_members = 495
+max_members = 510
+
+[universe.refresh.indexes.sp400]
+url = "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies"
+ticker_column = "Symbol"
+name_column = "Security"
+sector_column = "GICS Sector"
+min_members = 390
+max_members = 410
+
+[universe.refresh.indexes.sp600]
+url = "https://en.wikipedia.org/wiki/List_of_S%26P_600_companies"
+ticker_column = "Symbol"
+name_column = "Security"
+sector_column = "GICS Sector"
+min_members = 590
+max_members = 615
+
+[universe.refresh.indexes.nasdaq100]
+url = "https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies"
+ticker_column = "Ticker"
+name_column = "Company"
+sector_column = "ICB Industry"
+min_members = 98
+max_members = 106
+
+[universe.refresh.indexes.russell1000]
+url = "https://en.wikipedia.org/wiki/List_of_Russell_1000_companies"
+ticker_column = "Symbol"
+name_column = "Company"
+sector_column = "GICS Sector"
+min_members = 970
+max_members = 1050
+
+[prices]
+history_years = 10           # 5 or 10
+batch_size = 50              # tickers per provider request
+batch_delay_seconds = 1.0    # pause between two requests
+# A cached close or adjusted close that differs from the provider's current value
+# by more than this fraction means the history was re-adjusted: download it again.
+adjustment_tolerance = 0.0001
+# If one of this many newest sessions is missing while a later one is there, nothing
+# after the gap is stored and the next run asks again. Older gaps are accepted.
+gap_grace_sessions = 5
+# A repeated full download that starts more than this many calendar days later than
+# the cached history (or than the requested start, if later) is refused.
+history_shrink_tolerance_days = 10
+
+[prices.retry]
+max_attempts = 4             # total tries, the first one included
+base_delay_seconds = 5.0
+multiplier = 3.0
+max_delay_seconds = 120.0
+max_consecutive_failed_batches = 3   # then the provider is down: abort the run
+single_attempt_after_failures = 3    # a ticker missing in this many runs is not retried
+
+[prices.yfinance]
+threads = 8                  # parallel downloads inside one request
+timeout_seconds = 20
+cache_dir = "data/cache/yfinance"   # yfinance's own time zone and cookie cache
+
+[storage]
+price_db = "data/prices.sqlite"
+
+[logging]
+level = "INFO"
+file = "data/logs/stock_scanner.log"
+max_bytes = 5000000
+backup_count = 5
+
+[cli]
+status_detail_limit = 25     # tickers are listed one by one only up to this many
+thin_history_rows = 250      # "prices status" reports tickers with fewer bars

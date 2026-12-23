@@ -71,5 +71,43 @@ committed.
 
 ## Commands
 
-Filled in during stage 1, once the project skeleton exists (install, test,
-lint, run).
+Run everything from the repository root. `uv` manages Python and the packages.
+
+```
+uv sync                         # install (creates .venv)
+uv run pytest                   # tests, no network needed
+uv run ruff format .            # format
+uv run ruff check .             # lint
+
+uv run python -m stock_scanner.cli prices update      # download missing sessions
+    --preset NAME               # another preset than the configured one
+    --limit N                   # only the first N stocks of the preset
+    --tickers "AAPL,BRK.B,^VIX" # exactly these, without the reference tickers
+uv run python -m stock_scanner.cli prices status      # what is cached, stale, thin, failing
+    --tickers "AAPL,SPY"        # list these tickers one by one
+uv run python -m stock_scanner.cli universe refresh   # update the index member lists
+    --index NAME                # only this index
+```
+
+## Module map
+
+- `config/defaults.toml`: every setting. `config/settings.local.toml` (not
+  committed) overrides single values.
+- `stock_scanner/config.py`: loads and validates the settings.
+- `stock_scanner/market_calendar.py`: trading sessions; the only user of
+  `exchange_calendars`.
+- `stock_scanner/universe.py`: presets, member lists, canonical ticker form
+  (`BRK.B`). The lists are in `stock_scanner/resources/universes/`.
+- `stock_scanner/universe_refresh.py`: downloads and checks the member lists.
+- `stock_scanner/prices/provider.py`: the price source interface.
+- `stock_scanner/prices/yfinance_provider.py`: Yahoo adapter; the only user of
+  `yfinance`.
+- `stock_scanner/prices/store.py`: the price cache, `data/prices.sqlite`. A
+  change to its tables is a new step at the end of the migration list.
+- `stock_scanner/prices/updater.py`: decides what to download, retries, detects
+  splits, dividends and missing sessions, refuses a full history much shorter
+  than the cached one, aborts when the provider is down.
+- `stock_scanner/prices/coverage.py`: what the cache holds, and which tickers
+  look stale or thin.
+- `stock_scanner/logging_setup.py`: console and rotating log file.
+- `stock_scanner/cli.py`: argument parsing and printing only.
