@@ -60,12 +60,13 @@ def test_replacement_is_all_or_nothing(store: PriceStore) -> None:
 
 def test_status_after_success_and_failures(store: PriceStore) -> None:
     store.replace_history("AAA", make_bars({"2024-06-10": 10, "2024-06-11": 11}), START)
-    store.record_failure("AAA", "first")
-    store.record_failure("AAA", "second")
+    store.record_failure("AAA", "first", missing=True)
+    store.record_failure("AAA", "second", missing=True)
+    store.record_failure("AAA", "outage", missing=False)
     status = store.statuses()["AAA"]
     assert (status.first_date, status.last_date) == (date(2024, 6, 10), date(2024, 6, 11))
     assert status.history_start_requested == START
-    assert (status.last_error, status.consecutive_failures) == ("second", 2)
+    assert (status.last_error, status.consecutive_failures) == ("outage", 2)
     assert status.last_attempt_at.utcoffset() is not None
 
     store.upsert_bars("AAA", make_bars({"2024-06-12": 12}))

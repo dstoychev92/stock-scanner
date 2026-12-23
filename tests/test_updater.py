@@ -456,7 +456,7 @@ def test_good_batch_resets_the_abort_counter(update: Update) -> None:
     assert report.updated == 4
 
 
-# Tickers that have been failing for two runs or more get a single attempt.
+# Tickers that have been missing for two runs or more get a single attempt.
 
 
 def test_dead_ticker_is_requested_once_without_waiting(
@@ -483,6 +483,23 @@ def test_dead_ticker_that_returns_is_normal_again(update: Update, store: PriceSt
     provider.bars["BACK"] = make_bars(CLOSES)
     assert update(provider, ["BACK"], WEDNESDAY).failed == {}
     assert store.statuses()["BACK"].consecutive_failures == 0
+
+
+def test_outages_do_not_make_a_ticker_dead(
+    update: Update, store: PriceStore, sleeps: list[float]
+) -> None:
+    for _ in range(3):
+        outage = FakeProvider({}, failures=[PriceProviderError("down")] * 3)
+        assert update(outage, ["A"], WEDNESDAY).failed == {"A": "down"}
+    status = store.statuses()["A"]
+    assert (status.last_error, status.consecutive_failures) == ("down", 0)
+
+    sleeps.clear()
+    provider = FakeProvider({})
+    update(provider, ["A"], WEDNESDAY)
+    assert len(provider.requests) == 3
+    assert sleeps == [5, 15]
+    assert store.statuses()["A"].consecutive_failures == 1
 
 
 def test_dead_ticker_still_gets_batch_retries(update: Update, sleeps: list[float]) -> None:

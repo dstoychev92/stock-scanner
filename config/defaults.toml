@@ -80,7 +80,7 @@ base_delay_seconds = 5.0
 multiplier = 3.0
 max_delay_seconds = 120.0
 max_consecutive_failed_batches = 3   # then the provider is down: abort the run
-single_attempt_after_failures = 3    # a ticker that failed this many runs is not retried
+single_attempt_after_failures = 3    # a ticker missing in this many runs is not retried
 
 [prices.yfinance]
 threads = 8                  # parallel downloads inside one request

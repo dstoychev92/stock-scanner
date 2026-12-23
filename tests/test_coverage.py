@@ -15,7 +15,7 @@ def test_stale_and_thin_tickers_are_found(store: PriceStore) -> None:
     store.replace_history("NEWER", make_bars(long | {"2024-06-14": 10}), START)
     store.replace_history("STALE", make_bars({"2024-06-10": 10, "2024-06-11": 10}), START)
     store.replace_history("OLDEST", make_bars({f"2024-05-1{n}": 10 for n in range(4)}), START)
-    store.record_failure("NEVER", "not found")
+    store.record_failure("NEVER", "not found", missing=True)
 
     coverage = cache_coverage(store, thin_history_rows=4)
     assert (coverage.common_last_date, coverage.at_common_date) == (date(2024, 6, 13), 3)

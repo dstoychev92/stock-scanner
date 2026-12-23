@@ -85,7 +85,12 @@ ORDER BY b.date
 
 @dataclass(frozen=True)
 class TickerStatus:
-    """What the cache holds for one ticker and how its last download went."""
+    """What the cache holds for one ticker and how its last download went.
+
+    `last_error` is None if the last download succeeded. `consecutive_failures`
+    counts the runs since the last success in which the provider answered without
+    this ticker. Other failures, such as an outage, leave it unchanged.
+    """
 
     ticker: str
     first_date: date | None
@@ -225,20 +230,27 @@ class PriceStore:
         rows = self._connection.execute("SELECT * FROM ticker_status ORDER BY ticker")
         return {row["ticker"]: _to_status(row) for row in rows}
 
-    def record_failure(self, ticker: str, error: str) -> None:
-        """Record a failed download. Cached bars are not touched."""
+    def record_failure(self, ticker: str, error: str, *, missing: bool) -> None:
+        """Record a failed download. Cached bars are not touched.
+
+        Args:
+            ticker: Canonical ticker.
+            error: Why it failed.
+            missing: Whether the provider answered but had nothing for this ticker.
+                Only that increases `consecutive_failures`.
+        """
         with self._connection as connection:
             connection.execute(
                 """
                 INSERT INTO ticker_status
                     (ticker, last_attempt_at, last_error, consecutive_failures)
-                VALUES (?, ?, ?, 1)
+                VALUES (?, ?, ?, ?)
                 ON CONFLICT (ticker) DO UPDATE SET
                     last_attempt_at = excluded.last_attempt_at,
                     last_error = excluded.last_error,
-                    consecutive_failures = consecutive_failures + 1
+                    consecutive_failures = consecutive_failures + excluded.consecutive_failures
                 """,
-                (ticker, _utc_now(), error),
+                (ticker, _utc_now(), error, int(missing)),
             )
 
     # Runs

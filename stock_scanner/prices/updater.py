@@ -138,7 +138,7 @@ class _UpdateRun:
         self._requests = 0
         self._failed: dict[str, str] = {}
         self._behind: dict[str, date] = {}
-        self._last_cached: dict[str, date] = {}
+        self._cached: dict[str, TickerStatus] = {}
         self._single_attempt: set[str] = set()
         self._refetch: list[str] = []
         self._pause_due = False
@@ -218,7 +218,7 @@ class _UpdateRun:
             if status is None or status.last_date is None:
                 full.append(ticker)
                 continue
-            self._last_cached[ticker] = status.last_date
+            self._cached[ticker] = status
             if self._needs_deeper_history(status):
                 full.append(ticker)
             elif status.last_date >= self._target:
@@ -242,7 +242,7 @@ class _UpdateRun:
         """Download all tickers and pass each one's bars to `handle`.
 
         Tickers missing from a successful batch are tried again in later rounds,
-        except those that have been failing for several runs.
+        except those that have been missing for several runs.
         """
         pending = tickers_by_start
         errors: dict[str, str] = {}
@@ -263,7 +263,7 @@ class _UpdateRun:
                         continue
                     reason = result.errors.get(ticker, "no data returned")
                     if ticker in self._single_attempt:
-                        self._fail(ticker, reason)
+                        self._fail(ticker, reason, missing=True)
                     else:
                         missing[start].append(ticker)
                         errors[ticker] = reason
@@ -276,7 +276,7 @@ class _UpdateRun:
                 example = f"{names[0]}: {errors[names[0]]}"
                 self._back_off(attempt, f"{len(names)} tickers missing, for example {example}")
         for ticker, reason in errors.items():
-            self._fail(ticker, reason)
+            self._fail(ticker, reason, missing=True)
         if errors:
             self._report_progress()
 
@@ -344,8 +344,9 @@ class _UpdateRun:
             # Only possible for a cached ticker: its cache is worth more than this.
             self._fail(ticker, "the new history starts after a recent missing session")
             return
+        cached = self._cached.get(ticker)
         self._rows_written += self._store.replace_history(ticker, bars, self._history_start)
-        if ticker in self._last_cached:
+        if cached:
             self._refetched += 1
         else:
             self._updated += 1
@@ -357,8 +358,8 @@ class _UpdateRun:
         That is a session among the last few, newer than the cached bars, or newer
         than the first bar if nothing is cached. Bars on other days are no gap.
         """
-        last_cached = self._last_cached.get(ticker)
-        known_until = bars.index[0] if last_cached is None else pd.Timestamp(last_cached)
+        cached = self._cached.get(ticker)
+        known_until = pd.Timestamp(cached.last_date) if cached else bars.index[0]
         recent = self._sessions[-self._settings.gap_grace_sessions :]
         expected = recent[(recent > known_until) & (recent < bars.index[-1])]
         missing = expected.difference(bars.index)
@@ -410,9 +411,10 @@ class _UpdateRun:
         if last < self._target:
             self._behind[ticker] = last
 
-    def _fail(self, ticker: str, reason: str) -> None:
+    def _fail(self, ticker: str, reason: str, *, missing: bool = False) -> None:
+        """Record a failure; `missing` if the provider answered without this ticker."""
         logger.error("%s: download failed, %s", ticker, reason)
-        self._store.record_failure(ticker, reason)
+        self._store.record_failure(ticker, reason, missing=missing)
         self._failed[ticker] = reason
         self._settle(ticker)
 

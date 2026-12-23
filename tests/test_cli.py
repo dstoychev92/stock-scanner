@@ -106,6 +106,20 @@ def test_status_lists_stale_and_thin_tickers(
     assert "B                 3 rows  2024-06-12 to 2024-06-14" in capsys.readouterr().out
 
 
+def test_status_lists_failures_of_every_kind(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = PriceStore(database)
+    store.record_failure("GONE", "not found", missing=True)
+    store.record_failure("DOWN", "rate limited", missing=False)
+    store.close()
+    cli.main(["prices", "status"])
+    output = capsys.readouterr().out
+    assert "Failing:        2" in output
+    assert "GONE         missing in 1 runs  not found" in output
+    assert "DOWN         missing in 0 runs  rate limited" in output
+
+
 def test_status_of_an_empty_cache(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["prices", "status"]) == 0
     assert "Tickers cached: 0" in capsys.readouterr().out

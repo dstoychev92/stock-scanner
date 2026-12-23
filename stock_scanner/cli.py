@@ -112,7 +112,7 @@ def _prices_status(settings: Settings, options: argparse.Namespace) -> int:
         coverage = cache_coverage(store, settings.cli.thin_history_rows)
     finally:
         store.close()
-    failing = [status for status in statuses.values() if status.consecutive_failures]
+    failing = [status for status in statuses.values() if status.last_error]
     limit = settings.cli.status_detail_limit
     print(f"Tickers cached: {len(coverage.tickers)}, rows: {coverage.total_rows}")
     if coverage.tickers:
@@ -132,7 +132,10 @@ def _prices_status(settings: Settings, options: argparse.Namespace) -> int:
         _print_tickers(coverage.thin[:limit])
     print(f"Failing:        {len(failing)}")
     for status in failing:
-        print(f"  {status.ticker:<12} {status.consecutive_failures}x  {status.last_error}")
+        print(
+            f"  {status.ticker:<12} missing in {status.consecutive_failures} runs  "
+            f"{status.last_error}"
+        )
     return 0
 
 
