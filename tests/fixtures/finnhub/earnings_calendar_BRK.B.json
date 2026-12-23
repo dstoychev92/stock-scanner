@@ -1,0 +1,15 @@
+{
+  "earningsCalendar": [
+    {
+      "symbol": "BRK.A",
+      "date": "2027-02-26",
+      "hour": "",
+      "quarter": 4,
+      "year": 2026,
+      "epsEstimate": 8426.7246,
+      "epsActual": null,
+      "revenueEstimate": 103011106829,
+      "revenueActual": null
+    }
+  ]
+}

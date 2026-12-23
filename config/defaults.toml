@@ -167,6 +167,68 @@ hue_per_point = 1.2          # degrees of hue per rating point
 saturation_percent = 70
 lightness_percent = 58
 
+# The quality rating: every company figure becomes a score from 0 to 100, its rank among
+# the other companies. Names and meaning of the figures: stock_scanner/company/figures.py.
+[quality]
+min_group_size = 10          # a sector with fewer values is ranked in the whole preset
+
+[quality.weights]
+revenue_growth = 1.0
+earnings_growth = 1.0
+operating_margin = 1.0
+free_cash_flow = 1.0
+debt = 1.0
+pe = 1.0
+earnings_surprise = 1.0
+growth_consistency = 1.0
+valuation_history = 1.0
+
+# Company data: figures of every stock once a week, earnings dates and news of the top
+# stocks every day. The key FINNHUB_API_KEY is in the file .env.
+[company]
+refresh_after_days = 7       # figures at least this old are downloaded again
+max_age_days = 21            # older figures are not used
+max_consecutive_failures = 5 # then the provider is down: abort the run
+single_attempt_after_failures = 3   # a ticker that failed this often in a row is not retried
+
+[company.figures]
+growth_years = 5             # growth consistency: the last yearly changes that count
+min_growth_changes = 3       # and how many are needed in at least one series
+valuation_years = 5          # valuation against own history: the last fiscal years that count
+min_valuation_years = 3      # and how many of them need a positive P/E
+stored_years = 10            # fiscal years kept in every stored series
+stored_quarters = 8          # quarters kept in every stored series
+
+[company.enrich]
+top = 20                     # stocks of each of the two ratings
+calendar_days = 14           # look-ahead of the earnings calendar of the whole market
+earnings_days = 120          # look-ahead for the next earnings date of a top stock
+news_days = 30               # how far back the news of a top stock goes
+
+[company.finnhub]
+base_url = "https://finnhub.io/api/v1"
+calls_per_minute = 55        # the free plan allows 60
+timeout_seconds = 20
+# The calendar answers with at most this many entries and leaves out the earliest dates.
+# A full answer is asked for again in smaller pieces.
+calendar_max_entries = 1500
+
+# The calendar of the whole market lists a company under one of its share classes.
+[company.finnhub.calendar_symbols]
+"BRK.B" = "BRK.A"
+CENTA = "CENT"
+FOX = "FOXA"
+GOOG = "GOOGL"
+NWS = "NWSA"
+RUSHB = "RUSHA"
+UA = "UAA"
+
+[company.finnhub.retry]
+max_attempts = 4             # total tries, the first one included
+base_delay_seconds = 2.0
+multiplier = 3.0
+max_delay_seconds = 60.0
+
 [market_conditions]
 volatility_index = "^VIX"    # one of the reference tickers
 volatility_range_sessions = 252   # the range the index is compared with: one year
@@ -200,7 +262,7 @@ walk_forward_first_year = 5  # the first year that is judged, counted from the f
 
 [storage]
 price_db = "data/prices.sqlite"   # can be rebuilt by downloading again
-app_db = "data/app.sqlite"        # scans and backtests; cannot be rebuilt, only ever added to
+app_db = "data/app.sqlite"        # scans, backtests, company data; cannot be rebuilt, only ever added to
 
 [logging]
 level = "INFO"
@@ -212,6 +274,8 @@ backup_count = 5
 status_detail_limit = 25     # tickers are listed one by one only up to this many
 thin_history_rows = 250      # "prices status" reports tickers with fewer bars
 scan_top = 20                # stocks listed by "scan run" and "scan show"
+company_progress_step = 25   # "company update" prints a line after this many stocks
+company_news = 5             # headlines per stock in "company show"
 
 [app]                        # the local web app
 host = "127.0.0.1"           # this computer only: the app has no login

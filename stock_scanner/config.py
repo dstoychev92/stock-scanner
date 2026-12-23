@@ -93,20 +93,25 @@ class UniverseSettings(_Section):
         return self
 
 
-class RetrySettings(_Section):
+class BackoffSettings(_Section):
     """Retries with exponential backoff."""
 
     max_attempts: int = Field(ge=1)
     base_delay_seconds: float = Field(ge=0)
     multiplier: float = Field(ge=1)
     max_delay_seconds: float = Field(ge=0)
-    max_consecutive_failed_batches: int = Field(ge=1)
-    single_attempt_after_failures: int = Field(ge=1)
 
     def delay_before_retry(self, retry: int) -> float:
         """Return the seconds to wait before retry number `retry` (1 is the first retry)."""
         delay = self.base_delay_seconds * self.multiplier ** (retry - 1)
         return min(delay, self.max_delay_seconds)
+
+
+class RetrySettings(BackoffSettings):
+    """Retries of the price download, and when it gives up."""
+
+    max_consecutive_failed_batches: int = Field(ge=1)
+    single_attempt_after_failures: int = Field(ge=1)
 
 
 class YFinanceSettings(_Section):
@@ -256,6 +261,93 @@ class RatingSettings(_Section):
     color: RatingColorSettings
 
 
+class QualityWeights(_Section):
+    """Weights of the company figures in the quality rating, by the id of the figure."""
+
+    revenue_growth: float = Field(ge=0)
+    earnings_growth: float = Field(ge=0)
+    operating_margin: float = Field(ge=0)
+    free_cash_flow: float = Field(ge=0)
+    debt: float = Field(ge=0)
+    pe: float = Field(ge=0)
+    earnings_surprise: float = Field(ge=0)
+    growth_consistency: float = Field(ge=0)
+    valuation_history: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _some_weight(self) -> "QualityWeights":
+        if not any(self.model_dump().values()):
+            raise ValueError("at least one weight must be above zero")
+        return self
+
+
+class QualitySettings(_Section):
+    """How company figures become a quality rating."""
+
+    min_group_size: int = Field(ge=1)
+    weights: QualityWeights
+
+
+class FigureSettings(_Section):
+    """Periods of the company figures, and how much of every series is stored."""
+
+    growth_years: int = Field(ge=1)
+    min_growth_changes: int = Field(ge=1)
+    valuation_years: int = Field(ge=1)
+    min_valuation_years: int = Field(ge=1)
+    stored_years: int = Field(ge=1)
+    stored_quarters: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _enough_years(self) -> "FigureSettings":
+        if self.min_growth_changes > self.growth_years:
+            raise ValueError("min_growth_changes must not be above growth_years")
+        if self.min_valuation_years > self.valuation_years:
+            raise ValueError("min_valuation_years must not be above valuation_years")
+        # One more year than changes: a change needs two years.
+        if self.stored_years < max(self.growth_years + 1, self.valuation_years):
+            raise ValueError("stored_years must cover growth_years + 1 and valuation_years")
+        return self
+
+
+class EnrichSettings(_Section):
+    """Earnings dates and news of the top stocks."""
+
+    top: int = Field(ge=1)
+    calendar_days: int = Field(ge=1)
+    earnings_days: int = Field(ge=1)
+    news_days: int = Field(ge=1)
+
+
+class FinnhubSettings(_Section):
+    """Settings of the Finnhub provider only."""
+
+    base_url: str = Field(pattern=r"^https://")
+    calls_per_minute: int = Field(ge=1)
+    timeout_seconds: float = Field(gt=0)
+    calendar_max_entries: int = Field(ge=1)
+    calendar_symbols: dict[str, str]
+    retry: BackoffSettings
+
+
+class CompanySettings(_Section):
+    """Company figures, earnings dates and news."""
+
+    refresh_after_days: int = Field(ge=1)
+    max_age_days: int = Field(ge=1)
+    max_consecutive_failures: int = Field(ge=1)
+    single_attempt_after_failures: int = Field(ge=1)
+    figures: FigureSettings
+    enrich: EnrichSettings
+    finnhub: FinnhubSettings
+
+    @model_validator(mode="after")
+    def _refreshed_before_too_old(self) -> "CompanySettings":
+        if self.max_age_days < self.refresh_after_days:
+            raise ValueError("max_age_days must not be below refresh_after_days")
+        return self
+
+
 class MarketConditionWeights(_Section):
     """Weights of the four components of the market conditions number."""
 
@@ -386,6 +478,8 @@ class CliSettings(_Section):
     status_detail_limit: int = Field(ge=0)
     thin_history_rows: int = Field(ge=0)
     scan_top: int = Field(ge=1)
+    company_progress_step: int = Field(ge=1)
+    company_news: int = Field(ge=0)
 
 
 class Settings(_Section):
@@ -396,6 +490,8 @@ class Settings(_Section):
     prices: PriceSettings
     signals: SignalSettings
     rating: RatingSettings
+    quality: QualitySettings
+    company: CompanySettings
     market_conditions: MarketConditionSettings
     scan: ScanSettings
     backtest: BacktestSettings

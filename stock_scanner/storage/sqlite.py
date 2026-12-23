@@ -33,6 +33,27 @@ def open_database(path: Path, migrations: Sequence[str]) -> sqlite3.Connection:
     return connection
 
 
+def insert_rows(
+    connection: sqlite3.Connection,
+    table: str,
+    rows: Sequence[dict[str, object]],
+    *,
+    ignore_existing: bool = False,
+) -> int | None:
+    """Insert rows given as column values and return the id of the last one.
+
+    With `ignore_existing`, a row that a unique constraint refuses is left out.
+    """
+    row_id = None
+    insert = "INSERT OR IGNORE" if ignore_existing else "INSERT"
+    for row in rows:
+        names = ", ".join(row)
+        places = ", ".join(f":{name}" for name in row)
+        cursor = connection.execute(f"{insert} INTO {table} ({names}) VALUES ({places})", row)
+        row_id = cursor.lastrowid
+    return row_id
+
+
 def _migrate(connection: sqlite3.Connection, path: Path, migrations: Sequence[str]) -> None:
     """Run the migration steps that the database has not had yet."""
     version = connection.execute("PRAGMA user_version").fetchone()[0]

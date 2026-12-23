@@ -7,14 +7,14 @@ from typing import TypeVar
 import numpy as np
 import pandas as pd
 
-Values = TypeVar("Values", pd.Series, pd.DataFrame)
+Values = TypeVar("Values", pd.Series, pd.DataFrame, float)
 
 # Beyond this, decimals are only errors of binary arithmetic: 62.49999999999999 is 62.5.
 _EXACT_DECIMALS = 9
 
 
 def weighted_average(values: Mapping[str, Values], weights: Mapping[str, float]) -> Values:
-    """Return the weighted average of aligned series or frames; NaN where any is NaN.
+    """Return the weighted average of numbers, aligned series or frames; NaN where any is NaN.
 
     Args:
         values: What to average, by name. Must not be empty.

@@ -55,6 +55,18 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "[backtest.weight_study]\nlong_horizon = 61\n",
         "[backtest.weight_study]\nwalk_forward_first_year = 1\n",
         "[backtest.weight_study]\nsplit_date = 'soon'\n",
+        "[quality]\nmin_group_size = 0\n",
+        "[quality.weights]\nunknown = 1\n",
+        "[quality.weights]\nrevenue_growth = 0\nearnings_growth = 0\noperating_margin = 0\n"
+        "free_cash_flow = 0\ndebt = 0\npe = 0\nearnings_surprise = 0\ngrowth_consistency = 0\n"
+        "valuation_history = 0\n",
+        "[company]\nmax_age_days = 6\n",
+        "[company.figures]\nmin_growth_changes = 6\n",
+        "[company.figures]\nmin_valuation_years = 6\n",
+        "[company.figures]\nstored_years = 5\n",
+        '[company.finnhub]\nbase_url = "http://finnhub.io/api/v1"\n',
+        "[company.finnhub]\ncalls_per_minute = 0\n",
+        "[company.enrich]\ntop = 0\n",
         '[app]\nhost = "0.0.0.0"\n',
         "[app.charts.ranges.2y]\nname = 'x'\nmonths = 24\ninterval = 'day'\n",
     ],

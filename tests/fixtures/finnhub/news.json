@@ -1,0 +1,24 @@
+[
+  {
+    "category": "company",
+    "datetime": 1798006567,
+    "headline": "An invented headline",
+    "id": 144847794,
+    "image": "",
+    "related": "SMPL",
+    "source": "Benzinga",
+    "summary": "An invented summary.",
+    "url": "https://finnhub.io/api/news?id=f5ce08640e0666f12e552c05296412075bc00af1228f45a8d59902dc962056b4"
+  },
+  {
+    "category": "company",
+    "datetime": 1798040034,
+    "headline": "An invented headline",
+    "id": 144848922,
+    "image": "",
+    "related": "AAPL",
+    "source": "Yahoo",
+    "summary": "An invented summary.",
+    "url": "https://finnhub.io/api/news?id=126b917ff9935b1a72e202a52e6127435fda8212f90fc5d4267c452385b288ab"
+  }
+]

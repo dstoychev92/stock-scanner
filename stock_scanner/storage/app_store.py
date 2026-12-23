@@ -1,11 +1,11 @@
 """The application's own records in SQLite. Append-only: nothing is updated or deleted.
 
-Unlike the price cache, this file cannot be rebuilt by downloading again.
+Unlike the price cache, this file cannot be rebuilt by downloading again. `AppStore` holds
+the scans and backtests; the company data in the same file belongs to `CompanyStore`.
 """
 
 import json
 import sqlite3
-from collections.abc import Sequence
 from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime
 from pathlib import Path
@@ -16,7 +16,7 @@ from stock_scanner.backtest.subjects import Subject, SubjectKind
 from stock_scanner.market_conditions import MarketDay
 from stock_scanner.rating import TimingVariant
 from stock_scanner.scan import ExcludedStock, ScanCounts, ScanResult, ScanRow, StockRating
-from stock_scanner.storage.sqlite import open_database
+from stock_scanner.storage.sqlite import insert_rows, open_database
 
 # The rules for changing these steps are in `open_database`.
 _MIGRATIONS = [
@@ -106,7 +106,79 @@ CREATE TABLE backtest_statistics (
 ALTER TABLE backtest_statistics ADD COLUMN mean_excess_return REAL;
 ALTER TABLE backtest_statistics ADD COLUMN beat_benchmark_share REAL;
 """,
+    # Company data (`CompanyStore`). A snapshot is what one download returned; the periods
+    # are the newest ones in it. `fundamentals` holds the values that `figures` came from.
+    # An earnings fetch without a ticker was for the whole market.
+    """
+CREATE TABLE company_snapshots (
+    id INTEGER PRIMARY KEY,
+    ticker TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    latest_quarter TEXT,
+    latest_fiscal_year TEXT,
+    figures TEXT NOT NULL,
+    fundamentals TEXT NOT NULL
+);
+
+CREATE INDEX company_snapshots_by_ticker ON company_snapshots (ticker, fetched_at);
+
+CREATE TABLE company_fetch_failures (
+    id INTEGER PRIMARY KEY,
+    ticker TEXT NOT NULL,
+    failed_at TEXT NOT NULL,
+    reason TEXT NOT NULL
+);
+
+CREATE INDEX company_fetch_failures_by_ticker ON company_fetch_failures (ticker, failed_at);
+
+CREATE TABLE earnings_fetches (
+    id INTEGER PRIMARY KEY,
+    fetched_at TEXT NOT NULL,
+    ticker TEXT,
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL
+);
+
+CREATE TABLE earnings_dates (
+    id INTEGER PRIMARY KEY,
+    fetch_id INTEGER NOT NULL REFERENCES earnings_fetches (id),
+    ticker TEXT NOT NULL,
+    date TEXT NOT NULL,
+    hour TEXT,
+    quarter INTEGER,
+    year INTEGER,
+    eps_estimate REAL,
+    revenue_estimate REAL
+);
+
+CREATE INDEX earnings_dates_by_ticker ON earnings_dates (ticker, date);
+
+CREATE TABLE company_news (
+    id INTEGER PRIMARY KEY,
+    ticker TEXT NOT NULL,
+    provider_id INTEGER NOT NULL,
+    published_at TEXT NOT NULL,
+    headline TEXT NOT NULL,
+    source TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    url TEXT NOT NULL,
+    category TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    UNIQUE (ticker, provider_id)
+);
+
+CREATE INDEX company_news_by_date ON company_news (ticker, published_at);
+""",
 ]
+
+
+def open_app_database(path: Path) -> sqlite3.Connection:
+    """Open the file that all stores of the application's records share.
+
+    Raises:
+        DatabaseVersionError: If the file is newer than this code.
+    """
+    return open_database(path, _MIGRATIONS)
 
 
 @dataclass(frozen=True)
@@ -131,7 +203,7 @@ class AppStore:
         Raises:
             DatabaseVersionError: If the file is newer than this code.
         """
-        self._connection = open_database(path, _MIGRATIONS)
+        self._connection = open_app_database(path)
 
     def close(self) -> None:
         """Close the database connection."""
@@ -150,8 +222,8 @@ class AppStore:
             "change_sessions": result.change_sessions,
         }
         with self._connection as connection:
-            run_id = int(_insert(connection, "scan_runs", [run]) or 0)
-            _insert(
+            run_id = int(insert_rows(connection, "scan_runs", [run]) or 0)
+            insert_rows(
                 connection,
                 "scan_results",
                 [
@@ -191,8 +263,8 @@ class AppStore:
             "horizons": _to_json(definition.horizons),
         }
         with self._connection as connection:
-            run_id = int(_insert(connection, "backtest_runs", [run]) or 0)
-            _insert(
+            run_id = int(insert_rows(connection, "backtest_runs", [run]) or 0)
+            insert_rows(
                 connection,
                 "backtest_statistics",
                 [
@@ -279,19 +351,6 @@ class AppStore:
             rows=[_to_scan_row(stock) for stock in stocks if stock["eligible"]],
             excluded=[_to_excluded(stock) for stock in stocks if not stock["eligible"]],
         )
-
-
-def _insert(
-    connection: sqlite3.Connection, table: str, rows: Sequence[dict[str, object]]
-) -> int | None:
-    """Insert rows given as column values and return the id of the last one."""
-    row_id = None
-    for row in rows:
-        names = ", ".join(row)
-        places = ", ".join(f":{name}" for name in row)
-        cursor = connection.execute(f"INSERT INTO {table} ({names}) VALUES ({places})", row)
-        row_id = cursor.lastrowid
-    return row_id
 
 
 def _to_json(value: object) -> str:

@@ -1,0 +1,54 @@
+{
+  "metric": {
+    "revenueGrowthTTMYoy": 108.9793,
+    "epsGrowthTTMYoy": 17.88,
+    "operatingMarginTTM": 41.22809,
+    "peTTM": 12.3135,
+    "revenueGrowth5Y": 7.72575,
+    "epsGrowth5Y": 16.8,
+    "marketCapitalization": 812430.6,
+    "totalDebt/totalEquityQuarterly": 3.3163
+  },
+  "metricType": "all",
+  "series": {
+    "annual": {
+      "pe": [
+        {
+          "period": "2025-12-31",
+          "v": 15.376
+        },
+        {
+          "period": "2024-12-31",
+          "v": 11.5419
+        },
+        {
+          "period": "2023-12-31",
+          "v": 9.9241
+        }
+      ]
+    },
+    "quarterly": {
+      "fcfPerShareTTM": [
+        {
+          "period": "2026-09-30",
+          "v": -31.6911
+        },
+        {
+          "period": "2026-06-30",
+          "v": -61.1447
+        }
+      ],
+      "totalDebtToTotalAsset": [
+        {
+          "period": "2026-09-30",
+          "v": 0.2425
+        },
+        {
+          "period": "2026-06-30",
+          "v": 0.2433
+        }
+      ]
+    }
+  },
+  "symbol": "JPM"
+}
