@@ -1,0 +1,197 @@
+import { Search } from "lucide-react"
+
+import type { Meta } from "@/api/types"
+import { Choice } from "@/components/Choice"
+import { Hint } from "@/components/Hint"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { formatCount } from "@/lib/format"
+
+import { MinRatingInput } from "./MinRatingInput"
+import { rankedBy, type ScannerView } from "./view"
+
+// The select needs a value for "no filter", and no sector or group is called this.
+const ALL = "*"
+
+interface ToolbarProps {
+  meta: Meta
+  view: ScannerView
+  onChange: (change: Partial<ScannerView>) => void
+  sectors: string[]
+  ratedCount: number
+  excludedCount: number
+  /** How many stocks of the current list match the filters. */
+  shownCount: number
+  /** Whether the ratings leave out company quality. */
+  timingOnly: boolean
+  /** Whether any filter that applies to the current list is set. */
+  isFiltered: boolean
+  onClear: () => void
+}
+
+/** Which stocks the table shows and in which order. */
+export function Toolbar({
+  meta,
+  view,
+  onChange,
+  sectors,
+  ratedCount,
+  excludedCount,
+  shownCount,
+  timingOnly,
+  isFiltered,
+  onClear,
+}: ToolbarProps) {
+  const total = view.showExcluded ? excludedCount : ratedCount
+  return (
+    <section
+      aria-label="Filters"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2"
+    >
+      <Choice
+        label="List"
+        options={[
+          { id: "rated", name: `Rated (${formatCount(ratedCount)})` },
+          { id: "excluded", name: `Excluded (${formatCount(excludedCount)})` },
+        ]}
+        value={view.showExcluded ? "excluded" : "rated"}
+        onChange={(list) => {
+          onChange({ showExcluded: list === "excluded" })
+        }}
+      />
+      {!view.showExcluded && (
+        <div className="flex items-center gap-1.5">
+          <span className="text-muted-foreground">Rank by</span>
+          <Choice
+            label="Rank by"
+            options={meta.variants}
+            value={view.rankBy}
+            onChange={(variant) => {
+              onChange(rankedBy(view, variant))
+            }}
+          />
+        </div>
+      )}
+      {/* The first to give way when the row gets tight. */}
+      <div className="relative max-w-52 min-w-32 flex-[1_1_8rem]">
+        <Search
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+        />
+        <Input
+          type="search"
+          aria-label="Search by ticker or company name"
+          placeholder="Ticker or company"
+          className="h-7 pl-7 text-[13px] md:text-[13px]"
+          value={view.search}
+          onChange={(event) => {
+            onChange({ search: event.target.value })
+          }}
+          onKeyDown={(event) => {
+            // Escape clears the text first; only then it closes the details.
+            if (event.key !== "Escape" || view.search === "") return
+            event.preventDefault()
+            onChange({ search: "" })
+          }}
+        />
+      </div>
+      <FilterSelect
+        label="Sector"
+        all="All sectors"
+        options={sectors.map((sector) => ({ id: sector, name: sector }))}
+        value={view.sector}
+        onChange={(sector) => {
+          onChange({ sector })
+        }}
+      />
+      {!view.showExcluded && (
+        <FilterSelect
+          label="Signal group"
+          all="Any signals"
+          options={meta.signal_groups}
+          value={view.group}
+          onChange={(group) => {
+            onChange({ group })
+          }}
+        />
+      )}
+      {/* Together, so that the count never wraps to a line of its own. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {!view.showExcluded && (
+          <MinRatingInput
+            value={view.minRating}
+            onChange={(minRating) => {
+              onChange({ minRating })
+            }}
+          />
+        )}
+        <p role="status" className="text-muted-foreground tabular-nums">
+          {formatCount(shownCount)} of {formatCount(total)}
+        </p>
+        {timingOnly && (
+          <Hint
+            text="Ratings are timing-only: company quality is not part of them yet."
+            className="text-xs text-muted-foreground"
+          >
+            Timing only
+          </Hint>
+        )}
+        {isFiltered && (
+          <Button size="sm" variant="ghost" onClick={onClear}>
+            Clear filters
+          </Button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+interface FilterSelectProps<T extends string> {
+  label: string
+  /** The name of the choice that filters nothing. */
+  all: string
+  options: { id: T; name: string }[]
+  value: T | null
+  onChange: (value: T | null) => void
+}
+
+function FilterSelect<T extends string>({
+  label,
+  all,
+  options,
+  value,
+  onChange,
+}: FilterSelectProps<T>) {
+  return (
+    <Select
+      value={value ?? ALL}
+      onValueChange={(chosen) => {
+        onChange(options.find((option) => option.id === chosen)?.id ?? null)
+      }}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label={label}
+        className="max-w-48 text-[13px]"
+      >
+        {/* A sector from an old link may not be in this scan. */}
+        <SelectValue placeholder={value} />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        <SelectItem value={ALL}>{all}</SelectItem>
+        {options.map((option) => (
+          <SelectItem key={option.id} value={option.id}>
+            {option.name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}

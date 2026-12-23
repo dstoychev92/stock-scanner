@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { expect, it, vi } from "vitest"
+import { afterEach, expect, it, vi } from "vitest"
 
 import type { Scan, ScanStatus } from "@/api/types"
 import {
@@ -27,6 +27,10 @@ const LATEST = "GET /api/scan/latest"
 const header = () => within(screen.getByRole("banner"))
 const runButton = () => header().getByRole("button", { name: /scan/i })
 
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
 it("says that the scan is loading", async () => {
   fakeApi({ [LATEST]: () => new Promise<Answer>(() => undefined) })
   renderApp()
@@ -48,11 +52,22 @@ it("shows the market conditions, the dates and the footer note", async () => {
   expect(header().getAllByRole("link")).toHaveLength(1)
   expect(runButton()).toBeEnabled()
   expect(screen.queryByRole("alert")).toBeNull()
+})
 
-  const summary = screen.getByRole("region", { name: "Scan summary" })
-  expect(summary).toHaveTextContent("Stocks1,502Rated1,320Excluded182")
-  expect(summary).toHaveTextContent("Price too low20")
-  expect(summary).toHaveTextContent("timing-only")
+it("is one row in a wide window", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("min-width"),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }))
+  fakeApi()
+  renderApp()
+  const text = await screen.findByText(SCAN.market.text)
+  expect(text).toHaveAttribute("title", SCAN.market.text)
+  const row = runButton().closest("header > div")
+  expect(row).toContainElement(text)
+  expect(row).toContainElement(screen.getByRole("navigation"))
+  expect(row).toContainElement(header().getByText("Mon, 21 Dec 2026"))
 })
 
 it("opens the figures behind the market conditions with the keyboard", async () => {

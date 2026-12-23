@@ -20,8 +20,9 @@ from stock_scanner.prices.store import PriceStore
 from stock_scanner.rating import VARIANTS, TimingVariant, rating_color
 from stock_scanner.scan import EXCLUSION_REASONS, ScanResult
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
+from stock_scanner.signals.engine import DETAIL_COLUMNS
 from stock_scanner.storage.app_store import AppStore
-from tests.helpers import FakeProvider, bars_from_closes, scan_bars, with_small_universe
+from tests.helpers import FakeProvider, bars_from_closes, scan_bars, tune, with_small_universe
 
 FRIDAY = date(2024, 6, 14)
 LOCAL = "http://127.0.0.1"
@@ -82,7 +83,22 @@ def test_meta_is_in_step_with_the_definitions(client: TestClient, small: Setting
     assert ids("market_components") == COMPONENTS
     assert ids("market_figures") == FIGURES
     assert ids("chart_ranges") == list(small.app.charts.ranges) == ["3m", "1y", "5y", "10y"]
-    assert meta["entry_score"] == {"id": "entry", "groups": ["breakout", "pullback", "momentum"]}
+    assert ids("details") == DETAIL_COLUMNS
+    assert meta["entry_score"] == {
+        "id": "entry",
+        "name": "Entry",
+        "groups": ["breakout", "pullback", "momentum"],
+    }
+
+
+def test_names_of_the_details_follow_the_settings(small: Settings, tmp_path: Path) -> None:
+    changed = tune(small, "signals", sma_short=10)
+    details = make_client(changed, tmp_path).get("/api/meta").json()["details"]
+    by_id = {item["id"]: (item["name"], item["kind"]) for item in details}
+    assert by_id["sma20"] == ("10-day average", "price")
+    assert by_id["sma200"] == ("200-day average", "price")
+    assert by_id["rsi"] == ("RSI (14 days)", "number")
+    assert by_id["m3_above_zero"][1] == "flag"
 
 
 def test_no_scan_is_stored(client: TestClient) -> None:
@@ -117,18 +133,25 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
     assert (market["mkt"], market["text"]) == (True, scan.market.text)
 
     assert [row["ticker"] for row in body["rows"]] == [row.ticker for row in scan.rows]
+    assert [row["ticker"] for row in body["rows"]] == ["AAA", "BBB", "CCC"]
+    # BBB and CCC have the same bars.
+    ranks = dict.fromkeys(TimingVariant, {"AAA": 1, "BBB": 2, "CCC": 2})
     for sent, row in zip(body["rows"], scan.rows, strict=True):
         assert (sent["name"], sent["sector"], sent["close"]) == (row.name, "Tech", row.close)
         assert (sent["signals"], sent["details"]) == (row.signals, row.details)
         assert sent["group_scores"] == row.group_scores
         for variant, rating in row.ratings.items():
+            assert rating.contributions
             assert sent["ratings"][variant] == {
+                "rank": ranks[variant][row.ticker],
                 "timing": rating.timing,
                 "buy": rating.buy,
                 "color": rating_color(rating.buy, colors),
                 "timing_only": True,
                 "timing_change": rating.timing_change,
                 "buy_change": rating.buy_change,
+                "contributions": rating.contributions,
+                "entry_group": rating.entry_group,
             }
     assert body["excluded"] == [
         {

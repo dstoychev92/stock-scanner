@@ -162,14 +162,16 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   name, description.
 - `stock_scanner/signals/rules.py`: one function per signal.
 - `stock_scanner/signals/engine.py`: all signals of one ticker or of the whole
-  universe, for every day of the history. No look-ahead: a value on a day uses
+  universe, for every day of the history, and the names of the values behind
+  them (`details`). No look-ahead: a value on a day uses
   only bars up to that day; `tests/test_universe_signals.py` checks it.
-- `stock_scanner/rating.py`: group scores, both timing ratings, the buy rating
-  and its colour.
+- `stock_scanner/rating.py`: group scores, both timing ratings and what each part
+  adds to them, the buy rating and its colour.
 - `stock_scanner/market_conditions.py`: the market conditions number, and the
   names of its components and figures.
 - `stock_scanner/scan.py`: rates a preset on the scan date; the exclusion
-  reasons. Downloads and stores nothing.
+  reasons; the order and ranks of the rated stocks. Downloads and stores
+  nothing.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
 - `stock_scanner/pipeline.py`: the daily pipeline (update prices, scan, store),
   used by `scan run` and by the background job.
@@ -177,7 +179,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   with its status.
 - `stock_scanner/storage/sqlite.py`: opens and migrates a database file.
   Connections belong to one thread: open them where they are used.
-- `stock_scanner/storage/app_store.py`: stored scans, `data/app.sqlite`.
+- `stock_scanner/storage/app_store.py`: stored scans, `data/app.sqlite`. A change
+  to its tables is a new step at the end of the migration list.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes, `routes.py` the endpoints, `app.py` puts the app together
@@ -190,6 +193,17 @@ In `web/src/`:
 - `api/`: `schema.d.ts` (generated), `types.ts` (short names for it),
   `client.ts` (the only code that calls the API), `queries.ts` (hooks).
 - `app/`: routes, navigation (`sections.ts`), header, footer.
-- `features/scanner/`: the Scanner page.
-- `components/`: shared pieces; `components/ui/` comes from shadcn/ui.
-- `lib/format.ts`: how numbers, dates and times are written.
+- `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
+  selection) and the form of it in the URL, `useScannerView.ts` keeps the two in
+  step, `filterStocks.ts` applies the filters. `StockBrowser.tsx` puts the page
+  together: `Toolbar.tsx`, `ExclusionCounts.tsx`, `StockTable.tsx` (the virtualised table under
+  `RatedTable.tsx` and `ExcludedTable.tsx`), `DetailsPanel.tsx` (the frame) and
+  `StockDetails.tsx` (its content).
+- `features/scanner/chart/`: the price chart. `drawChart.ts` is the only user of
+  `lightweight-charts`, which is loaded when the first stock is selected; its
+  colours are in `chartColors.ts`.
+- `components/`: shared pieces; `components/ui/` comes from shadcn/ui, without its
+  shadows and with the colours of `index.css`.
+- `lib/`: `format.ts` is how numbers, dates and times are written, with the same
+  rounding as `rounded` in `stock_scanner/numeric.py`; small hooks.
+- `test/`: the fake API and the stocks of the tests.

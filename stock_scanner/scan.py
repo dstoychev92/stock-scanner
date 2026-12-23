@@ -21,9 +21,11 @@ from stock_scanner.rating import (
     DEFAULT_VARIANT,
     ENTRY,
     TimingVariant,
+    best_entry_group,
     buy_rating,
     entry_score,
     group_scores,
+    timing_contributions,
     timing_ratings,
 )
 from stock_scanner.signals.engine import DETAIL_COLUMNS, compute_universe_signals
@@ -52,6 +54,9 @@ class StockRating:
 
     The changes are against `ScanResult.change_sessions` sessions earlier; None if the
     stock had no rating then. `timing_only` means that no quality rating is part of `buy`.
+    `contributions` are the points that each part adds to `timing`, by name (a signal
+    group or `entry`); None in scans stored before they were recorded. `entry_group` is
+    the entry group that counted, None for a variant that does not choose one.
     """
 
     timing: float
@@ -59,6 +64,8 @@ class StockRating:
     timing_only: bool
     timing_change: float | None
     buy_change: float | None
+    contributions: dict[str, float] | None
+    entry_group: str | None
 
 
 @dataclass(frozen=True)
@@ -170,8 +177,19 @@ def run_scan(
 
     day = pd.Timestamp(scan_date)
     earlier = _earlier_date(signals.eligible.index, day, settings.scan.change_sessions)
+    today = {group: frame.loc[[day]] for group, frame in groups.items()}
+    parts = timing_contributions(today, settings.rating.group_weights)
+    entry_groups = {TimingVariant.BEST_ENTRY: best_entry_group(today).loc[day]}
     ratings = {
-        variant: _ratings_on(frame, settings, day, earlier) for variant, frame in timing.items()
+        variant: _ratings_on(
+            frame,
+            settings,
+            day,
+            earlier,
+            pd.DataFrame({name: points.loc[day] for name, points in parts[variant].items()}),
+            entry_groups.get(variant),
+        )
+        for variant, frame in timing.items()
     }
     scores = pd.DataFrame(
         {
@@ -259,6 +277,21 @@ def sort_rows(rows: Iterable[ScanRow], variant: TimingVariant) -> list[ScanRow]:
     )
 
 
+def rating_ranks(rows: Iterable[ScanRow], variant: TimingVariant) -> dict[str, int]:
+    """Return the rank of every stock by the buy rating of a variant, 1 for the highest.
+
+    Equal ratings share the better rank: after two stocks on rank 1 comes rank 3.
+    """
+    ranks: dict[str, int] = {}
+    rank, previous = 0, None
+    for position, row in enumerate(sort_rows(rows, variant), start=1):
+        rating = round(row.ratings[variant].buy, _SORT_DECIMALS)
+        if rating != previous:
+            rank, previous = position, rating
+        ranks[row.ticker] = rank
+    return ranks
+
+
 def _exclusion_reasons(
     adjusted: pd.DataFrame | None, day: date, filters: UniverseFilterSettings
 ) -> list[str]:
@@ -275,9 +308,17 @@ def _earlier_date(dates: pd.Index, day: pd.Timestamp, sessions: int) -> pd.Times
 
 
 def _ratings_on(
-    timing: pd.DataFrame, settings: Settings, day: pd.Timestamp, earlier: pd.Timestamp | None
+    timing: pd.DataFrame,
+    settings: Settings,
+    day: pd.Timestamp,
+    earlier: pd.Timestamp | None,
+    contributions: pd.DataFrame,
+    entry_groups: pd.Series | None,
 ) -> dict[str, StockRating]:
-    """Return one variant of the rating of every stock that has one on a day."""
+    """Return one variant of the rating of every stock that has one on a day.
+
+    `contributions` (tickers x parts) and `entry_groups` (by ticker) are those of the day.
+    """
     buy = buy_rating(timing, settings.rating)
 
     def change(frame: pd.DataFrame, ticker: str) -> float | None:
@@ -292,6 +333,8 @@ def _ratings_on(
             timing_only=bool(buy.timing_only.at[day, ticker]),
             timing_change=change(timing, ticker),
             buy_change=change(buy.rating, ticker),
+            contributions=_plain(contributions.loc[ticker]),
+            entry_group=None if entry_groups is None else entry_groups[ticker],
         )
         for ticker in timing.columns[timing.loc[day].notna()]
     }

@@ -14,7 +14,7 @@ import { formatFigure, formatScore } from "@/lib/format"
 export function MarketSummary({ market }: { market: Market }) {
   const meta = useMeta()
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className="flex min-w-0 flex-[1_1_15rem] items-center gap-2">
       <Popover>
         <PopoverTrigger className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm">
           <span className="text-muted-foreground">Market</span>
@@ -56,7 +56,9 @@ export function MarketSummary({ market }: { market: Market }) {
           </div>
         </PopoverContent>
       </Popover>
-      <p className="min-w-0 text-muted-foreground">{market.text}</p>
+      <p className="truncate text-muted-foreground" title={market.text}>
+        {market.text}
+      </p>
     </div>
   )
 }

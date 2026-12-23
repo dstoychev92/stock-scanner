@@ -50,6 +50,9 @@ export function useChart(ticker: string, range: ChartRange) {
   return useQuery({
     queryKey: [...keys.charts, ticker, range],
     queryFn: ({ signal }) => api.chart(ticker, range, signal),
+    // Until another range is loaded the chart stays, but never that of another stock.
+    placeholderData: (previous) =>
+      previous?.ticker === ticker ? previous : undefined,
   })
 }
 

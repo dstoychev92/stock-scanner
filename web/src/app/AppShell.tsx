@@ -2,20 +2,26 @@ import { Outlet } from "react-router"
 
 import { useMeta } from "@/api/queries"
 
+import { TooltipProvider } from "@/components/ui/tooltip"
+
 import { AppHeader } from "./AppHeader"
 
-/** What surrounds every page. */
+const TOOLTIP_DELAY_MS = 300
+
+/** What surrounds every page. The page scrolls between the header and the footer. */
 export function AppShell() {
   const meta = useMeta()
   return (
-    <div className="flex min-h-dvh flex-col">
-      <AppHeader />
-      <main className="flex-1 px-4 py-3">
-        <Outlet />
-      </main>
-      <footer className="border-t px-4 py-1.5 text-xs text-muted-foreground">
-        {meta.data?.disclaimer}
-      </footer>
-    </div>
+    <TooltipProvider delayDuration={TOOLTIP_DELAY_MS}>
+      <div className="flex h-dvh flex-col">
+        <AppHeader />
+        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          <Outlet />
+        </main>
+        <footer className="border-t px-4 py-1.5 text-xs text-muted-foreground">
+          {meta.data?.disclaimer}
+        </footer>
+      </div>
+    </TooltipProvider>
   )
 }

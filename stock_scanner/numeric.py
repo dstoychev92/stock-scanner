@@ -1,12 +1,16 @@
 """Small numeric helpers shared by the ratings, the market conditions and the scan."""
 
 from collections.abc import Mapping
+from decimal import ROUND_HALF_UP, Decimal
 from typing import TypeVar
 
 import numpy as np
 import pandas as pd
 
 Values = TypeVar("Values", pd.Series, pd.DataFrame)
+
+# Beyond this, decimals are only errors of binary arithmetic: 62.49999999999999 is 62.5.
+_EXACT_DECIMALS = 9
 
 
 def weighted_average(values: Mapping[str, Values], weights: Mapping[str, float]) -> Values:
@@ -20,8 +24,28 @@ def weighted_average(values: Mapping[str, Values], weights: Mapping[str, float])
     return sum(weights[name] * value for name, value in values.items()) / total
 
 
+def weighted_parts(values: Mapping[str, Values], weights: Mapping[str, float]) -> dict[str, Values]:
+    """Return what each value adds to `weighted_average` of the same arguments.
+
+    The parts add up to the average, apart from rounding errors.
+    """
+    total = sum(weights[name] for name in values)
+    return {name: weights[name] * value / total for name, value in values.items()}
+
+
 def plain_value(value: object) -> object:
     """Return a cell of a frame as a plain Python value, and a missing one as None."""
     if pd.isna(value):
         return None
     return value.item() if isinstance(value, np.generic) else value
+
+
+def rounded(value: float, decimals: int = 0) -> float:
+    """Round a number for display: halves go up, for negative numbers down (away from zero).
+
+    Every number that is shown rounds this way, in the web app in `web/src/lib/format.ts`.
+    The built-in `round` and format strings take halves to the even digit instead.
+    """
+    exact = Decimal(repr(round(float(value), _EXACT_DECIMALS)))
+    # Adding zero turns -0.0 into 0.0.
+    return float(exact.quantize(Decimal(1).scaleb(-decimals), ROUND_HALF_UP)) + 0.0

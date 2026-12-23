@@ -228,12 +228,31 @@ export interface components {
             levels: components["schemas"]["LevelsOut"];
         };
         /**
+         * DetailInfo
+         * @description A value behind the signals, in the `details` of a stock.
+         */
+        DetailInfo: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            kind: components["schemas"]["DetailKind"];
+        };
+        /**
+         * DetailKind
+         * @description What sort of value a detail is, so that a screen can format it.
+         * @enum {string}
+         */
+        DetailKind: "price" | "number" | "flag";
+        /**
          * EntryScoreInfo
          * @description The extra group score that is the highest score of `groups`.
          */
         EntryScoreInfo: {
             /** Id */
             id: string;
+            /** Name */
+            name: string;
             /** Groups */
             groups: components["schemas"]["SignalGroup"][];
         };
@@ -360,6 +379,8 @@ export interface components {
             entry_score: components["schemas"]["EntryScoreInfo"];
             /** Signals */
             signals: components["schemas"]["SignalInfo"][];
+            /** Details */
+            details: components["schemas"]["DetailInfo"][];
             /** Exclusion Reasons */
             exclusion_reasons: components["schemas"]["NamedItem"][];
             /** Market Components */
@@ -393,9 +414,17 @@ export interface components {
          * RatingOut
          * @description One variant of a stock's rating.
          *
-         *     `color` belongs to `buy`. The changes are over the scan's `change_sessions`.
+         *     `color` belongs to `buy`, and so does `rank`: 1 is the highest rating of the scan, and
+         *     equal ratings share the better rank. The changes are over the scan's `change_sessions`.
+         *
+         *     `contributions` are the points that each part adds to `timing`, by the id of a signal
+         *     group or of the entry score; null in scans stored before they were recorded.
+         *     `entry_group` is the group that gave the entry score, the first one if several are
+         *     equal; null for a variant without an entry score.
          */
         RatingOut: {
+            /** Rank */
+            rank: number;
             /** Timing */
             timing: number;
             /** Buy */
@@ -408,6 +437,11 @@ export interface components {
             timing_change: number | null;
             /** Buy Change */
             buy_change: number | null;
+            /** Contributions */
+            contributions: {
+                [key: string]: number;
+            } | null;
+            entry_group: components["schemas"]["SignalGroup"] | null;
         };
         /**
          * RatingsOut

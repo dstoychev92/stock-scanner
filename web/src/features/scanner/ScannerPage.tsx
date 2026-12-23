@@ -1,28 +1,20 @@
 import { ApiError } from "@/api/client"
-import { useLatestScan, useReloadFailed } from "@/api/queries"
+import { useLatestScan, useMeta, useReloadFailed } from "@/api/queries"
 import { Message } from "@/components/Message"
 import { RunScanButton } from "@/components/RunScanButton"
 import { Button } from "@/components/ui/button"
 
-import { ScanSummary } from "./ScanSummary"
+import { StockBrowser } from "./StockBrowser"
 
 /** The main page: the latest scan, or why there is none to show. */
 export function ScannerPage() {
   const scan = useLatestScan()
+  const meta = useMeta()
   const reload = useReloadFailed()
 
-  if (scan.data) {
-    return (
-      <div className="flex flex-col gap-3">
-        <ScanSummary scan={scan.data} />
-        {/* The ranked table with its filters replaces this block. */}
-        <section className="rounded-md border border-dashed px-4 py-10 text-center text-muted-foreground">
-          Placeholder: the ranked table of stocks will be here.
-        </section>
-      </div>
-    )
+  if (scan.data && meta.data) {
+    return <StockBrowser scan={scan.data} meta={meta.data} />
   }
-  if (scan.isPending) return <Message title="Loading the latest scan" />
   if (scan.error instanceof ApiError && scan.error.status === 404) {
     return (
       <Message title="No scan yet">
@@ -34,8 +26,9 @@ export function ScannerPage() {
       </Message>
     )
   }
-  const unreachable =
-    scan.error instanceof ApiError && scan.error.status === null
+  const error = scan.error ?? meta.error
+  if (error === null) return <Message title="Loading the latest scan" />
+  const unreachable = error instanceof ApiError && error.status === null
   return (
     <Message
       isError
@@ -52,7 +45,7 @@ export function ScannerPage() {
             <code>uv run python -m stock_scanner.cli app</code>, then try again.
           </>
         ) : (
-          scan.error.message
+          error.message
         )}
       </p>
       <Button size="sm" variant="outline" onClick={reload}>

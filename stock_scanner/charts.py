@@ -8,9 +8,10 @@ from stock_scanner.config import ChartInterval, ChartRangeId, Settings
 from stock_scanner.indicators import simple_moving_average, week_numbers
 from stock_scanner.numeric import plain_value
 from stock_scanner.prices.adjust import adjusted_bars
-from stock_scanner.signals.engine import compute_signals
+from stock_scanner.signals.engine import compute_signals, detail_descriptions
 
 CHART_COLUMNS = ["open", "high", "low", "close", "volume"]
+DAILY_AVERAGES = ["sma20", "sma50", "sma200"]
 LEVELS = ["breakout_level", "swing_low", "swing_high"]
 
 
@@ -66,14 +67,9 @@ def price_chart(
         ]
     else:
         bars = daily[CHART_COLUMNS]
-        config = settings.signals
+        described = detail_descriptions(settings.signals)
         averages = [
-            MovingAverage(f"{sessions}-day average", details[column])
-            for column, sessions in (
-                ("sma20", config.sma_short),
-                ("sma50", config.sma_medium),
-                ("sma200", config.sma_long),
-            )
+            MovingAverage(described[column].name, details[column]) for column in DAILY_AVERAGES
         ]
     start = bars.index[-1] - pd.DateOffset(months=selected.months)
     return PriceChart(

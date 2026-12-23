@@ -14,6 +14,7 @@ from stock_scanner.jobs import JobPhase, JobState
 from stock_scanner.market_conditions import FigureKind
 from stock_scanner.rating import TimingVariant
 from stock_scanner.signals.definitions import SignalGroup
+from stock_scanner.signals.engine import DetailKind
 
 
 class ErrorResponse(BaseModel):
@@ -58,6 +59,7 @@ class EntryScoreInfo(BaseModel):
     """The extra group score that is the highest score of `groups`."""
 
     id: str
+    name: str
     groups: list[SignalGroup]
 
 
@@ -78,6 +80,14 @@ class FigureInfo(BaseModel):
     kind: FigureKind
 
 
+class DetailInfo(BaseModel):
+    """A value behind the signals, in the `details` of a stock."""
+
+    id: str
+    name: str
+    kind: DetailKind
+
+
 class ChartRangeInfo(BaseModel):
     """A selectable range of the price chart."""
 
@@ -94,6 +104,7 @@ class MetaResponse(BaseModel):
     signal_groups: list[SignalGroupInfo]
     entry_score: EntryScoreInfo
     signals: list[SignalInfo]
+    details: list[DetailInfo]
     exclusion_reasons: list[NamedItem]
     market_components: list[NamedItem]
     market_figures: list[FigureInfo]
@@ -130,8 +141,16 @@ class MarketOut(BaseModel):
 class RatingOut(BaseModel):
     """One variant of a stock's rating.
 
-    `color` belongs to `buy`. The changes are over the scan's `change_sessions`.
+    `color` belongs to `buy`, and so does `rank`: 1 is the highest rating of the scan, and
+    equal ratings share the better rank. The changes are over the scan's `change_sessions`.
+
+    `contributions` are the points that each part adds to `timing`, by the id of a signal
+    group or of the entry score; null in scans stored before they were recorded.
+    `entry_group` is the group that gave the entry score, the first one if several are
+    equal; null for a variant without an entry score.
     """
+
+    rank: int
 
     timing: float
     buy: float
@@ -139,6 +158,8 @@ class RatingOut(BaseModel):
     timing_only: bool
     timing_change: float | None
     buy_change: float | None
+    contributions: dict[str, float] | None
+    entry_group: SignalGroup | None
 
 
 class RatingsOut(BaseModel):

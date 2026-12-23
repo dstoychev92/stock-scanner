@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
+  formatChange,
   formatCount,
+  formatDetail,
   formatFigure,
   formatLocalTime,
+  formatPoints,
+  formatPrice,
   formatScore,
   formatSessionDate,
+  formatVolume,
 } from "./format"
 
 afterEach(() => {
@@ -28,6 +33,45 @@ describe("format", () => {
     expect(formatFigure(false, "flag")).toBe("no")
     expect(formatFigure(null, "level")).toBe("unknown")
     expect(formatFigure(undefined, "level")).toBe("unknown")
+  })
+
+  it("writes ratings, changes and prices", () => {
+    expect(formatPoints(59.72)).toBe("59.7")
+    expect(formatPoints(12.5)).toBe("12.5")
+    expect(formatPoints(0)).toBe("0")
+    expect(formatChange(8.33)).toBe("+8.3")
+    expect(formatChange(-4.25)).toBe("-4.3")
+    expect(formatChange(-0.01)).toBe("0.0")
+    expect(formatChange(null)).toBe("–")
+    expect(formatPrice(1250.5)).toBe("1,250.50")
+    expect(formatPrice(null)).toBe("–")
+    expect(formatVolume(1_234_567)).toBe("1.2M")
+  })
+
+  // The same values are in `tests/test_numeric.py`.
+  it.each([
+    [62.5, "63", "+62.5"],
+    [81.25, "81", "+81.3"],
+    [0.05, "0", "+0.1"],
+    [62.49999999999999, "63", "+62.5"],
+    [81.24999999999999, "81", "+81.3"],
+    [62.49, "62", "+62.5"],
+    [81.249, "81", "+81.2"],
+    [-4.25, "-4", "-4.3"],
+    [-0.01, "0", "0.0"],
+  ])("rounds halves up: %d", (value, whole, oneDecimal) => {
+    expect(formatScore(value)).toBe(whole)
+    expect(formatChange(value)).toBe(oneDecimal)
+  })
+
+  it("writes details by their kind", () => {
+    expect(formatDetail(229.054, "price")).toBe("229.05")
+    expect(formatDetail(250_000, "price")).toBe("250,000.00")
+    expect(formatDetail(0.584, "number")).toBe("0.58")
+    expect(formatDetail(-270_721_900, "number")).toBe("-270.7M")
+    expect(formatDetail(false, "flag")).toBe("no")
+    expect(formatDetail(null, "flag")).toBe("–")
+    expect(formatDetail(undefined, "price")).toBe("–")
   })
 
   it("keeps a session date on its day in every time zone", () => {

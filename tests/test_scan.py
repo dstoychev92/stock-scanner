@@ -13,7 +13,15 @@ from stock_scanner.eligibility import FILTER_NAMES
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.rating import TimingVariant, group_scores, timing_ratings
-from stock_scanner.scan import ScanError, ScanResult, find_scan_date, run_scan, sort_rows
+from stock_scanner.scan import (
+    ScanError,
+    ScanResult,
+    ScanRow,
+    find_scan_date,
+    rating_ranks,
+    run_scan,
+    sort_rows,
+)
 from stock_scanner.signals.engine import compute_signals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
 from tests.helpers import bars_from_closes, tune
@@ -137,6 +145,16 @@ def test_rows_agree_with_the_rating_frames(result: ScanResult, small: Settings) 
             assert row.group_scores[group] == frame.at[SCAN_DATE, row.ticker]
         entry = max(row.group_scores[name] for name in ("breakout", "pullback", "momentum"))
         assert row.group_scores["entry"] == entry
+        for rating in row.ratings.values():
+            assert rating.contributions is not None
+            assert sum(rating.contributions.values()) == pytest.approx(rating.timing)
+        assert row.ratings[ALL].contributions == pytest.approx(
+            {group: row.group_scores[group] / 6 for group in groups}
+        )
+        best = row.ratings[BEST]
+        assert best.contributions["entry"] == pytest.approx(entry / 4)
+        assert row.group_scores[best.entry_group] == entry
+        assert row.ratings[ALL].entry_group is None
         assert row.signals == [
             signal for signal, frame in signals.active.items() if frame.at[SCAN_DATE, row.ticker]
         ]
@@ -192,6 +210,18 @@ def test_sort_order_and_ties(result: ScanResult) -> None:
         second, ratings={**second.ratings, ALL: replace(rating, buy=rating.buy + 1e-9)}
     )
     assert sort_rows([nudged, first], ALL) == [first, nudged]
+
+
+def test_equal_ratings_share_the_better_rank(result: ScanResult) -> None:
+    def rated(ticker: str, buy: float) -> ScanRow:
+        row = result.rows[0]
+        ratings = {**row.ratings, BEST: replace(row.ratings[BEST], buy=buy)}
+        return replace(row, ticker=ticker, ratings=ratings)
+
+    rows = [rated("A", 10.0), rated("B", 50.0), rated("C", 80.0), rated("D", 50.0 + 1e-9)]
+    assert rating_ranks(rows, BEST) == {"C": 1, "B": 2, "D": 2, "A": 4}
+    assert rating_ranks(rows, ALL) == dict.fromkeys("ABCD", 1)
+    assert rating_ranks([], ALL) == {}
 
 
 def test_market_part(result: ScanResult) -> None:

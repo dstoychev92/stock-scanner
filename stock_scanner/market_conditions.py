@@ -13,7 +13,7 @@ import pandas as pd
 
 from stock_scanner.config import MarketConditionSettings, Settings, SignalSettings
 from stock_scanner.indicators import simple_moving_average
-from stock_scanner.numeric import plain_value, weighted_average
+from stock_scanner.numeric import plain_value, rounded, weighted_average
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.signals.engine import UniverseSignals
 
@@ -213,7 +213,7 @@ def market_text(values: Mapping[str, float | bool | None], settings: SignalSetti
     parts = [
         "no stocks to compare with their averages"
         if percent is None
-        else f"{percent:.0f}% of stocks above their {settings.sma_medium}-day average",
+        else f"{rounded(percent):.0f}% of stocks above their {settings.sma_medium}-day average",
         f"index against its {settings.sma_long}-day average unknown"
         if above is None
         else f"index {'above' if above else 'below'} its {settings.sma_long}-day average",

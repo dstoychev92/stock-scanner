@@ -8,13 +8,12 @@ Read this at the start of a session. It is updated at the end of every stage.
 |---|---|---|
 | Setup | Repository, `.gitignore`, `CLAUDE.md`, README | Done (2026-12-23) |
 | 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
-| 2 | Signals, score and a plain results table | In progress: parts a (signals) and b (ratings, scan) done; c (API, app skeleton) and d (main screen) to do |
+| 2 | Signals, score and a plain results table | Done (2026-12-23) in four pull requests (2 to 5), waiting for the user's approval |
 | 9b | Alerts for held stocks (added by the user, see below) | Not started |
 | 3 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 2 part c (FastAPI layer and React app skeleton), then d (main
-screen: header with the market chip, ranked table with both ratings, price
-chart for the selected stock).
+Next step: wait for the user's approval of stage 2, then start stage 3
+(backtest statistics, with the rating-band validation of both ratings).
 
 ## Decisions
 
@@ -197,6 +196,61 @@ Notes for later parts:
 - `AppStore` has no update or delete method, but nothing in the database itself
   prevents a change. Stage 6 (history log) and stage 12 (ledger) need real
   enforcement.
+
+## Stage 2c and 2d: API, app skeleton and main screen (done)
+
+Python: `api/` (FastAPI: app, routes, schemas, convert, server), `pipeline`
+(update, scan, store; shared by the CLI and the background job), `jobs` (one
+background run at a time), `charts` (chart data), `about`. Web: `web/` (Vite,
+React 19, TypeScript, Tailwind 4, shadcn/ui, TanStack Query, Table and Virtual,
+Lightweight Charts). Commands: `app`, `api schema`; in `web/`: `pnpm dev`,
+`build`, `lint`, `typecheck`, `test`, `gen:api`.
+
+What the screen has: a one-row header with the market conditions chip (popover
+with components and figures), the scan date and a Run scan button with
+progress; the ranked table of all rated stocks with both rating chips, the
+5-session change and the active signals; rank-by, search, sector, signal group
+and minimum rating filters, kept in the address bar; an excluded view with the
+reasons; a details panel with both ratings, the price chart (3 months and 1
+year daily, 5 and 10 years weekly, averages, levels), the breakdown with each
+part's contribution, and the indicator values.
+
+Rules established here:
+
+- The web app computes nothing. It sorts, filters and formats what the API
+  returns; rating colours, ranks and contributions come from Python.
+- API shapes are defined once in `api/schemas.py`; `web/openapi.json` and the
+  TypeScript types are generated and committed; a pytest test and `pnpm
+  typecheck` fail when they drift.
+- No dead controls: tabs, More, Buy and Check stock appear only with the stages
+  that build them.
+- The app listens on 127.0.0.1 only and refuses other host names, because it
+  has no login.
+- Displayed numbers round halves up, in Python (`numeric.rounded`) and in the
+  web formatting module, with the same test values.
+- Equal ratings share the better rank (1, 1, 3).
+- Chart attribution: the TradingView logo is hidden and the attribution notice
+  with a link is shown under the chart, as the library's licence allows.
+
+Verified: 397 Python tests and 71 web tests pass; ruff, ESLint, Prettier, type
+checks and the build are clean. The lead checked the built app on the real data
+at 1440 x 900 in dark and light mode: table, selection, chart, breakdown,
+excluded view, address-bar state. The implementer also checked 1280, 800 and
+400 px. On screen the numbers of SONO and BRK.B match `scan show` and
+`signals show`.
+
+Known weaknesses:
+
+- A run started from the app against the real provider has not been exercised
+  yet (tested with the fake provider only).
+- The job lock covers one server process; a `scan run` in a terminal at the
+  same time is not prevented. Job status is kept in memory only, and closing
+  the app stops a running job.
+- The server looks for `web/dist` once at start; restart it after the first
+  build.
+- At 1280 px with the panel open there is little room for company names.
+- The market text of a stored scan uses the settings at scan time, while labels
+  with average lengths use the current settings.
 
 ## Added by the user after the brief
 

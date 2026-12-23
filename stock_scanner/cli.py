@@ -13,6 +13,7 @@ from stock_scanner.api.server import serve
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.logging_setup import setup_logging
+from stock_scanner.numeric import rounded
 from stock_scanner.pipeline import (
     make_price_provider,
     preset_tickers,
@@ -24,7 +25,7 @@ from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport
 from stock_scanner.rating import DEFAULT_VARIANT, VARIANTS, TimingVariant
-from stock_scanner.scan import ScanError, ScanResult, StockRating, sort_rows
+from stock_scanner.scan import ScanError, ScanResult, StockRating, rating_ranks, sort_rows
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
@@ -288,7 +289,7 @@ def _scan_show(settings: Settings, options: argparse.Namespace) -> int:
 
 def _print_scan_header(result: ScanResult) -> None:
     market = result.market
-    score = "unknown" if market.score is None else f"{market.score:.0f} of 100"
+    score = "unknown" if market.score is None else f"{rounded(market.score):.0f} of 100"
     flag = {True: "yes", False: "no", None: "unknown"}[market.mkt]
     print(f"Scan date: {result.scan_date} (preset {result.preset})")
     print(f"Market conditions: {score}. {market.text}")
@@ -302,18 +303,18 @@ def _print_scan_table(result: ScanResult, sort: TimingVariant, top: int) -> None
     print(f"\nSorted by {VARIANTS[sort].name}.", end=" ")
     print(f"In brackets: change over {result.change_sessions} sessions.")
     print(f"{'Rank':>4}  {'Ticker':<7} {'Name':<28} {'Sector':<24} {'Close':>10}  {names}  Signals")
-    for rank, row in enumerate(sort_rows(result.rows, sort)[:top], start=1):
+    ranks = rating_ranks(result.rows, sort)
+    for row in sort_rows(result.rows, sort)[:top]:
         ratings = "  ".join(f"{_rating_text(row.ratings[v]):>14}" for v in TimingVariant)
         print(
-            f"{rank:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
-            f"{row.close:>10,.2f}  {ratings}  {' '.join(row.signals)}"
+            f"{ranks[row.ticker]:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
+            f"{rounded(row.close, 2):>10,.2f}  {ratings}  {' '.join(row.signals)}"
         )
 
 
 def _rating_text(rating: StockRating) -> str:
-    # Adding zero turns a rounded -0.0 into 0.0.
-    change = "-" if rating.buy_change is None else f"{round(rating.buy_change, 1) + 0.0:+.1f}"
-    return f"{rating.buy:.1f} ({change})"
+    change = "-" if rating.buy_change is None else f"{rounded(rating.buy_change, 1):+.1f}"
+    return f"{rounded(rating.buy, 1):.1f} ({change})"
 
 
 def _app(settings: Settings, options: argparse.Namespace) -> int:
