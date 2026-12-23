@@ -14,6 +14,7 @@ from stock_scanner.api.schemas import (
     ChartResponse,
     CompanyStatusResponse,
     ErrorResponse,
+    ExplanationResponse,
     HealthResponse,
     MetaResponse,
     NewsResponse,
@@ -29,11 +30,14 @@ from stock_scanner.config import ChartRangeId, Settings
 from stock_scanner.jobs import JobRunningError, PipelineJob
 from stock_scanner.pipeline import company_key_problem
 from stock_scanner.prices.store import PriceStore
+from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.universe import canonical_ticker, preset_members
 
 _NOT_FOUND = {404: {"model": ErrorResponse}}
+_NO_SCAN = "No scan is stored yet."
 
 
 def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIRouter:
@@ -45,6 +49,11 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
         universe_dir: Folder with the member lists.
     """
     router = APIRouter(prefix="/api")
+
+    def scan_response(scan: ScanResult) -> ScanResponse:
+        with closing(ExplanationStore(settings.storage.app_db)) as store:
+            explanations = store.summaries(scan.scan_date)
+        return convert.scan_response(scan, explanations, settings)
 
     @router.get("/health")
     def health() -> HealthResponse:
@@ -62,8 +71,8 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
         with closing(AppStore(settings.storage.app_db)) as store:
             scan = store.latest_scan()
         if scan is None:
-            raise HTTPException(404, "No scan is stored yet.")
-        return convert.scan_response(scan, settings)
+            raise HTTPException(404, _NO_SCAN)
+        return scan_response(scan)
 
     @router.get("/scan/by-date/{scan_date}", responses=_NOT_FOUND)
     def scan_by_date(scan_date: date) -> ScanResponse:
@@ -71,8 +80,8 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
         with closing(AppStore(settings.storage.app_db)) as store:
             scan = store.scan_for_date(scan_date)
         if scan is None:
-            raise HTTPException(404, f"No scan is stored for {scan_date}.")
-        return convert.scan_response(scan, settings)
+            raise HTTPException(404, _no_scan_of(scan_date))
+        return scan_response(scan)
 
     @router.get("/scan/runs")
     def scan_runs() -> list[ScanRunOut]:
@@ -127,6 +136,22 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
         with closing(CompanyStore(settings.storage.app_db)) as store:
             return convert.news_response(name, store.news(name, limit), store.news_count(name))
 
+    @router.get("/stocks/{ticker}/explanation", responses=_NOT_FOUND)
+    def stock_explanation(ticker: str, scan_date: date | None = None) -> ExplanationResponse:
+        """Return the explanation of a stock for a scan date, by default that of the latest scan."""
+        name = canonical_ticker(ticker)
+        with closing(AppStore(settings.storage.app_db)) as scans:
+            run = scans.find_run(scan_date)
+            if run is None:
+                raise HTTPException(404, _no_scan_of(scan_date) if scan_date else _NO_SCAN)
+            if not scans.has_stock(run.id, name):
+                raise HTTPException(404, f"{name} is not in the scan of {run.scan_date}.")
+        with closing(ExplanationStore(settings.storage.app_db)) as store:
+            record = store.newest_explanation(name, run.scan_date) or store.newest_record(
+                name, run.scan_date
+            )
+        return convert.explanation_response(name, run.scan_date, record, settings)
+
     @router.get("/company/status")
     def company_status() -> CompanyStatusResponse:
         """Return how complete and how old the stored company figures are."""
@@ -141,3 +166,7 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
         raise HTTPException(404, f"There is no /api/{path}.")
 
     return router
+
+
+def _no_scan_of(scan_date: date) -> str:
+    return f"No scan is stored for {scan_date}."

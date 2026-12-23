@@ -204,6 +204,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stocks/{ticker}/explanation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock Explanation
+         * @description Return the explanation of a stock for a scan date, by default that of the latest scan.
+         */
+        get: operations["stock_explanation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/company/status": {
         parameters: {
             query?: never;
@@ -228,6 +248,28 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdjustedRatingOut
+         * @description A buy rating with the news adjustment. `color` belongs to `final`.
+         */
+        AdjustedRatingOut: {
+            /** Base */
+            base: number;
+            /** Adjustment */
+            adjustment: number;
+            /** Final */
+            final: number;
+            /** Color */
+            color: string;
+        };
+        /**
+         * AdjustedRatingsOut
+         * @description Both adjusted buy ratings of a stock, by the id of the variant.
+         */
+        AdjustedRatingsOut: {
+            all_groups: components["schemas"]["AdjustedRatingOut"];
+            best_entry: components["schemas"]["AdjustedRatingOut"];
+        };
         /**
          * BacktestDefinitionOut
          * @description What a backtest was made with. Horizons are in sessions, `band_width` in points.
@@ -307,6 +349,22 @@ export interface components {
             close: number;
             /** Volume */
             volume: number | null;
+        };
+        /**
+         * BaseRateOut
+         * @description How often past cases went the way of an outlook, in percent.
+         *
+         *     `past_days` names the signal groups of these cases, or all stock-days if `fallback`.
+         */
+        BaseRateOut: {
+            /** Percent */
+            percent: number;
+            /** Cases */
+            cases: number;
+            /** Past Days */
+            past_days: string;
+            /** Fallback */
+            fallback: boolean;
         };
         /**
          * BuyRatingInfo
@@ -447,6 +505,12 @@ export interface components {
          */
         DetailKind: "price" | "number" | "flag";
         /**
+         * Direction
+         * @description Where the close at the end of the horizon is expected, against today's close.
+         * @enum {string}
+         */
+        Direction: "above" | "below";
+        /**
          * EarningsOut
          * @description The next earnings report after the scan date; `date` is null if none is known.
          *
@@ -495,6 +559,133 @@ export interface components {
             close: number | null;
             /** Reasons */
             reasons: string[];
+        };
+        /**
+         * ExplainedInvalidationOut
+         * @description What is written about the invalidation level, and the level as it was then.
+         *
+         *     `sentence` says what the level means. It and `level` are null without a level.
+         */
+        ExplainedInvalidationOut: {
+            /** Text */
+            text: string;
+            /** Sentence */
+            sentence: string | null;
+            level: components["schemas"]["InvalidationLevelOut"] | null;
+        };
+        /**
+         * ExplainedNewsOut
+         * @description What the news says; `relevant` is false if none of it is about the company.
+         */
+        ExplainedNewsOut: {
+            /** Relevant */
+            relevant: boolean;
+            /** Summary */
+            summary: string;
+            /** Claims */
+            claims: components["schemas"]["NewsClaimOut"][];
+        };
+        /**
+         * ExplanationInfo
+         * @description The fixed texts around the written explanations.
+         *
+         *     `flag` and `sample_flag` mark a stock whose explanation is by the AI model or a sample.
+         *     `no_adjustment` is for a news adjustment of 0 points.
+         */
+        ExplanationInfo: {
+            /** Name */
+            name: string;
+            /** Sample Notice */
+            sample_notice: string;
+            flag: components["schemas"]["FlagInfo"];
+            sample_flag: components["schemas"]["FlagInfo"];
+            /** Why */
+            why: string;
+            /** Outlook */
+            outlook: string;
+            /** Risks */
+            risks: string;
+            base_rate: components["schemas"]["DescribedName"];
+            news_adjustment: components["schemas"]["DescribedName"];
+            /** No Adjustment */
+            no_adjustment: string;
+        };
+        /**
+         * ExplanationOut
+         * @description A written explanation and who wrote it.
+         *
+         *     The texts of a sample come without the marker they are stored with, so whoever shows any
+         *     of them must show `sample_notice`; it is null for the AI model. `model` is the name of the
+         *     model that was asked for (null for a sample) and `answered_by` the id of the one that
+         *     answered. `written_by` says it in words.
+         */
+        ExplanationOut: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string | null;
+            /** Answered By */
+            answered_by: string | null;
+            /** Written By */
+            written_by: string;
+            /** Is Sample */
+            is_sample: boolean;
+            /** Sample Notice */
+            sample_notice: string | null;
+            /** Why Now */
+            why_now: string;
+            /** Company Quality */
+            company_quality: string;
+            /** What To Expect */
+            what_to_expect: string;
+            outlook: components["schemas"]["OutlookOut"];
+            /** Risks */
+            risks: string[];
+            invalidation: components["schemas"]["ExplainedInvalidationOut"];
+            news: components["schemas"]["ExplainedNewsOut"];
+            news_adjustment: components["schemas"]["NewsAdjustmentOut"];
+            ratings: components["schemas"]["AdjustedRatingsOut"];
+        };
+        /**
+         * ExplanationResponse
+         * @description The newest explanation of a stock for a scan date, if there is one.
+         *
+         *     `explanation` is set if `state` is `written`. Otherwise `message` says why there is none.
+         *     `created_at` is when it was asked for; null if it never was.
+         */
+        ExplanationResponse: {
+            /** Ticker */
+            ticker: string;
+            /**
+             * Scan Date
+             * Format: date
+             */
+            scan_date: string;
+            state: components["schemas"]["ExplanationState"];
+            /** Message */
+            message: string | null;
+            /** Created At */
+            created_at: string | null;
+            explanation: components["schemas"]["ExplanationOut"] | null;
+        };
+        /**
+         * ExplanationState
+         * @description Whether a stock has an explanation.
+         * @enum {string}
+         */
+        ExplanationState: "written" | "failed" | "none";
+        /**
+         * ExplanationSummaryOut
+         * @description What the list says about the explanation of a stock, which has its own endpoint.
+         *
+         *     `state` is never `none` here. `points` is the news adjustment; null after a failure.
+         */
+        ExplanationSummaryOut: {
+            state: components["schemas"]["ExplanationState"];
+            /** Is Sample */
+            is_sample: boolean;
+            /** Points */
+            points: number | null;
         };
         /**
          * FigureInfo
@@ -574,6 +765,28 @@ export interface components {
             version: string;
         };
         /**
+         * InvalidationInfo
+         * @description What the invalidation level is; `none` is for a stock without one.
+         */
+        InvalidationInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** None */
+            none: string;
+        };
+        /**
+         * InvalidationLevelOut
+         * @description The price below which a setup has failed, and the name of what it is taken from.
+         */
+        InvalidationLevelOut: {
+            /** Price */
+            price: number;
+            /** Name */
+            name: string;
+        };
+        /**
          * JobPhase
          * @description What a running pipeline is doing, in this order.
          * @enum {string}
@@ -648,6 +861,8 @@ export interface components {
             /** Figure Scopes */
             figure_scopes: components["schemas"]["NamedItem"][];
             earnings_flag: components["schemas"]["FlagInfo"];
+            invalidation: components["schemas"]["InvalidationInfo"];
+            explanation: components["schemas"]["ExplanationInfo"];
             /** News */
             news: string;
             /** News Shown */
@@ -689,6 +904,27 @@ export interface components {
             name: string;
         };
         /**
+         * NewsAdjustmentOut
+         * @description The points that the news adds to both buy ratings; `source` is null for 0 points.
+         */
+        NewsAdjustmentOut: {
+            /** Points */
+            points: number;
+            /** Reason */
+            reason: string;
+            source: components["schemas"]["NewsSourceOut"] | null;
+        };
+        /**
+         * NewsClaimOut
+         * @description One statement about the news with the items it rests on.
+         */
+        NewsClaimOut: {
+            /** Text */
+            text: string;
+            /** Sources */
+            sources: components["schemas"]["NewsSourceOut"][];
+        };
+        /**
          * NewsItemOut
          * @description A news item. `link` is null if the source gave no web address.
          */
@@ -718,6 +954,44 @@ export interface components {
             total: number;
             /** Items */
             items: components["schemas"]["NewsItemOut"][];
+        };
+        /**
+         * NewsSourceOut
+         * @description A news item that a statement relies on. `link` is null if it has no web address.
+         */
+        NewsSourceOut: {
+            /** Headline */
+            headline: string;
+            /** Source */
+            source: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Link */
+            link: string | null;
+        };
+        /**
+         * OutlookOut
+         * @description An outlook as a sentence and in its parts.
+         *
+         *     `base_rate_text` goes behind the name of the base rate. `base_rate` is null if the
+         *     backtest has too few cases; the text says so.
+         */
+        OutlookOut: {
+            /** Sentence */
+            sentence: string;
+            direction: components["schemas"]["Direction"];
+            /** Probability Percent */
+            probability_percent: number;
+            /** Horizon Sessions */
+            horizon_sessions: number;
+            /** Base Rate Text */
+            base_rate_text: string;
+            base_rate: components["schemas"]["BaseRateOut"] | null;
+            /** Difference From Base Rate */
+            difference_from_base_rate: string;
         };
         /**
          * QualityOut
@@ -895,6 +1169,8 @@ export interface components {
          *     its band in each timing rating, then its active signals. `quality` is null without
          *     usable company figures, `earnings` in scans stored before it was recorded.
          *     `timing_only_reason` is a sentence for stocks without a quality rating, else null.
+         *     `invalidation` is null without a support below the close, `explanation` if none was ever
+         *     asked for.
          */
         ScanRowOut: {
             /** Ticker */
@@ -922,6 +1198,8 @@ export interface components {
             /** Timing Only Reason */
             timing_only_reason: string | null;
             earnings: components["schemas"]["EarningsOut"] | null;
+            invalidation: components["schemas"]["InvalidationLevelOut"] | null;
+            explanation: components["schemas"]["ExplanationSummaryOut"] | null;
         };
         /**
          * ScanRunOut
@@ -975,6 +1253,8 @@ export interface components {
             warning: string | null;
             /** Notices */
             notices: string[];
+            /** Explanations */
+            explanations: string | null;
             /** Error */
             error: string | null;
             /** Started At */
@@ -1416,6 +1696,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NewsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stock_explanation: {
+        parameters: {
+            query?: {
+                scan_date?: string | null;
+            };
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExplanationResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation Error */

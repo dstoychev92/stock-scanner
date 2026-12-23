@@ -14,6 +14,8 @@ from stock_scanner.backtest.subjects import SubjectKind
 from stock_scanner.backtest.validation import CheckOutcome, Verdict
 from stock_scanner.company.figures import FigureScope, FigureUnit
 from stock_scanner.config import ChartInterval, ChartRangeId
+from stock_scanner.explain.explanation import ExplanationState
+from stock_scanner.explain.schema import Direction
 from stock_scanner.jobs import JobState
 from stock_scanner.market_conditions import FigureKind
 from stock_scanner.pipeline import JobPhase
@@ -128,6 +130,31 @@ class BuyRatingInfo(DescribedName):
     check_scope: str
 
 
+class InvalidationInfo(DescribedName):
+    """What the invalidation level is; `none` is for a stock without one."""
+
+    none: str
+
+
+class ExplanationInfo(BaseModel):
+    """The fixed texts around the written explanations.
+
+    `flag` and `sample_flag` mark a stock whose explanation is by the AI model or a sample.
+    `no_adjustment` is for a news adjustment of 0 points.
+    """
+
+    name: str
+    sample_notice: str
+    flag: FlagInfo
+    sample_flag: FlagInfo
+    why: str
+    outlook: str
+    risks: str
+    base_rate: DescribedName
+    news_adjustment: DescribedName
+    no_adjustment: str
+
+
 class DetailInfo(BaseModel):
     """A value behind the signals, in the `details` of a stock."""
 
@@ -154,6 +181,8 @@ class MetaResponse(BaseModel):
     company_figures: list[CompanyFigureInfo]
     figure_scopes: list[NamedItem]
     earnings_flag: FlagInfo
+    invalidation: InvalidationInfo
+    explanation: ExplanationInfo
     news: str
     news_shown: int
     signal_groups: list[SignalGroupInfo]
@@ -378,6 +407,24 @@ class EarningsOut(BaseModel):
     soon: bool
 
 
+class InvalidationLevelOut(BaseModel):
+    """The price below which a setup has failed, and the name of what it is taken from."""
+
+    price: float
+    name: str
+
+
+class ExplanationSummaryOut(BaseModel):
+    """What the list says about the explanation of a stock, which has its own endpoint.
+
+    `state` is never `none` here. `points` is the news adjustment; null after a failure.
+    """
+
+    state: ExplanationState
+    is_sample: bool
+    points: int | None
+
+
 class RatingsOut(BaseModel):
     """Both ratings of a stock, by the id of the variant."""
 
@@ -392,6 +439,8 @@ class ScanRowOut(BaseModel):
     its band in each timing rating, then its active signals. `quality` is null without
     usable company figures, `earnings` in scans stored before it was recorded.
     `timing_only_reason` is a sentence for stocks without a quality rating, else null.
+    `invalidation` is null without a support below the close, `explanation` if none was ever
+    asked for.
     """
 
     ticker: str
@@ -406,6 +455,8 @@ class ScanRowOut(BaseModel):
     quality: QualityOut | None
     timing_only_reason: str | None
     earnings: EarningsOut | None
+    invalidation: InvalidationLevelOut | None
+    explanation: ExplanationSummaryOut | None
 
 
 class ExcludedStockOut(BaseModel):
@@ -471,6 +522,7 @@ class ScanStatusResponse(BaseModel):
     backtest_run_id: int | None
     warning: str | None
     notices: list[str]
+    explanations: str | None
     error: str | None
     started_at: datetime | None
     finished_at: datetime | None
@@ -495,6 +547,137 @@ class NewsResponse(BaseModel):
     ticker: str
     total: int
     items: list[NewsItemOut]
+
+
+# Written explanations
+
+
+class NewsSourceOut(BaseModel):
+    """A news item that a statement relies on. `link` is null if it has no web address."""
+
+    headline: str
+    source: str
+    date: date
+    link: str | None
+
+
+class NewsClaimOut(BaseModel):
+    """One statement about the news with the items it rests on."""
+
+    text: str
+    sources: list[NewsSourceOut]
+
+
+class ExplainedNewsOut(BaseModel):
+    """What the news says; `relevant` is false if none of it is about the company."""
+
+    relevant: bool
+    summary: str
+    claims: list[NewsClaimOut]
+
+
+class NewsAdjustmentOut(BaseModel):
+    """The points that the news adds to both buy ratings; `source` is null for 0 points."""
+
+    points: int
+    reason: str
+    source: NewsSourceOut | None
+
+
+class BaseRateOut(BaseModel):
+    """How often past cases went the way of an outlook, in percent.
+
+    `past_days` names the signal groups of these cases, or all stock-days if `fallback`.
+    """
+
+    percent: float
+    cases: int
+    past_days: str
+    fallback: bool
+
+
+class OutlookOut(BaseModel):
+    """An outlook as a sentence and in its parts.
+
+    `base_rate_text` goes behind the name of the base rate. `base_rate` is null if the
+    backtest has too few cases; the text says so.
+    """
+
+    sentence: str
+    direction: Direction
+    probability_percent: int
+    horizon_sessions: int
+    base_rate_text: str
+    base_rate: BaseRateOut | None
+    difference_from_base_rate: str
+
+
+class ExplainedInvalidationOut(BaseModel):
+    """What is written about the invalidation level, and the level as it was then.
+
+    `sentence` says what the level means. It and `level` are null without a level.
+    """
+
+    text: str
+    sentence: str | None
+    level: InvalidationLevelOut | None
+
+
+class AdjustedRatingOut(BaseModel):
+    """A buy rating with the news adjustment. `color` belongs to `final`."""
+
+    base: float
+    adjustment: int
+    final: float
+    color: str
+
+
+class AdjustedRatingsOut(BaseModel):
+    """Both adjusted buy ratings of a stock, by the id of the variant."""
+
+    all_groups: AdjustedRatingOut
+    best_entry: AdjustedRatingOut
+
+
+class ExplanationOut(BaseModel):
+    """A written explanation and who wrote it.
+
+    The texts of a sample come without the marker they are stored with, so whoever shows any
+    of them must show `sample_notice`; it is null for the AI model. `model` is the name of the
+    model that was asked for (null for a sample) and `answered_by` the id of the one that
+    answered. `written_by` says it in words.
+    """
+
+    provider: str
+    model: str | None
+    answered_by: str | None
+    written_by: str
+    is_sample: bool
+    sample_notice: str | None
+    why_now: str
+    company_quality: str
+    what_to_expect: str
+    outlook: OutlookOut
+    risks: list[str]
+    invalidation: ExplainedInvalidationOut
+    news: ExplainedNewsOut
+    news_adjustment: NewsAdjustmentOut
+    ratings: AdjustedRatingsOut
+
+
+class ExplanationResponse(BaseModel):
+    """The newest explanation of a stock for a scan date, if there is one.
+
+    `explanation` is set if `state` is `written`. Otherwise `message` says why there is none.
+    `created_at` is when it was asked for; null if it never was.
+    """
+
+    ticker: str
+    scan_date: date
+    state: ExplanationState
+    message: str | None
+    created_at: AwareDatetime | None
+    explanation: ExplanationOut | None
 
 
 class CompanyStatusResponse(BaseModel):
