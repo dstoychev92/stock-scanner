@@ -11,9 +11,9 @@ not connect to a broker and places no orders.
 ## Status
 
 In development, built in stages, one pull request per stage.
-[PROGRESS.md](PROGRESS.md) records what is done and what comes next. Stages 1 to 4
-(prices, signals and ratings, backtest, company data) are done; stage 5 (written explanations) is
-in progress.
+[PROGRESS.md](PROGRESS.md) records what is done and what comes next. Stages 1 to 5
+(prices, signals and ratings, backtest, company data, written explanations) are done; stage 6
+(history log and track record) is in progress.
 
 ## Quick start
 
@@ -62,4 +62,13 @@ or `AI` to read its explanation; the filter "With explanation" lists only these 
 uv run python -m stock_scanner.cli explain run                   # write the missing ones for the latest scan
 uv run python -m stock_scanner.cli explain show --tickers "AAPL" # read one
 uv run python -m stock_scanner.cli explain status                # who writes them and what they cost
+```
+
+Every `scan run` also logs what the app said about its top stocks, and fills in what the price
+did 5, 20 and 60 sessions later. Entries are never changed or deleted.
+
+```
+uv run python -m stock_scanner.cli history show --tickers "AAPL" # what was said, and what happened
+uv run python -m stock_scanner.cli history status                # how much is logged, what is awaited
+uv run python -m stock_scanner.cli track show                    # how good the outlooks were
 ```

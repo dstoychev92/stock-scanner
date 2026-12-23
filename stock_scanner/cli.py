@@ -77,17 +77,32 @@ from stock_scanner.explain.texts import (
     outlook_text,
     usd,
 )
+from stock_scanner.history.entry import LogEntry, Track
+from stock_scanner.history.fill import FillReport
+from stock_scanner.history.outcomes import Outcome
+from stock_scanner.history.record import LogReport
+from stock_scanner.history.status import history_status
+from stock_scanner.history.texts import (
+    NOT_WRITTEN_TEXT,
+    WAITING_TEXT,
+    exclusion_text,
+    outcome_text,
+)
 from stock_scanner.logging_setup import setup_logging
+from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.numeric import rounded
 from stock_scanner.pipeline import (
     PHASE_NAMES,
     JobPhase,
     PipelineObserver,
+    awaited_history,
     backtest_cached_prices,
     explain_scan,
+    fill_history,
     make_company_provider,
     make_price_provider,
     preset_tickers,
+    record_history,
     run_pipeline,
     study_weights,
     update_price_cache,
@@ -111,7 +126,26 @@ from stock_scanner.signals.engine import UniverseSignals, compute_universe_signa
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
+from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, BUY_RATING_NAME, EARNINGS_FLAG, QUALITY_NAME
+from stock_scanner.track_record.figures import ForecastFigures
+from stock_scanner.track_record.record import AdjustmentRecord, TrackRecord, track_record
+from stock_scanner.track_record.texts import (
+    ADJUSTMENT_GROUP_NAMES,
+    ADJUSTMENT_NAME,
+    BASE_RATE_ALONE_NAME,
+    BASE_RATE_FORECAST_NAME,
+    BASE_RATE_FORECAST_TEXT,
+    CORRELATION_TEXT,
+    FIGURE_TEXTS,
+    MODEL_FORECAST_NAME,
+    TRACK_RECORD_NOTES,
+    band_name,
+    counts_text,
+    few_cases_text,
+    horizon_name,
+    model_name,
+)
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
@@ -132,7 +166,8 @@ def make_member_list_source(settings: Settings) -> MemberListSource:
 def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
     groups = parser.add_subparsers(
-        required=True, metavar="{prices,universe,signals,scan,backtest,company,explain,app,api}"
+        required=True,
+        metavar="{prices,universe,signals,scan,backtest,company,explain,history,track,app,api}",
     )
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
@@ -159,7 +194,7 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     run = scan.add_parser(
         "run",
         help="update prices, rate all stocks, store the result, update company data, "
-        "write explanations",
+        "write explanations, record the history",
     )
     run.add_argument("--preset", choices=sorted(settings.universe.presets))
     run.add_argument("--no-update", action="store_true", help="use the cached prices as they are")
@@ -245,6 +280,21 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     read.set_defaults(command=_explain_show)
     spent = explains.add_parser("status", help="show who writes them and what they cost")
     spent.set_defaults(command=_explain_status)
+
+    history = groups.add_parser("history", help="what was said about the top stocks and after")
+    histories = history.add_subparsers(required=True)
+    log = histories.add_parser("log", help="log the latest stored scan and fill in outcomes")
+    log.set_defaults(command=_history_log)
+    past = histories.add_parser("show", help="show the entries of some stocks, newest first")
+    past.add_argument("--tickers", required=True, help="tickers to show: A,B,C")
+    past.set_defaults(command=_history_show)
+    state = histories.add_parser("status", help="show how much is logged and what is awaited")
+    state.set_defaults(command=_history_status)
+
+    track = groups.add_parser("track", help="how good the outlooks were")
+    tracks = track.add_subparsers(required=True)
+    record = tracks.add_parser("show", help="show the track record")
+    record.set_defaults(command=_track_show)
 
     app = groups.add_parser("app", help="start the app and open it in the browser")
     app.add_argument("--port", type=int, default=settings.app.port)
@@ -421,6 +471,10 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
         print("No explanations were written (--no-explain).")
     elif outcome.explanations is not None:
         _print_explain_report(outcome.explanations)
+    if outcome.logged is not None:
+        _print_log_report(outcome.logged)
+    if outcome.outcomes is not None:
+        _print_fill_report(outcome.outcomes)
     # After an unsuccessful update the exit code tells a scheduler to try again.
     return 1 if outcome.update is not None and outcome.update.unsuccessful else 0
 
@@ -1199,6 +1253,213 @@ def _explain_status(settings: Settings, options: argparse.Namespace) -> int:
             f"{total.usage.output_tokens:>7,} out, {usd(total.cost_usd)}"
         )
     return 0
+
+
+def _history_log(settings: Settings, options: argparse.Namespace) -> int:
+    with closing(AppStore(settings.storage.app_db)) as store:
+        run, scan = store.find_run(), store.latest_scan()
+    if run is None or scan is None:
+        print("No stored scan to log. Run 'scan run'.")
+        return 1
+    _print_log_report(record_history(settings, scan, run.id))
+    _print_fill_report(fill_history(settings, awaited_history(settings)))
+    return 0
+
+
+def _print_log_report(report: LogReport) -> None:
+    print(
+        f"History log, scan of {report.scan_date}: {report.added} entries added for "
+        f"{report.top} top stocks and {report.tracked} tracked since an earlier day"
+    )
+
+
+def _print_fill_report(report: FillReport) -> None:
+    print(f"Outcomes filled in: {report.known}, will stay unknown: {report.unavailable}")
+
+
+def _history_show(settings: Settings, options: argparse.Namespace) -> int:
+    shown = 0
+    with closing(HistoryStore(settings.storage.app_db)) as store:
+        for ticker in unique_tickers(options.tickers.split(",")):
+            entries = store.entries(ticker)
+            if not entries:
+                print(f"{ticker}: nothing is logged")
+                continue
+            shown += 1
+            print(f"{ticker}: {entries[0].name} ({entries[0].sector}), entries: {len(entries)}")
+            outcomes = {(entry.scan_date, entry.horizon): entry for entry in store.outcomes(ticker)}
+            for entry in entries:
+                _print_entry(entry, outcomes, settings.backtest.horizons)
+    return 0 if shown else 1
+
+
+def _print_entry(
+    entry: LogEntry, outcomes: Mapping[tuple[date, int], Outcome], horizons: Sequence[int]
+) -> None:
+    group = "top stock" if entry.top_group else "tracked"
+    close = "no close" if entry.close is None else f"close {rounded(entry.close, 2):,.2f}"
+    print(f"\n{entry.scan_date}  {group}, {close}, logged {entry.logged_at:%Y-%m-%d %H:%M} UTC")
+    for reason in entry.exclusion_reasons:
+        print(f"  Not rated: {exclusion_text(reason)}")
+    for variant, rating in entry.ratings.items():
+        news = "none" if entry.adjustment is None else f"{entry.adjustment:+d}" if entry.adjustment else "0"
+        print(
+            f"  {BUY_RATING_NAME}, {VARIANTS[TimingVariant(variant)].name}: "
+            f"base {rounded(rating.base, 1):.1f}, news {news}, final {rounded(rating.final, 1):.1f}"
+        )
+    if entry.ratings:
+        print(f"  Active signals: {' '.join(entry.signals) or 'none'}")
+        _print_past_outlook(entry)
+    for horizon in horizons:
+        outcome = outcomes.get((entry.scan_date, horizon))
+        text = WAITING_TEXT if outcome is None else outcome_text(outcome)
+        print(f"  After {horizon} sessions: {text}")
+
+
+def _print_past_outlook(entry: LogEntry) -> None:
+    written = entry.explanation
+    if written is None:
+        print(f"  {NOT_WRITTEN_TEXT}")
+        return
+    if written.is_sample:
+        print(f"  *** SAMPLE. {SAMPLE_MARKER} ***")
+    print(f"  {OUTLOOK_TITLE} by {written.answered_by}: {outlook_text(written.content.outlook)}")
+    print(f"  {BASE_RATE_NAME}: {base_rate_text(written.content.outlook)}")
+
+
+def _history_status(settings: Settings, options: argparse.Namespace) -> int:
+    with closing(HistoryStore(settings.storage.app_db)) as store:
+        status = history_status(store, settings, MarketCalendar(settings.market))
+    print(f"Entries in the history log: {status.entries}")
+    if status.scan_date is None:
+        return 0
+    print(f"Newest scan date: {status.scan_date}")
+    print(f"  top stocks:                    {status.top}")
+    print(f"  tracked since an earlier day:  {status.tracked}")
+    print("Outcomes, one per stock and scan date:")
+    for entry in status.horizons:
+        due = "" if entry.next_due is None else f", the next is decided on {entry.next_due}"
+        print(
+            f"  after {entry.horizon:>3} sessions: {entry.known} filled in, {entry.unavailable} "
+            f"will stay unknown, {entry.waiting} waiting{due}"
+        )
+    return 0
+
+
+def _track_show(settings: Settings, options: argparse.Namespace) -> int:
+    calendar = MarketCalendar(settings.market)
+    with closing(HistoryStore(settings.storage.app_db)) as store:
+        record = track_record(
+            store.explained_entries(Track.MAIN), store.outcomes(), settings, calendar.session_after
+        )
+    print("Outlooks of AI models")
+    for counts in record.outlook_counts:
+        print(f"  {horizon_name(counts.horizon):<13} {counts_text(counts)}")
+    print("Base rates of all logged explanations")
+    for counts in record.base_rate_counts:
+        print(f"  {horizon_name(counts.horizon):<13} {counts_text(counts)}")
+    _print_track_figures(record, settings)
+    _print_adjustments(record.adjustment, record.min_cases)
+    print()
+    for name, meaning in FIGURE_TEXTS.values():
+        print(f"{name}: {meaning}")
+    print(f"{BASE_RATE_NAME}: {BASE_RATE_FORECAST_TEXT}")
+    print()
+    for note in TRACK_RECORD_NOTES:
+        print(note)
+    return 0
+
+
+def _print_track_figures(record: TrackRecord, settings: Settings) -> None:
+    for model in (record.all_models, *record.models):
+        print(f"\n=== {model_name(model.model, settings)} ===")
+        for comparison in model.comparisons:
+            _print_forecasts(
+                horizon_name(comparison.horizon),
+                {
+                    MODEL_FORECAST_NAME: comparison.model,
+                    BASE_RATE_FORECAST_NAME: comparison.base_rate,
+                },
+                record.min_cases,
+            )
+    print(f"\n=== {BASE_RATE_ALONE_NAME} ===")
+    for entry in record.base_rate_alone:
+        _print_forecasts(
+            horizon_name(entry.horizon), {BASE_RATE_NAME: entry.figures}, record.min_cases
+        )
+
+
+def _print_forecasts(title: str, rows: Mapping[str, ForecastFigures], min_cases: int) -> None:
+    print(f"\n{title}")
+    if not any(figures.cases for figures in rows.values()):
+        print("  No outcome is known yet.")
+        return
+    columns = ("cases", "true_share", "mean_probability", "brier_score")
+    _print_table(
+        [FIGURE_TEXTS[name][0] for name in columns] + [""],
+        {
+            name: [
+                str(figures.cases),
+                _percent(figures.true_share),
+                _percent(figures.mean_probability),
+                "-" if figures.brier_score is None else f"{rounded(figures.brier_score, 3):.3f}",
+                _few(figures.enough_cases, min_cases),
+            ]
+            for name, figures in rows.items()
+        },
+    )
+    print(f"{FIGURE_TEXTS['bands'][0]}: share that came true, by stated probability")
+    _print_table(
+        ["Cases", "Came true", ""],
+        {
+            f"{name}, {band_name(band)}": [
+                str(band.cases),
+                _percent(band.true_share),
+                _few(band.enough_cases, min_cases),
+            ]
+            for name, figures in rows.items()
+            for band in figures.bands
+            if band.cases
+        },
+    )
+
+
+def _print_adjustments(record: AdjustmentRecord, min_cases: int) -> None:
+    print(f"\n=== {ADJUSTMENT_NAME}, returns after {horizon_name(record.horizon)} ===")
+    if not any(group.cases for group in record.groups):
+        print("No outcome is known yet.")
+        return
+    _print_table(
+        ["Cases", "Mean return", "Gains", ""],
+        {
+            ADJUSTMENT_GROUP_NAMES[group.sign]: [
+                str(group.cases),
+                "-"
+                if group.mean_return_percent is None
+                else _percent(group.mean_return_percent / 100, sign="+"),
+                _percent(group.gain_share),
+                _few(group.enough_cases, min_cases),
+            ]
+            for group in record.groups
+        },
+    )
+    print(CORRELATION_TEXT)
+    _print_table(
+        ["Cases", "Base", "Final", ""],
+        {
+            VARIANTS[TimingVariant(entry.variant)].name: [
+                str(entry.cases),
+                _correlation(entry.base),
+                _correlation(entry.final),
+                _few(entry.enough_cases, min_cases),
+            ]
+            for entry in record.correlations
+        },
+    )
+
+
+def _few(enough: bool, min_cases: int) -> str:
+    return "" if enough else few_cases_text(min_cases)
 
 
 def _app(settings: Settings, options: argparse.Namespace) -> int:

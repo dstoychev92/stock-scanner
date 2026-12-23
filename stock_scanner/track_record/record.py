@@ -1,0 +1,213 @@
+"""Puts the track record together from the log and the outcomes. Reads and stores nothing."""
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from stock_scanner.config import Settings
+from stock_scanner.history.entry import LogEntry
+from stock_scanner.history.outcomes import Outcome
+from stock_scanner.rating import TimingVariant
+from stock_scanner.track_record.cases import (
+    OutcomeKey,
+    OutlookCounts,
+    SessionAfter,
+    base_rate_forecast,
+    base_rate_outlooks,
+    count_outlooks,
+    known_returns,
+    model_forecast,
+    model_of,
+    model_outlooks,
+    outlook_horizon,
+    scored,
+)
+from stock_scanner.track_record.figures import (
+    AdjustedCase,
+    AdjustmentGroup,
+    ForecastFigures,
+    RatingCorrelation,
+    adjustment_groups,
+    forecast_figures,
+    rating_correlations,
+)
+
+
+@dataclass(frozen=True)
+class OutlookComparison:
+    """The outlooks of a model and the base rate alone on the same cases.
+
+    Attributes:
+        horizon: Sessions of the outlooks; None for all horizons together.
+        model: The figures of the outlooks.
+        base_rate: Those of the base rates beside them. It has fewer cases if some outlooks
+            had no base rate.
+    """
+
+    horizon: int | None
+    model: ForecastFigures
+    base_rate: ForecastFigures
+
+
+@dataclass(frozen=True)
+class ModelRecord:
+    """The record of one model, or of all together: then `provider` and `model` are None.
+
+    `comparisons` has all horizons together first, then each.
+    """
+
+    provider: str | None
+    model: str | None
+    comparisons: tuple[OutlookComparison, ...]
+
+
+@dataclass(frozen=True)
+class HorizonFigures:
+    """The figures of the base rate alone for one horizon; None for all together."""
+
+    horizon: int | None
+    figures: ForecastFigures
+
+
+@dataclass(frozen=True)
+class AdjustmentRecord:
+    """What the news adjustments of all models were worth.
+
+    Attributes:
+        horizon: Sessions over which the returns are measured.
+        groups: The returns after adjustments below zero, of zero and above zero.
+        correlations: Per rating variant, whether the adjusted rating did better.
+    """
+
+    horizon: int
+    groups: tuple[AdjustmentGroup, ...]
+    correlations: tuple[RatingCorrelation, ...]
+
+
+@dataclass(frozen=True)
+class TrackRecord:
+    """How good the outlooks were.
+
+    Attributes:
+        all_models: The record of all AI models together. Samples never count.
+        models: The record of each model, by provider and id.
+        base_rate_alone: The base rates of every logged explanation, samples included,
+            because code computed them. All horizons together first, then each.
+        adjustment: The record of the news adjustments.
+        outlook_counts: How many outlooks of AI models are logged, scored and waiting: all
+            horizons together first, then each.
+        base_rate_counts: The same for the base rates.
+        min_cases: The number of cases from which figures are enough to judge by.
+    """
+
+    all_models: ModelRecord
+    models: tuple[ModelRecord, ...]
+    base_rate_alone: tuple[HorizonFigures, ...]
+    adjustment: AdjustmentRecord
+    outlook_counts: tuple[OutlookCounts, ...]
+    base_rate_counts: tuple[OutlookCounts, ...]
+    min_cases: int
+
+
+def track_record(
+    entries: Sequence[LogEntry],
+    outcomes: Iterable[Outcome],
+    settings: Settings,
+    session_after: SessionAfter,
+) -> TrackRecord:
+    """Compute the track record of one track.
+
+    Args:
+        entries: The entries with an explanation, in the order of the log.
+        outcomes: The stored outcomes.
+        settings: Application settings.
+        session_after: Returns the session a number of sessions after a date.
+    """
+    stored = {(entry.ticker, entry.scan_date, entry.horizon): entry for entry in outcomes}
+    returns = known_returns(stored.values())
+    outlooks, rated = model_outlooks(entries), base_rate_outlooks(entries)
+    horizons = settings.backtest.horizons
+    outlook_keys = [_key(entry, outlook_horizon(entry)) for entry in outlooks]
+    rates = {
+        _key(entry, rate.horizon): rate for entry in rated for rate in entry.explanation.base_rates
+    }
+    by_model = {
+        name: [entry for entry in outlooks if model_of(entry) == name]
+        for name in sorted({model_of(entry) for entry in outlooks})
+    }
+    return TrackRecord(
+        all_models=ModelRecord(None, None, _comparisons(outlooks, returns, settings)),
+        models=tuple(
+            ModelRecord(*name, _comparisons(own, returns, settings))
+            for name, own in by_model.items()
+        ),
+        base_rate_alone=tuple(
+            HorizonFigures(
+                horizon,
+                forecast_figures(
+                    [
+                        scored(base_rate_forecast(rate), returns[key])
+                        for key, rate in rates.items()
+                        if key in returns and horizon in (None, rate.horizon)
+                    ],
+                    settings.track_record,
+                ),
+            )
+            for horizon in (None, *horizons)
+        ),
+        adjustment=_adjustments(outlooks, returns, settings),
+        outlook_counts=tuple(count_outlooks(outlook_keys, stored, horizons, session_after)),
+        base_rate_counts=tuple(count_outlooks(list(rates), stored, horizons, session_after)),
+        min_cases=settings.track_record.min_cases,
+    )
+
+
+def _key(entry: LogEntry, horizon: int) -> OutcomeKey:
+    return entry.ticker, entry.scan_date, horizon
+
+
+def _comparisons(
+    outlooks: Sequence[LogEntry], returns: dict[OutcomeKey, float], settings: Settings
+) -> tuple[OutlookComparison, ...]:
+    comparisons = []
+    for horizon in (None, *settings.backtest.horizons):
+        cases = [
+            (entry, returns[key])
+            for entry in outlooks
+            if horizon in (None, outlook_horizon(entry))
+            and (key := _key(entry, outlook_horizon(entry))) in returns
+        ]
+        rates = [(entry.explanation.content.outlook.base_rate, change) for entry, change in cases]
+        comparisons.append(
+            OutlookComparison(
+                horizon,
+                forecast_figures(
+                    [scored(model_forecast(entry), change) for entry, change in cases],
+                    settings.track_record,
+                ),
+                forecast_figures(
+                    [scored(base_rate_forecast(rate), change) for rate, change in rates if rate],
+                    settings.track_record,
+                ),
+            )
+        )
+    return tuple(comparisons)
+
+
+def _adjustments(
+    outlooks: Sequence[LogEntry], returns: dict[OutcomeKey, float], settings: Settings
+) -> AdjustmentRecord:
+    horizon = settings.backtest.default_horizon
+    cases = [
+        AdjustedCase(
+            entry.adjustment,
+            returns[key],
+            {variant: (rating.base, rating.final) for variant, rating in entry.ratings.items()},
+        )
+        for entry in outlooks
+        if (key := _key(entry, horizon)) in returns
+    ]
+    return AdjustmentRecord(
+        horizon,
+        adjustment_groups(cases, settings.track_record),
+        rating_correlations(cases, [str(v) for v in TimingVariant], settings.track_record),
+    )
