@@ -13,6 +13,7 @@ from stock_scanner.api.server import serve
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.logging_setup import setup_logging
+from stock_scanner.numeric import rounded
 from stock_scanner.pipeline import (
     make_price_provider,
     preset_tickers,
@@ -288,7 +289,7 @@ def _scan_show(settings: Settings, options: argparse.Namespace) -> int:
 
 def _print_scan_header(result: ScanResult) -> None:
     market = result.market
-    score = "unknown" if market.score is None else f"{market.score:.0f} of 100"
+    score = "unknown" if market.score is None else f"{rounded(market.score):.0f} of 100"
     flag = {True: "yes", False: "no", None: "unknown"}[market.mkt]
     print(f"Scan date: {result.scan_date} (preset {result.preset})")
     print(f"Market conditions: {score}. {market.text}")
@@ -307,14 +308,13 @@ def _print_scan_table(result: ScanResult, sort: TimingVariant, top: int) -> None
         ratings = "  ".join(f"{_rating_text(row.ratings[v]):>14}" for v in TimingVariant)
         print(
             f"{ranks[row.ticker]:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
-            f"{row.close:>10,.2f}  {ratings}  {' '.join(row.signals)}"
+            f"{rounded(row.close, 2):>10,.2f}  {ratings}  {' '.join(row.signals)}"
         )
 
 
 def _rating_text(rating: StockRating) -> str:
-    # Adding zero turns a rounded -0.0 into 0.0.
-    change = "-" if rating.buy_change is None else f"{round(rating.buy_change, 1) + 0.0:+.1f}"
-    return f"{rating.buy:.1f} ({change})"
+    change = "-" if rating.buy_change is None else f"{rounded(rating.buy_change, 1):+.1f}"
+    return f"{rounded(rating.buy, 1):.1f} ({change})"
 
 
 def _app(settings: Settings, options: argparse.Namespace) -> int:

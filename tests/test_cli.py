@@ -264,6 +264,30 @@ def test_scan_show_sorts_by_either_rating(
 
 
 @pytest.mark.usefixtures("small_universe")
+def test_scan_show_rounds_halves_up(database: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    cli.main(["scan", "run"])
+    store = AppStore(database.parent / "app.sqlite")
+    stored = store.latest_scan()
+    assert stored is not None
+    first, *others = stored.rows
+    ratings = {
+        variant: replace(rating, buy=81.25, buy_change=change)
+        for (variant, rating), change in zip(first.ratings.items(), (6.25, -6.25), strict=True)
+    }
+    market = replace(stored.market, score=62.5)
+    rows = [replace(first, ratings=ratings), *others]
+    store.save_scan(replace(stored, rows=rows, market=market))
+    store.close()
+
+    capsys.readouterr()
+    cli.main(["scan", "show"])
+    output = capsys.readouterr().out
+    assert "81.3 (+6.3)" in output
+    assert "81.3 (-6.3)" in output
+    assert "Market conditions: 63 of 100" in output
+
+
+@pytest.mark.usefixtures("small_universe")
 def test_scan_run_without_an_update(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
