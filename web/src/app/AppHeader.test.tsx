@@ -54,12 +54,7 @@ it("shows the market conditions, the dates and the footer note", async () => {
   expect(screen.queryByRole("alert")).toBeNull()
 })
 
-it("is one row in a wide window", async () => {
-  vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("min-width"),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  }))
+it("has everything in one row", async () => {
   fakeApi()
   renderApp()
   const text = await screen.findByText(SCAN.market.text)
