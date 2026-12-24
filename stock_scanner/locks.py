@@ -9,7 +9,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-# Held by every run of the pipeline. A check on demand cannot start then.
+# Held by every run of the pipeline until its results are stored: not while it downloads company
+# profiles, its last phase. Runs share it. A check on demand cannot start while one holds it.
 PIPELINE_LOCK = "pipeline.lock"
 # Held by a check on demand, so that there is one at a time.
 CHECK_LOCK = "check.lock"

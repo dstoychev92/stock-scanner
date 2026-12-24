@@ -6,7 +6,7 @@ Used by the command line and by the web app's background job.
 import logging
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -166,6 +166,10 @@ def run_pipeline(
     them, because it records all of this. The company profiles come last: nothing else uses them,
     so nothing has to wait for their first download, which takes long too.
 
+    The run holds `PIPELINE_LOCK` until everything but the profiles is stored. A check on demand is
+    refused that long, because it reads what the run changes. It can go on beside the download of
+    the profiles, which changes nothing else.
+
     The databases are opened and closed here, so this can run in any thread.
 
     Args:
@@ -182,12 +186,13 @@ def run_pipeline(
     Raises:
         ScanError: If the cache does not hold what a scan needs.
     """
-    # Waits for a check on demand that is downloading, which takes seconds. Others are refused
-    # until this run is over.
+    run = _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now)
+    # Waits for a check on demand that is downloading, which takes seconds.
     with file_lock(settings.storage.lock_dir / PIPELINE_LOCK, shared=True):
-        return _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now).run(
-            provider, company, profiles, explain
-        )
+        result = run.run(provider, company, explain)
+    if profiles is None:
+        return result
+    return replace(result, notices=[*result.notices, *run.refresh_profiles(profiles)])
 
 
 class _PipelineRun:
@@ -214,9 +219,9 @@ class _PipelineRun:
         self,
         prices: PriceProvider | None,
         company: CompanyProviderFactory | None,
-        profiles: ProfileProviderFactory | None,
         explain: ModelFactory | None,
     ) -> PipelineResult:
+        """Do everything but the download of the company profiles."""
         update = None if prices is None else self._update_prices(prices)
         self._observer.phase_started(JobPhase.SCANNING)
         analysis = _analyse(self._settings, self._preset, self._directory)
@@ -243,19 +248,42 @@ class _PipelineRun:
         outcomes = self._fill_outcomes()
         explanations = None if explain is None else self._explain(scan, backtest, explain)
         logged = self._log(scan, run_id)
-        if profiles is not None:
-            self._refresh_profiles(profiles)
         return PipelineResult(
             run_id=run_id,
             scan=scan,
             backtest_run_id=backtest_run_id,
             backtest=backtest,
             update=update,
-            notices=self._notices,
+            notices=list(self._notices),
             explanations=explanations,
             outcomes=outcomes,
             logged=logged,
         )
+
+    def refresh_profiles(self, factory: ProfileProviderFactory) -> list[str]:
+        """Download the company profiles that are due, after `run`; return the new notices."""
+        settings = self._settings
+        members = list(self._sectors)
+        try:
+            with closing(ProfileStore(settings.storage.app_db)) as store:
+                if profile_coverage(store, members, settings, self._now()).due == 0:
+                    return []
+                self._observer.phase_started(JobPhase.REFRESHING_PROFILES)
+                report = refresh_profiles(
+                    members,
+                    factory(settings),
+                    store,
+                    settings.company,
+                    now=self._now,
+                    on_progress=self._observer.progress,
+                )
+            notice = refresh_notice(report, "company profiles")
+        except Exception as error:
+            # Everything that matters is stored by now.
+            logger.exception("Downloading company profiles failed")
+            notice = profiles_failed_text(_reason(error))
+        self._notice(notice)
+        return [] if notice is None else [notice]
 
     def _update_prices(self, provider: PriceProvider) -> UpdateReport:
         self._observer.phase_started(JobPhase.UPDATING_PRICES)
@@ -332,30 +360,6 @@ class _PipelineRun:
             )
         self._notice(refresh_notice(report))
         return report.fetched > 0
-
-    def _refresh_profiles(self, factory: ProfileProviderFactory) -> None:
-        """Download the company profiles that are due."""
-        settings = self._settings
-        members = list(self._sectors)
-        try:
-            with closing(ProfileStore(settings.storage.app_db)) as store:
-                if profile_coverage(store, members, settings, self._now()).due == 0:
-                    return
-                self._observer.phase_started(JobPhase.REFRESHING_PROFILES)
-                report = refresh_profiles(
-                    members,
-                    factory(settings),
-                    store,
-                    settings.company,
-                    now=self._now,
-                    on_progress=self._observer.progress,
-                )
-        except Exception as error:
-            # Everything that matters is stored by now.
-            logger.exception("Downloading company profiles failed")
-            self._notice(profiles_failed_text(_reason(error)))
-        else:
-            self._notice(refresh_notice(report, "company profiles"))
 
     def _explain(
         self, scan: ScanResult, backtest: BacktestResult, factory: ModelFactory

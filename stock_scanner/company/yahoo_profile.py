@@ -19,7 +19,11 @@ from stock_scanner.company.provider import (
     TemporaryCompanyDataError,
 )
 from stock_scanner.config import ProfileSettings, YFinanceSettings
-from stock_scanner.prices.yfinance_provider import configure_yfinance, to_yahoo_symbol
+from stock_scanner.prices.yfinance_provider import (
+    YFINANCE_LOCK,
+    configure_yfinance,
+    to_yahoo_symbol,
+)
 
 _NOT_FOUND = 404
 _USD = "USD"
@@ -78,8 +82,9 @@ class YahooProfileProvider:
     def _get_info(self, ticker: str) -> Mapping[str, object]:
         """Return everything that Yahoo says about a ticker, as yfinance names it."""
         try:
-            # A new object for every attempt, because it remembers that it has asked.
-            info = yfinance.Ticker(to_yahoo_symbol(ticker)).info
+            with YFINANCE_LOCK:
+                # A new object for every attempt, because it remembers that it has asked.
+                info = yfinance.Ticker(to_yahoo_symbol(ticker)).info
         except Exception as error:
             raise _translated(error) from error
         finally:

@@ -5,6 +5,7 @@ The answers have the names and types that yfinance 1.9.0 returned on 2026-12-24.
 
 import logging
 from collections import deque
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +20,7 @@ from stock_scanner.company.provider import (
 )
 from stock_scanner.company.yahoo_profile import YahooProfileProvider
 from stock_scanner.config import Settings
+from stock_scanner.prices.yfinance_provider import YFINANCE_LOCK, YFinanceProvider
 from tests.company_helpers import FakeClock
 
 BERKSHIRE = {
@@ -185,3 +187,31 @@ def test_yfinance_is_configured(small: Settings) -> None:
     assert small.prices.yfinance.cache_dir.is_dir()
     assert yfinance.config.debug.hide_exceptions is False
     assert logging.getLogger("yfinance").level == logging.WARNING
+
+
+def test_one_thread_uses_yfinance_at_a_time(
+    provider: YahooProfileProvider, small: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held: list[bool] = []
+
+    class Watched(FakeYahoo):
+        @property
+        def info(self) -> dict[str, object]:
+            held.append(YFINANCE_LOCK.locked())
+            return BERKSHIRE
+
+        def get_history_metadata(self) -> dict[str, object]:
+            held.append(YFINANCE_LOCK.locked())
+            return {"regularMarketPrice": 1.0, "regularMarketTime": 0}
+
+    def download(*_: object, **__: object) -> None:
+        held.append(YFINANCE_LOCK.locked())
+
+    monkeypatch.setattr(yfinance, "Ticker", Watched())
+    monkeypatch.setattr(yfinance, "download", download)
+    prices = YFinanceProvider(small.prices.yfinance)
+    provider.fetch_profile("A")
+    prices.fetch_quote("A")
+    prices.fetch_daily(["A"], date(2024, 6, 13), date(2024, 6, 14))
+    assert held == [True, True, True]
+    assert not YFINANCE_LOCK.locked()

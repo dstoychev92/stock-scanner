@@ -52,7 +52,7 @@ NO_SCAN_TEXT = (
 )
 SCAN_RUNNING_TEXT = (
     "A scan is running and changes the prices and ratings that a check rests on. Try again when "
-    "it has finished."
+    "it has finished or is downloading company profiles, its last step."
 )
 SWITCHED_OFF_TEXT = (
     "Nothing was written, because the written part is switched off in the settings "
