@@ -13,12 +13,13 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
-| 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, waiting for the user's approval. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
-| 7 to 14 | See "Build stages" in the brief | Not started |
+| 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
+| 7 | On-demand stock check | In progress (started 2026-12-24) |
+| 8 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: wait for the user's approval of stage 6, then stage 7 (on-demand
-stock check). Stage 7 calls the model for one stock on a click; under the rule
-below it can only be built with the sample model until the user allows real calls.
+Next step: stage 7 in two pull requests: 7a the reaction figures and the check
+itself (engine, storage, history log, commands), 7b the API and the screen. Real
+calls of the model stay off (rule below): checks are written by the sample model.
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -95,6 +96,47 @@ Design decisions taken by the lead for stage 6 (2026-12-24):
   alone is scored for every logged top stock and horizon, whoever wrote the text.
 - Figures from fewer than 30 cases are shown with their number of cases and
   marked as too few to conclude from, as the brief says for this page.
+
+Answers from the user for stage 7 (2026-12-24):
+
+- Reaction to a news day: the first figure is the return from the close before
+  the news to the close of the news session; the second is the return over the 3
+  sessions after that close (not the whole move from before the news).
+- While the market is open a check uses finished sessions only: signals, reaction
+  figures and the outlook are as of the last closed session. The price so far
+  today is shown beside them with its time; the model does not see it.
+
+Design decisions taken by the lead for stage 7 (2026-12-24):
+
+- A check is an explanation with three more parts. The model answers with every
+  field of an explanation (so the details panel of stage 8 can show a check as
+  the stock's explanation, and the history log stores its outlook like any
+  other) and adds: what happened (news by topic, items cited by id), how the
+  price reacted, what to watch next. The check has its own instructions with
+  their own version.
+- Any ticker the price source knows can be checked. A stock outside the preset
+  gets its prices, and with a Finnhub key its figures, earnings date and news,
+  downloaded on the click. A stock that fails the universe filters has no rating
+  and no base rate: its check shows the news and the reaction figures computed in
+  code and says why, and no model is called.
+- The stock's own data is fresh (to the last closed session). What needs the
+  whole market (market conditions, quality ranks, backtest statistics) comes from
+  the newest stored scan and backtest, each with its date.
+- The news session of an item is the first session that closes after it was
+  published. One row of figures per news session. A figure whose sessions are not
+  finished does not exist yet; it is never computed from part of a session.
+  Volume is compared with the mean of the 20 sessions before the news session.
+- The quote comes through the price source interface, is shown with its time and
+  is never stored in the price cache or given to the model.
+- A check is reused for `[check] cache_hours` while the last closed session is the
+  same. "Refresh" downloads again; if the input document is then identical to the
+  stored one, the stored answer is kept and no model is called.
+- Checks have their own daily cost limit, apart from that of the daily run, so
+  that neither can use up the other's. Provider, model and effort are those of
+  `[explain]`.
+- Every newly written check adds a row to the history log with the source "check
+  on demand". A checked stock is not tracked for 60 sessions because of that.
+  Which outlooks count for the track record is unchanged.
 
 Design decisions taken by the lead:
 
