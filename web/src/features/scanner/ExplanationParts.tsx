@@ -49,19 +49,18 @@ export function Risks({ explanation, meta }: PartProps) {
   )
 }
 
-/** The outlook with the base rate beside it. */
+/** The outlook with the base rate beside it, without a heading. */
 export function OutlookText({ explanation: { outlook }, meta }: PartProps) {
   const texts = meta.explanation
   return (
-    <div className="flex flex-col gap-1">
-      <h3 className="font-semibold">{texts.outlook}</h3>
+    <>
       <p className="text-sm font-semibold">{outlook.sentence}</p>
       <p className="tabular-nums">
         <Hint text={texts.base_rate.description}>{texts.base_rate.name}</Hint>:{" "}
         {outlook.base_rate_text}
       </p>
       <p>{outlook.difference_from_base_rate}</p>
-    </div>
+    </>
   )
 }
 
@@ -71,10 +70,7 @@ export function WrittenBy({
   createdAt,
 }: Pick<PartProps, "explanation"> & { createdAt: string | null }) {
   return (
-    <p
-      className="text-xs text-muted-foreground"
-      title={explanation.answered_by ?? undefined}
-    >
+    <span title={explanation.answered_by ?? undefined}>
       {explanation.written_by}
       {createdAt !== null && (
         <>
@@ -82,10 +78,11 @@ export function WrittenBy({
           on{" "}
           <time dateTime={createdAt} className="tabular-nums">
             {formatLocalTime(createdAt)}
-          </time>
+          </time>{" "}
+          (your time)
         </>
       )}
-    </p>
+    </span>
   )
 }
 
