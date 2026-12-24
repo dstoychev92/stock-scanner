@@ -213,9 +213,11 @@ timeout_seconds = 20
 # The calendar answers with at most this many entries and leaves out the earliest dates.
 # A full answer is asked for again in smaller pieces.
 calendar_max_entries = 1500
-# A news answer holds about this many items at most and leaves out the oldest. After a full
-# answer the older days are asked for again, with at most so many answers per stock.
-news_full_answer = 250
+# A news answer holds at most 250 items and leaves out the oldest. A cut-off answer can hold a
+# few less (249 and 247 were seen on 2026-12-24), so an answer with at least this many counts as
+# full. After a full answer the older days are asked for again, with at most so many answers per
+# stock.
+news_full_answer = 200
 news_max_calls = 20
 
 # The calendar of the whole market lists a company under one of its share classes.
