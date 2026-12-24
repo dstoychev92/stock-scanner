@@ -1,4 +1,7 @@
-"""Daily prices from Yahoo Finance. The only module that imports yfinance.
+"""Daily prices from Yahoo Finance.
+
+Beside this module, only `stock_scanner/company/yahoo_profile.py` uses yfinance. It shares the
+ticker form and the configuration defined here.
 
 `yfinance.download` never raises when a ticker fails. It returns no rows for the
 ticker and writes the reason to its log, as `['AAA', 'BBB']: SomeError('text')`.
@@ -52,18 +55,23 @@ def from_yahoo_symbol(symbol: str) -> str:
     return symbol.replace("-", ".")
 
 
+def configure_yfinance(settings: YFinanceSettings) -> None:
+    """Set yfinance's cache folder, log level and error reporting for the whole process."""
+    settings.cache_dir.mkdir(parents=True, exist_ok=True)
+    yfinance.set_tz_cache_location(str(settings.cache_dir))
+    # Otherwise a network error is logged as "possibly delisted".
+    yfinance.config.debug.hide_exceptions = False
+    # At DEBUG level yfinance stops downloading in parallel.
+    _yf_logger.setLevel(logging.WARNING)
+
+
 class YFinanceProvider:
     """Price provider backed by the unofficial yfinance package."""
 
     def __init__(self, settings: YFinanceSettings) -> None:
-        """Configure yfinance: cache folder, log level and error reporting."""
+        """Configure yfinance."""
         self._settings = settings
-        settings.cache_dir.mkdir(parents=True, exist_ok=True)
-        yfinance.set_tz_cache_location(str(settings.cache_dir))
-        # Otherwise a network error is logged as "possibly delisted".
-        yfinance.config.debug.hide_exceptions = False
-        # At DEBUG level yfinance stops downloading in parallel.
-        _yf_logger.setLevel(logging.WARNING)
+        configure_yfinance(settings)
 
     def fetch_daily(self, tickers: Sequence[str], start: date, end: date) -> PriceBatch:
         """Fetch daily bars for all tickers in one yfinance call (see `PriceProvider`)."""

@@ -1,10 +1,15 @@
-"""Keeps the stored company figures up to date while downloading as little as possible."""
+"""Keeps stored company data up to date while downloading as little as possible.
+
+`refresh_stale` has the rules, which the company figures here and the company profiles in
+`stock_scanner/company/profiles.py` share.
+"""
 
 import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from stock_scanner.company.figures import extract_figures, reporting_periods, trimmed
 from stock_scanner.company.provider import (
@@ -15,6 +20,7 @@ from stock_scanner.company.provider import (
 )
 from stock_scanner.config import CompanySettings
 from stock_scanner.storage.company_store import CompanySnapshot, CompanyStore
+from stock_scanner.storage.download_log import FetchFailure
 
 logger = logging.getLogger(__name__)
 
@@ -53,14 +59,30 @@ class FailureCounter:
         return None
 
 
+class DownloadRecord(Protocol):
+    """A store that knows when something was downloaded per ticker, and what failed."""
+
+    def last_fetches(self) -> dict[str, datetime]:
+        """Return when the last successful download of every ticker was."""
+        ...
+
+    def failures(self) -> dict[str, FetchFailure]:
+        """Return the tickers whose last download failed."""
+        ...
+
+    def add_failure(self, ticker: str, failed_at: datetime, reason: str) -> None:
+        """Record that a download failed."""
+        ...
+
+
 @dataclass(frozen=True)
 class RefreshReport:
     """Result of one run. Every requested ticker is counted once.
 
     Attributes:
         requested: Number of different tickers asked for.
-        up_to_date: Tickers whose figures are recent enough.
-        fetched: Tickers with a new snapshot.
+        up_to_date: Tickers whose stored data is recent enough.
+        fetched: Tickers with new data.
         failed: Failed tickers with the reason.
         not_attempted: Tickers that were not tried because the run was aborted.
         abort_reason: Why the run stopped early; None if it did not.
@@ -105,16 +127,60 @@ def refresh_figures(
         now: Returns the current time.
         on_progress: Called after every ticker with the finished and total tickers.
     """
+
+    def download(ticker: str, *, retry: bool) -> None:
+        store.add_snapshot(_download(ticker, provider, settings, now, retry=retry))
+
+    return refresh_stale(
+        "company figures",
+        tickers,
+        store,
+        download,
+        settings,
+        refresh_after_days=settings.refresh_after_days,
+        now=now,
+        on_progress=on_progress,
+    )
+
+
+def refresh_stale(
+    what: str,
+    tickers: Sequence[str],
+    record: DownloadRecord,
+    download: Callable[..., None],
+    settings: CompanySettings,
+    *,
+    refresh_after_days: int,
+    now: Clock,
+    on_progress: ProgressCallback | None = None,
+) -> RefreshReport:
+    """Download something for all tickers for which it is missing or old.
+
+    The order of the tickers, the single attempt and the end of a run are as `refresh_figures`
+    describes them.
+
+    Args:
+        what: What is downloaded, in the plural, for the log.
+        tickers: Canonical tickers; duplicates are ignored.
+        record: Knows the earlier downloads and keeps the failures.
+        download: Called as `download(ticker, retry=...)`: fetches and stores the data of one
+            ticker, or raises a `CompanyDataError`.
+        settings: When to give up, and when a ticker gets a single attempt.
+        refresh_after_days: Data at least this old is downloaded again.
+        now: Returns the current time.
+        on_progress: Called after every ticker with the finished and total tickers.
+    """
     started = time.monotonic()
+    title = what.capitalize()
     wanted = list(dict.fromkeys(tickers))
     hopeless = {
         ticker
-        for ticker, failure in store.failures().items()
+        for ticker, failure in record.failures().items()
         if failure.consecutive_failures >= settings.single_attempt_after_failures
     }
-    stale = _stale_tickers(wanted, store.last_fetches(), hopeless, settings, now())
+    stale = _stale_tickers(wanted, record.last_fetches(), hopeless, refresh_after_days, now())
     up_to_date = len(wanted) - len(stale)
-    logger.info("Company figures: %d tickers, %d up to date", len(wanted), up_to_date)
+    logger.info("%s: %d tickers, %d up to date", title, len(wanted), up_to_date)
 
     counter = FailureCounter(settings.max_consecutive_failures)
     failed: dict[str, str] = {}
@@ -122,17 +188,16 @@ def refresh_figures(
     abort_reason = None
     for ticker in stale:
         try:
-            snapshot = _download(ticker, provider, settings, now, retry=ticker not in hopeless)
+            download(ticker, retry=ticker not in hopeless)
         except KeyRefusedError as error:
             abort_reason = str(error)
             break
         except CompanyDataError as error:
             abort_reason = counter.failure(error)
-            logger.error("%s: no company figures, %s", ticker, error)
-            store.add_failure(ticker, now(), str(error))
+            logger.error("%s: no %s, %s", ticker, what, error)
+            record.add_failure(ticker, now(), str(error))
             failed[ticker] = str(error)
         else:
-            store.add_snapshot(snapshot)
             counter.success()
             fetched += 1
         if on_progress is not None:
@@ -150,23 +215,29 @@ def refresh_figures(
         duration_seconds=time.monotonic() - started,
     )
     if abort_reason is None:
-        logger.info("Company figures: %d fetched, %d failed", fetched, len(failed))
+        logger.info("%s: %d fetched, %d failed", title, fetched, len(failed))
     else:
-        logger.error("Company figures: aborted, %s", abort_reason)
+        logger.error("%s: aborted, %s", title, abort_reason)
     return report
+
+
+def is_due(fetched_at: datetime | None, refresh_after_days: int, moment: datetime) -> bool:
+    """Return whether something is to be downloaded: it never was, or too long ago."""
+    return fetched_at is None or moment - fetched_at >= timedelta(days=refresh_after_days)
 
 
 def _stale_tickers(
     tickers: Sequence[str],
     last_fetches: dict[str, datetime],
     hopeless: set[str],
-    settings: CompanySettings,
+    refresh_after_days: int,
     moment: datetime,
 ) -> list[str]:
     """Return the tickers to download in their order."""
-    limit = moment - timedelta(days=settings.refresh_after_days)
     never = datetime.min.replace(tzinfo=UTC)
-    stale = [ticker for ticker in tickers if last_fetches.get(ticker, never) <= limit]
+    stale = [
+        ticker for ticker in tickers if is_due(last_fetches.get(ticker), refresh_after_days, moment)
+    ]
     return sorted(stale, key=lambda ticker: (ticker in hopeless, last_fetches.get(ticker, never)))
 
 

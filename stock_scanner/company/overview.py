@@ -6,9 +6,11 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
 from stock_scanner.company.figures import FIGURES, PE_FIGURE, has_loss
+from stock_scanner.company.refresh import is_due
 from stock_scanner.config import Settings
 from stock_scanner.quality import CompanyQuality, DatedQuality, QualityForScan, rate_quality
-from stock_scanner.storage.company_store import CompanySnapshot, CompanyStore, FetchFailure
+from stock_scanner.storage.company_store import CompanySnapshot, CompanyStore
+from stock_scanner.storage.download_log import FetchFailure
 from stock_scanner.texts import (
     NO_FIGURES_TEXT,
     NO_WEIGHT_TEXT,
@@ -163,15 +165,15 @@ def figures_coverage(
     wanted = set(members)
     snapshots = [entry for entry in store.newest_snapshots().values() if entry.ticker in wanted]
     usable = [entry for entry in snapshots if _is_usable(entry, settings, moment)]
-    refresh_after = timedelta(days=settings.company.refresh_after_days)
-    fresh = sum(moment - entry.fetched_at < refresh_after for entry in snapshots)
+    refresh_after = settings.company.refresh_after_days
+    old = sum(is_due(entry.fetched_at, refresh_after, moment) for entry in snapshots)
     fetched = [entry.fetched_at for entry in snapshots]
     failures = [entry for entry in store.failures().values() if entry.ticker in wanted]
     return FiguresCoverage(
         members=len(wanted),
         with_figures=len(snapshots),
         usable=len(usable),
-        due=len(wanted) - fresh,
+        due=len(wanted) - len(snapshots) + old,
         oldest=min(fetched, default=None),
         newest=max(fetched, default=None),
         values={

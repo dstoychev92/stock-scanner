@@ -2,8 +2,8 @@
 
 Unlike the price cache, this file cannot be rebuilt by downloading again. `AppStore` holds
 the scans and backtests; in the same file, the company data belongs to `CompanyStore`, the
-written explanations to `ExplanationStore`, the checks on demand to `CheckStore` and the history
-log to `HistoryStore`.
+company profiles to `ProfileStore`, the written explanations to `ExplanationStore`, the checks on
+demand to `CheckStore` and the history log to `HistoryStore`.
 """
 
 import json
@@ -352,6 +352,33 @@ BEGIN SELECT RAISE(ABORT, 'checks are append-only'); END;
 ALTER TABLE history_log ADD COLUMN check_parts TEXT;
 ALTER TABLE history_log ADD COLUMN check_reactions TEXT;
 """,
+    # Company profiles (`ProfileStore`): what one download returned. Every part can be missing.
+    """
+CREATE TABLE company_profiles (
+    id INTEGER PRIMARY KEY,
+    ticker TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    name TEXT,
+    description TEXT,
+    sector TEXT,
+    industry TEXT,
+    country TEXT,
+    employees INTEGER,
+    market_value REAL,
+    website TEXT
+);
+
+CREATE INDEX company_profiles_by_ticker ON company_profiles (ticker, fetched_at);
+
+CREATE TABLE company_profile_failures (
+    id INTEGER PRIMARY KEY,
+    ticker TEXT NOT NULL,
+    failed_at TEXT NOT NULL,
+    reason TEXT NOT NULL
+);
+
+CREATE INDEX company_profile_failures_by_ticker ON company_profile_failures (ticker, failed_at);
+""",
 ]
 
 
@@ -435,10 +462,14 @@ class AppStore:
 
     def has_stock(self, run_id: int, ticker: str) -> bool:
         """Return whether a stock is in a run, rated or excluded."""
-        found = self._connection.execute(
-            "SELECT 1 FROM scan_results WHERE run_id = ? AND ticker = ?", (run_id, ticker)
-        )
-        return found.fetchone() is not None
+        return self.is_rated(run_id, ticker) is not None
+
+    def is_rated(self, run_id: int, ticker: str) -> bool | None:
+        """Return whether a stock of a run is rated and not excluded; None if it is not in it."""
+        row = self._connection.execute(
+            "SELECT eligible FROM scan_results WHERE run_id = ? AND ticker = ?", (run_id, ticker)
+        ).fetchone()
+        return None if row is None else bool(row["eligible"])
 
     def latest_scan(self) -> ScanResult | None:
         """Return the scan that was added last; None if there is none."""

@@ -107,19 +107,42 @@ def news_gap_text(gap: NewsGap) -> str:
     return " ".join(parts)
 
 
-def refresh_notice(report: RefreshReport) -> str | None:
-    """Return why a download of company figures did not finish; None if it did.
+def refresh_notice(report: RefreshReport, what: str = "company figures") -> str | None:
+    """Return why a download of company figures or profiles did not finish; None if it did.
 
-    Single stocks without figures are no reason: their ratings are marked as timing-only.
+    Single stocks without them are no reason: their ratings are marked as timing-only, and the
+    details of a stock say that its profile is missing.
     """
     if report.abort_reason is not None:
         return (
-            f"The download of company figures stopped early, after {report.fetched:,} stocks. "
+            f"The download of {what} stopped early, after {report.fetched:,} stocks. "
             f"Reason: {report.abort_reason}. The next scan goes on from there."
         )
     if report.unsuccessful:
-        return f"No company figures could be downloaded for any of the {report.requested:,} stocks."
+        return f"No {what} could be downloaded for any of the {report.requested:,} stocks."
     return None
+
+
+def profiles_failed_text(reason: str) -> str:
+    """Return the notice of a run in which the download of company profiles broke down."""
+    return f"The download of company profiles failed. Reason: {reason}."
+
+
+COMPANY_TITLE = "Company"
+PROFILE_SOURCE_TEXT = (
+    "From the company profile at Yahoo Finance. Its sectors can have other names than those that "
+    "the ratings use."
+)
+UNKNOWN_FACT_TEXT = "Not known"
+NO_DESCRIPTION_TEXT = "The company profile has no description of the business."
+
+
+def no_profile_text(failure: str | None) -> str:
+    """Return that no profile is stored, and why the last download failed if it did."""
+    text = "No description of this company is stored yet."
+    if failure is None:
+        return f"{text} A scan run or a check of the stock downloads it."
+    return f"{text} The last download failed. Reason: {failure}."
 
 
 def _listed(names: Iterable[str]) -> str:

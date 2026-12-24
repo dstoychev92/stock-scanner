@@ -236,6 +236,27 @@ base_delay_seconds = 2.0
 multiplier = 3.0
 max_delay_seconds = 60.0
 
+# What a company does, how large it is and where it is, from Yahoo; needs no key. A run gives up,
+# and stops retrying a ticker, by the rules of [company].
+[company.profile]
+max_age_days = 7             # profiles at least this old are downloaded again
+delay_seconds = 1.0          # pause between two requests
+summary_sentences = 2        # the summary: the first sentences of the business description
+summary_max_chars = 400      # a longer one is cut to fewer sentences, then at a word
+
+# The market value in USD from which a company belongs to a size class. A smaller one is "micro".
+[company.profile.size_classes]
+mega = 200e9
+large = 10e9
+mid = 2e9
+small = 300e6
+
+[company.profile.retry]
+max_attempts = 4             # total tries, the first one included
+base_delay_seconds = 5.0
+multiplier = 3.0
+max_delay_seconds = 60.0
+
 [market_conditions]
 volatility_index = "^VIX"    # one of the reference tickers
 volatility_range_sessions = 252   # the range the index is compared with: one year
