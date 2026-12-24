@@ -141,6 +141,14 @@ def figures_failed_text(report: RefreshReport) -> str | None:
     return f"The company figures could not be downloaded. Reason: {reason}."
 
 
+def profile_failed_text(report: RefreshReport) -> str | None:
+    """Return the notice about a failed download of the profile of one stock; None if it worked."""
+    reason = report.abort_reason or next(iter(report.failed.values()), None)
+    if reason is None:
+        return None
+    return f"The company profile could not be downloaded. Reason: {reason}."
+
+
 def no_key_problem_text(problem: str) -> str:
     """Return why nothing was written without a key for the AI model."""
     return f"Nothing was written. {problem}."

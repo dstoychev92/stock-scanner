@@ -118,8 +118,9 @@ class StockCheck(Record):
 
     Attributes:
         ticker: Canonical ticker.
-        name: Company name; the ticker if it is unknown.
-        sector: Its sector; a text saying so if it is unknown.
+        name: Company name, for a stock in no member list from its company profile; the ticker if it
+            is unknown.
+        sector: Its sector, from the same place; a text saying so if it is unknown.
         checked_at: When the data was downloaded.
         as_of: The last finished session with a price of the stock. All figures are as of it.
         close: The price at which it traded at that close.

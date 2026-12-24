@@ -16,7 +16,7 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.selection import SelectedModel
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import Quote
-from tests.company_helpers import SOUND, FakeCompanyProvider
+from tests.company_helpers import SOUND, FakeCompanyProvider, FakeProfileProvider
 from tests.explain_helpers import GOOD_ANSWER, FakeModel
 from tests.helpers import FakeProvider, bars_from_closes
 
@@ -80,6 +80,7 @@ class CheckWorld:
             fundamentals={"AAA": SOUND, "EXTRA": SOUND}, news={"AAA": [STORY], "DDD": [STORY]}
         )
     )
+    profiles: FakeProfileProvider = field(default_factory=FakeProfileProvider)
     costs: bool = False
 
     def sources(self) -> CheckSources:
@@ -90,7 +91,7 @@ class CheckWorld:
                 raise ApiKeyError("FINNHUB_API_KEY is not set.")
             return self.company
 
-        return CheckSources(self.prices, company, self.select_model)
+        return CheckSources(self.prices, company, self.select_model, lambda _: self.profiles)
 
     def select_model(self, settings: Settings) -> SelectedModel:
         prices = next(iter(settings.explain.models.values())).model_copy(
