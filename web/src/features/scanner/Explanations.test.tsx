@@ -122,11 +122,11 @@ describe("an explanation by the AI model", () => {
     expect(outlook).toHaveTextContent(
       "Base rate: 54.3% of 300 cases, from days with Trend + Pullback."
     )
-    for (const name of ["Why this rating", "Outlook"]) {
-      expect(section(name)).toHaveTextContent(
-        /Data: close of 21 Dec 2026 · Written by Claude Sonnet 5.6 on 23 Dec 2026, [\d:]+ \(your time\)/
-      )
-    }
+    expect(section()).toHaveTextContent(
+      /Data: close of 21 Dec 2026 · Written by Claude Sonnet 5.6 on 23 Dec 2026, [\d:]+ \(your time\)/
+    )
+    // Once for both sections.
+    expect(outlook).not.toHaveTextContent("Data: close of")
     expect(screen.queryByRole("button", { name: "CHECK" })).toBeNull()
     expect(screen.queryByText(/This text is from a check/)).toBeNull()
     expect(screen.queryByText(/Only a sample/)).toBeNull()

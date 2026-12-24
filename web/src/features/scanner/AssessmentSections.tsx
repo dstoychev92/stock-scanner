@@ -52,14 +52,14 @@ export function AssessmentSections({
   const { why, outlook } = meta.explanation
   if (answer?.explanation) {
     const { explanation } = answer
-    const origin = <TextOrigin answer={answer} explanation={explanation} />
     return (
       <>
         <Section
           title={why}
           notice={<SampleNotice explanation={explanation} />}
         >
-          {origin}
+          {/* Once for both sections: they come from the same text. */}
+          <TextOrigin answer={answer} explanation={explanation} />
           {isOfAnotherDay(answer) && <OtherDay answer={answer} />}
           <p>{explanation.why_now}</p>
           <NewsAdjustment
@@ -77,7 +77,6 @@ export function AssessmentSections({
           )}
         </Section>
         <Section title={outlook}>
-          {origin}
           <OutlookText explanation={explanation} meta={meta} />
         </Section>
       </>
@@ -118,7 +117,7 @@ export function AssessmentSections({
       <Section
         title={outlook}
         isBusy={isBusy}
-        className={cn(isReserved && "min-h-44")}
+        className={cn(isReserved && "min-h-34.5")}
       >
         <p className="text-muted-foreground">{noOutlook}</p>
       </Section>

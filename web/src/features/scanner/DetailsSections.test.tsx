@@ -169,10 +169,10 @@ describe("the company", () => {
 it("a text of a check has its mark, its dates and a link to the check", async () => {
   await open("?stock=BBB", { [OF_BBB]: ok(FROM_CHECK) })
   await within(why()).findByText(BY_THE_MODEL.why_now)
-  for (const part of [why(), outlook()]) {
-    expect(part).toHaveTextContent("Data: close of 23 Dec 2026 · Written by")
-    expect(within(part).getByRole("button", { name: "CHECK" })).toBeVisible()
-  }
+  expect(why()).toHaveTextContent("Data: close of 23 Dec 2026 · Written by")
+  expect(within(why()).getByRole("button", { name: "CHECK" })).toBeVisible()
+  expect(outlook()).not.toHaveTextContent("Data: close of")
+  expect(within(outlook()).queryByRole("button", { name: "CHECK" })).toBeNull()
   expect(why()).toHaveTextContent(
     "This text is from a check as of 23 Dec 2026; the figures below are from the scan of 21 Dec 2026."
   )
