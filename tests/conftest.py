@@ -1,4 +1,5 @@
 import logging
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import run_pipeline
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanResult
+from tests.check_helpers import FRIDAY_EVENING, CheckWorld, market_bars
 from tests.company_helpers import SOUND, FakeCompanyProvider
 from tests.helpers import FRIDAY, FakeProvider, scan_bars, tune, with_small_universe
 
@@ -78,3 +80,37 @@ def restore_logging() -> Iterator[None]:
             handler.close()
     root.handlers[:] = handlers
     root.setLevel(level)
+
+
+@pytest.fixture(scope="session")
+def scanned_market(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A folder with the databases of `market_bars` after a scan on Friday 2024-06-14."""
+    folder = tmp_path_factory.mktemp("scanned_market")
+    settings = market_settings(folder)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(MarketCalendar, "latest_closed_session", lambda self: FRIDAY)
+        run_pipeline(
+            settings,
+            FakeProvider(market_bars(settings)),
+            directory=folder,
+            company=lambda _: FakeCompanyProvider(fundamentals={"AAA": SOUND, "BBB": SOUND}),
+            explain=selection.make_explanation_model,
+            now=lambda: FRIDAY_EVENING,
+        )
+    return folder
+
+
+@pytest.fixture
+def world(scanned_market: Path, tmp_path: Path) -> CheckWorld:
+    """A copy of the scanned market of its own for each test."""
+    shutil.copytree(scanned_market, tmp_path, dirs_exist_ok=True)
+    settings = market_settings(tmp_path)
+    return CheckWorld(settings, tmp_path, FakeProvider(market_bars(settings)))
+
+
+def market_settings(folder: Path) -> Settings:
+    """Settings for `market_bars`, with every file in a folder and no waiting."""
+    settings = load_settings(REPO_ROOT / "config/defaults.toml", folder / "none.toml", root=folder)
+    settings = tune(settings, "prices", batch_delay_seconds=0)
+    settings = tune(settings, "check", price_attempts=1)
+    return with_small_universe(settings, folder)

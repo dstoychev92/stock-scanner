@@ -41,6 +41,24 @@ from stock_scanner.backtest.weight_study import (
     Weighting,
     WeightStudy,
 )
+from stock_scanner.check.result import CheckResult, CheckState, StockCheck
+from stock_scanner.check.run import CheckError, CheckSources, check_stock, stored_check
+from stock_scanner.check.texts import (
+    FIRST_DAY_NAME,
+    NO_NEWS_TEXT,
+    PRICE_REACTION_TITLE,
+    QUOTE_NOTE,
+    REACTION_NOTE,
+    WHAT_HAPPENED_TITLE,
+    WHAT_TO_WATCH_TITLE,
+    data_time_texts,
+    following_name,
+    move_text,
+    origin_text,
+    quote_text,
+    volume_name,
+    volume_text,
+)
 from stock_scanner.company.enrich import EnrichReport, enrich_stocks, select_top_stocks
 from stock_scanner.company.figures import (
     FIGURES,
@@ -53,6 +71,7 @@ from stock_scanner.company.figures import (
 from stock_scanner.company.overview import PresetQuality, figures_coverage, preset_quality
 from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.refresh import RefreshReport, refresh_figures, utc_now
+from stock_scanner.company.texts import news_gap_text
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.explain.explanation import Explanation, NewsSource
@@ -126,9 +145,11 @@ from stock_scanner.scan import (
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.check_store import CheckStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.storage.model_costs import DayTotal
 from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, BUY_RATING_NAME, EARNINGS_FLAG, QUALITY_NAME
 from stock_scanner.track_record.figures import ForecastFigures
 from stock_scanner.track_record.outlooks import NotCounted
@@ -174,7 +195,7 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
     groups = parser.add_subparsers(
         required=True,
-        metavar="{prices,universe,signals,scan,backtest,company,explain,history,track,app,api}",
+        metavar="{prices,universe,signals,scan,backtest,company,explain,check,history,track,app,api}",
     )
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
@@ -287,6 +308,18 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     read.set_defaults(command=_explain_show)
     spent = explains.add_parser("status", help="show who writes them and what they cost")
     spent.set_defaults(command=_explain_status)
+
+    check = groups.add_parser("check", help="news, price reaction and assessment of any stock")
+    checks = check.add_subparsers(required=True)
+    new = checks.add_parser("run", help="check some stocks, or show their recent checks")
+    new.add_argument("--tickers", required=True, help="tickers to check: A,B,C")
+    new.add_argument(
+        "--refresh", action="store_true", help="download again although there is a recent check"
+    )
+    new.set_defaults(command=_check_run)
+    newest = checks.add_parser("show", help="show the newest stored checks, without a download")
+    newest.add_argument("--tickers", required=True, help="tickers to show: A,B,C")
+    newest.set_defaults(command=_check_show)
 
     history = groups.add_parser("history", help="what was said about the top stocks and after")
     histories = history.add_subparsers(required=True)
@@ -1113,6 +1146,8 @@ def _print_enrich_report(report: EnrichReport, settings: Settings) -> None:
     print(f"News items added: {report.new_items}")
     for ticker, reason in sorted(report.failed.items()):
         print(f"Failed: {ticker}, {reason}")
+    for ticker, gap in sorted(report.news_gaps.items()):
+        print(f"{ticker}: {news_gap_text(gap)}")
 
 
 def _explain_run(settings: Settings, options: argparse.Namespace) -> int:
@@ -1202,6 +1237,10 @@ def _print_explanation(record: ExplanationRecord, explanation: Explanation) -> N
         f"Written by {record.answered_by} (provider {key.provider}) on "
         f"{record.created_at:%Y-%m-%d %H:%M} UTC"
     )
+    _print_explanation_texts(explanation)
+
+
+def _print_explanation_texts(explanation: Explanation) -> None:
     for variant, rating in explanation.ratings.items():
         name = VARIANTS[TimingVariant(variant)].name
         print(f"{BUY_RATING_NAME}, {name}: {adjustment_text(rating, explanation)}")
@@ -1251,15 +1290,136 @@ def _explain_status(settings: Settings, options: argparse.Namespace) -> int:
     with closing(ExplanationStore(settings.storage.app_db)) as store:
         spent = store.cost_of_day(utc_now().date())
         totals = store.day_totals()
-    print(f"Cost today:    {usd(spent)} of at most {usd(explain.max_cost_per_day_usd)} (UTC day)")
-    print("Explanations per day:" if totals else "Explanations per day: none stored")
+    with closing(CheckStore(settings.storage.app_db)) as store:
+        spent_on_checks = store.cost_of_day(utc_now().date())
+        check_totals = store.day_totals()
+    print("Cost today (UTC day):")
+    print(f"  explanations {usd(spent)} of at most {usd(explain.max_cost_per_day_usd)}")
+    limit = settings.check.max_cost_per_day_usd
+    print(f"  checks       {usd(spent_on_checks)} of at most {usd(limit)}")
+    _print_day_totals("Explanations per day", totals)
+    _print_day_totals("Checks per day", check_totals)
+    return 0
+
+
+def _print_day_totals(title: str, totals: Sequence[DayTotal]) -> None:
+    print(f"{title}:" if totals else f"{title}: none stored")
     for total in totals:
         print(
             f"  {total.day}  {total.provider:<10} {total.model:<18} written {total.written:>4}, "
             f"failed {total.failed:>3}, {total.usage.input_tokens:>9,} tokens in, "
             f"{total.usage.output_tokens:>7,} out, {usd(total.cost_usd)}"
         )
-    return 0
+
+
+def _check_run(settings: Settings, options: argparse.Namespace) -> int:
+    sources = CheckSources(
+        make_price_provider(settings), make_company_provider, make_explanation_model
+    )
+    complete = True
+    for ticker in unique_tickers(options.tickers.split(",")):
+        try:
+            result = check_stock(
+                ticker, settings, sources, refresh=options.refresh, directory=UNIVERSE_DIR
+            )
+        except CheckError as error:
+            print(f"{ticker}: {error}")
+            complete = False
+            continue
+        _print_check(result, settings)
+        complete = complete and result.state in (CheckState.WRITTEN, CheckState.UNRATED)
+    return 0 if complete else 1
+
+
+def _check_show(settings: Settings, options: argparse.Namespace) -> int:
+    shown = 0
+    for ticker in unique_tickers(options.tickers.split(",")):
+        result = stored_check(ticker, settings)
+        if result is None:
+            print(f"{ticker}: no check is stored")
+            continue
+        shown += 1
+        _print_check(result, settings)
+    return 0 if shown else 1
+
+
+def _print_check(result: CheckResult, settings: Settings) -> None:
+    check = result.check
+    print(f"\n=== {check.ticker}: {check.name} ({check.sector}) ===")
+    print(origin_text(result))
+    for line in data_time_texts(check):
+        print(f"  {line}")
+    if check.quote is not None:
+        print(f"  {quote_text(check.quote, check.as_of)}")
+        print(f"  {QUOTE_NOTE}")
+    for notice in check.notices:
+        print(f"NOTE: {notice}")
+    for reason in check.not_rated_because:
+        print(f"Not rated: {reason}")
+    if check.rated is not None:
+        for variant, rating in check.rated.ratings.items():
+            print(
+                f"{BUY_RATING_NAME}, {VARIANTS[TimingVariant(variant)].name}: "
+                f"{rounded(rating.buy, 1):.1f}{' (timing only)' if rating.timing_only else ''}"
+            )
+        print(f"Active signals: {' '.join(check.rated.signals) or 'none'}")
+    _print_reactions(check)
+    if result.answer is None:
+        if result.problem is not None:
+            print(f"\n{result.problem}")
+        return
+    if result.author.provider == SAMPLE_PROVIDER:
+        print(f"\n*** SAMPLE. {SAMPLE_MARKER} ***")
+    print(
+        f"Written by {result.author.answered_by} (provider {result.author.provider}) on "
+        f"{result.written_at:%Y-%m-%d %H:%M} UTC"
+    )
+    parts = result.answer.parts
+    print(f"\n{WHAT_HAPPENED_TITLE}")
+    for topic in parts.what_happened:
+        print(f"  - {topic.title}: {topic.text}")
+        for source in topic.sources:
+            _print_source(source)
+    if not parts.what_happened:
+        print(f"  {result.answer.explanation.news.summary}")
+    statements = [
+        f"- {', '.join(map(str, statement.sessions))}: {statement.text}"
+        for statement in parts.price_reaction
+    ]
+    if statements:
+        _print_section(PRICE_REACTION_TITLE, *statements)
+    _print_section(WHAT_TO_WATCH_TITLE, *(f"- {item}" for item in parts.what_to_watch))
+    _print_explanation_texts(result.answer.explanation)
+
+
+def _print_reactions(check: StockCheck) -> None:
+    print(f"\nPrice reaction to the news of the last {check.news_days} days")
+    if not check.reactions:
+        print(f"  {NO_NEWS_TEXT}")
+        return
+    rows = {}
+    for reaction in check.reactions:
+        moves = [
+            move_text(value, move.missing)
+            for move in (reaction.first_day, reaction.following)
+            for value in (move.stock, move.benchmark, move.difference)
+        ]
+        volume = volume_text(reaction.volume_ratio, reaction.volume_missing)
+        rows[str(reaction.session)] = [str(reaction.news_count), *moves, volume]
+    first, following = FIRST_DAY_NAME, following_name(check.reaction_sessions)
+    _print_table(
+        [
+            "News",
+            *(
+                f"{name}: {part}"
+                for name in (first, following)
+                for part in ("stock", check.benchmark, "difference")
+            ),
+            volume_name(check.volume_sessions),
+        ],
+        rows,
+    )
+    print(f"  {REACTION_NOTE}")
 
 
 def _history_log(settings: Settings, options: argparse.Namespace) -> int:
@@ -1307,7 +1467,7 @@ def _history_show(settings: Settings, options: argparse.Namespace) -> int:
 
 def _print_entry(past: PastAssessment, *, late: bool) -> None:
     entry = past.entry
-    group = group_text(top_group=entry.top_group)
+    group = group_text(entry)
     close = "no close" if entry.close is None else f"close {rounded(entry.close, 2):,.2f}"
     mark = f", {LATE_MARK}" if late else ""
     print(

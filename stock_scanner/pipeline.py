@@ -32,6 +32,7 @@ from stock_scanner.history.fill import FillReport, awaited_outcomes, fill_outcom
 from stock_scanner.history.outcomes import DueOutcome
 from stock_scanner.history.record import LogReport, log_scan
 from stock_scanner.history.texts import log_failed_text, outcomes_failed_text
+from stock_scanner.locks import PIPELINE_LOCK, file_lock
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
@@ -166,9 +167,12 @@ def run_pipeline(
     Raises:
         ScanError: If the cache does not hold what a scan needs.
     """
-    return _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now).run(
-        provider, company, explain
-    )
+    # Waits for a check on demand that is downloading, which takes seconds. Others are refused
+    # until this run is over.
+    with file_lock(settings.storage.lock_dir / PIPELINE_LOCK, shared=True):
+        return _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now).run(
+            provider, company, explain
+        )
 
 
 class _PipelineRun:
@@ -503,8 +507,9 @@ def update_price_cache(
     provider: PriceProvider,
     tickers: Sequence[str],
     on_progress: ProgressCallback | None = None,
+    target_session: date | None = None,
 ) -> UpdateReport:
-    """Bring the cached prices of the tickers up to the latest closed session."""
+    """Bring the cached prices of the tickers up to a session, the latest closed one if omitted."""
     calendar = MarketCalendar(settings.market)
     with closing(PriceStore(settings.storage.price_db)) as store:
         return update_prices(
@@ -512,7 +517,7 @@ def update_price_cache(
             provider,
             store,
             settings.prices,
-            calendar.latest_closed_session(),
+            target_session or calendar.latest_closed_session(),
             sessions_between=calendar.sessions_between,
             on_progress=on_progress,
         )

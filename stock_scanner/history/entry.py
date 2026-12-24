@@ -8,6 +8,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 
+from stock_scanner.check.reaction import Reaction
+from stock_scanner.check.result import CheckParts
 from stock_scanner.explain.base_rate import BaseRate
 from stock_scanner.explain.explanation import Explanation
 from stock_scanner.explain.selection import SAMPLE_PROVIDER
@@ -15,9 +17,10 @@ from stock_scanner.invalidation import InvalidationSource
 
 
 class LogSource(StrEnum):
-    """What made the app assess the stock. Checks on demand will be a second source."""
+    """What made the app assess the stock."""
 
     DAILY_RUN = "daily_run"
+    CHECK_ON_DEMAND = "check_on_demand"
 
 
 class Track(StrEnum):
@@ -69,7 +72,8 @@ class LoggedExplanation:
     """The explanation, who wrote it, and the base rates that stood beside it.
 
     Attributes:
-        record_id: Id of the stored explanation that this is a copy of.
+        record_id: Id of the stored explanation that this is a copy of; in an entry of a check
+            on demand the id of the stored check.
         provider: Who was asked: `sample` or the provider of an AI model.
         model: Id of the model that was asked for.
         answered_by: Id of the model that answered.
@@ -95,6 +99,19 @@ class LoggedExplanation:
 
 
 @dataclass(frozen=True)
+class LoggedCheck:
+    """What a check on demand has beyond an explanation.
+
+    Attributes:
+        parts: What was written about the news and the price reactions.
+        reactions: The reaction figures that the writer was given.
+    """
+
+    parts: CheckParts
+    reactions: tuple[Reaction, ...]
+
+
+@dataclass(frozen=True)
 class LogEntry:
     """One stock as it was assessed.
 
@@ -106,7 +123,7 @@ class LogEntry:
         track: Which weights and instructions were used.
         run_id: Id of the stored scan; None for an assessment without one.
         top_group: Whether it was one of the top stocks of the scan. If not, it is logged
-            because it was one recently.
+            because it was one recently, or because of a check on demand.
         name: Company name.
         sector: Its sector.
         close: The price at which it traded at the close; None without one on the scan date.
@@ -120,6 +137,7 @@ class LogEntry:
         market_score: The market conditions number.
         headlines: The news items that were there for the explanation, newest first.
         explanation: The explanation; None if there was none for this assessment.
+        check: The further parts of a check on demand; None for any other source.
         id: Its number in the store; None before it is stored. It is not compared.
     """
 
@@ -143,6 +161,7 @@ class LogEntry:
     market_score: float | None
     headlines: tuple[Headline, ...]
     explanation: LoggedExplanation | None
+    check: LoggedCheck | None = None
     id: int | None = field(default=None, compare=False)
 
     @property

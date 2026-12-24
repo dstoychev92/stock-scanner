@@ -1,6 +1,6 @@
 """Computes the indicators and signals of one ticker and of the whole universe."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -175,6 +175,7 @@ def compute_universe_signals(
     benchmark_bars: pd.DataFrame,
     settings: Settings,
     details_until: date | None = None,
+    peers: pd.DataFrame | None = None,
 ) -> UniverseSignals:
     """Compute all signals of all tickers on all dates.
 
@@ -185,6 +186,8 @@ def compute_universe_signals(
         settings: Application settings.
         details_until: If given, `latest_details` ignores bars after this day. The
             other results always cover all dates.
+        peers: Returns of further stocks that only take part in the ranking, as
+            `eligible_returns` gives them.
     """
     tickers = list(bars_by_ticker)
     dates = _all_dates(bars_by_ticker)
@@ -223,9 +226,13 @@ def compute_universe_signals(
         return pd.DataFrame(values, index=dates, columns=tickers)
 
     frames = {signal: frame(values) for signal, values in active.items()}
+    ranked = pd.DataFrame(index=dates) if peers is None else peers.reindex(dates)
     frames[UNIVERSE_SIGNAL] = rules.relative_strength(
-        frame(returns), frame(beats_benchmark), frame(eligible), strength
-    )
+        frame(returns).join(ranked),
+        frame(beats_benchmark).join(ranked.notna()),
+        frame(eligible).join(ranked.notna()),
+        strength,
+    )[tickers]
     return UniverseSignals(
         active={signal: frames[signal] for signal in SIGNALS},
         eligible=frame(eligible),
@@ -238,6 +245,29 @@ def compute_universe_signals(
         above_sma_long=frame(above_long),
         year_low=frame(year_low),
     )
+
+
+def eligible_returns(
+    bars_by_ticker: Mapping[str, pd.DataFrame], days: Sequence[pd.Timestamp], settings: Settings
+) -> pd.DataFrame:
+    """Return what the relative strength signal ranks stocks by, for some days only.
+
+    Args:
+        bars_by_ticker: Bars per ticker as `PriceStore.load_many` returns them. They may start
+            late, but must hold every bar that the universe filters and the return need.
+        days: The rows of the result; a day may occur twice.
+        settings: Application settings.
+
+    Returns:
+        Returns over the ranking period, days x tickers; NaN where a stock is not eligible.
+    """
+    sessions = settings.signals.relative_strength.rank_sessions
+    columns = {}
+    for ticker, raw_bars in bars_by_ticker.items():
+        bars = adjusted_bars(raw_bars)
+        eligible = is_eligible(bars, settings.universe.filters)
+        columns[ticker] = _return_over(bars["close"], sessions).where(eligible).reindex(days)
+    return pd.DataFrame(columns, index=pd.DatetimeIndex(days), dtype=float)
 
 
 def _all_dates(bars_by_ticker: Mapping[str, pd.DataFrame]) -> pd.DatetimeIndex:

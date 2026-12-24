@@ -72,3 +72,31 @@ def test_session_close(calendar: MarketCalendar) -> None:
     assert calendar.session_close(date(2024, 11, 29)) == datetime(2024, 11, 29, 18, tzinfo=UTC)
     with pytest.raises(KeyError):
         calendar.session_close(date(2024, 7, 4))
+
+
+def test_the_session_that_closes_after_a_moment(calendar: MarketCalendar) -> None:
+    def session(moment: str) -> date:
+        return calendar.session_closing_after(
+            datetime.fromisoformat(moment).replace(tzinfo=NEW_YORK)
+        )
+
+    assert session("2024-06-12 15:59") == date(2024, 6, 12)
+    # The buffer after the close plays no part here.
+    assert session("2024-06-12 16:00") == date(2024, 6, 13)
+    assert session("2024-06-14 20:00") == date(2024, 6, 17)
+    assert session("2024-11-29 13:00") == date(2024, 12, 2)
+
+
+def test_the_session_that_opened_by_a_moment(calendar: MarketCalendar) -> None:
+    def session(moment: str) -> date:
+        return calendar.session_open_at(datetime.fromisoformat(moment).replace(tzinfo=NEW_YORK))
+
+    assert session("2024-06-12 09:29") == date(2024, 6, 11)
+    assert session("2024-06-12 09:30") == date(2024, 6, 12)
+    assert session("2024-06-12 20:00") == date(2024, 6, 12)
+    assert session("2024-06-15 12:00") == date(2024, 6, 14)
+
+
+def test_a_time_without_a_zone_is_refused(calendar: MarketCalendar) -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        calendar.session_closing_after(datetime(2024, 6, 12, 12, 0))

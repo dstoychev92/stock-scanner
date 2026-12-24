@@ -13,6 +13,11 @@ Values = TypeVar("Values", pd.Series, pd.DataFrame, float)
 _EXACT_DECIMALS = 9
 
 
+def relative_change(start: float, end: float) -> float:
+    """Return the change from one price to a later one as a fraction: 0.05 for 5% higher."""
+    return end / start - 1
+
+
 def weighted_average(values: Mapping[str, Values], weights: Mapping[str, float]) -> Values:
     """Return the weighted average of numbers, aligned series or frames; NaN where any is NaN.
 

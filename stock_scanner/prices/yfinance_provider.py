@@ -11,14 +11,14 @@ import logging
 import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pandas as pd
 import yfinance
 from yfinance.data import YfData
 
 from stock_scanner.config import YFinanceSettings
-from stock_scanner.prices.provider import BAR_COLUMNS, PriceBatch, PriceProviderError
+from stock_scanner.prices.provider import BAR_COLUMNS, PriceBatch, PriceProviderError, Quote
 
 _YF_COLUMNS = {
     "Open": "open",
@@ -96,6 +96,21 @@ class YFinanceProvider:
             if request_errors:
                 raise PriceProviderError(request_errors[0])
         return PriceBatch(bars=bars, errors=missing)
+
+    def fetch_quote(self, ticker: str) -> Quote:
+        """Fetch the latest price from the header of Yahoo's price data (see `PriceProvider`)."""
+        YfData.cache_get.cache_clear()
+        with _captured_errors() as errors:
+            try:
+                header = yfinance.Ticker(to_yahoo_symbol(ticker)).get_history_metadata()
+            except Exception as error:
+                raise PriceProviderError(f"{type(error).__name__}: {error}") from error
+        price, moment = header.get("regularMarketPrice"), header.get("regularMarketTime")
+        if price is None or moment is None:
+            raise PriceProviderError(errors.get(ticker, _NO_DATA))
+        # yfinance turns Yahoo's seconds since 1970 into a time, but not in every version.
+        time = moment if isinstance(moment, datetime) else datetime.fromtimestamp(moment, UTC)
+        return Quote(float(price), pd.Timestamp(time).to_pydatetime().astimezone(UTC))
 
 
 class _ErrorCollector(logging.Handler):

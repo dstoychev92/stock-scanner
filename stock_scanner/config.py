@@ -333,6 +333,8 @@ class FinnhubSettings(_Section):
     calls_per_minute: int = Field(ge=1)
     timeout_seconds: float = Field(gt=0)
     calendar_max_entries: int = Field(ge=1)
+    news_full_answer: int = Field(ge=1)
+    news_max_calls: int = Field(ge=1)
     calendar_symbols: dict[str, str]
     retry: BackoffSettings
 
@@ -462,6 +464,20 @@ class ExplainSettings(_Section):
         return self
 
 
+class CheckSettings(_Section):
+    """The check of one stock on demand. Provider, model and effort are those of `[explain]`."""
+
+    news_days: int = Field(ge=1)
+    max_news: int = Field(ge=1)
+    reaction_sessions: int = Field(ge=1)
+    volume_sessions: int = Field(ge=1)
+    cache_hours: float = Field(ge=0)
+    max_cost_per_day_usd: float = Field(ge=0)
+    max_sessions_behind: int = Field(ge=0)
+    price_attempts: int = Field(ge=1)
+    peer_history_sessions: int = Field(ge=1)
+
+
 class HistorySettings(_Section):
     """The history log and what happened after its entries."""
 
@@ -486,10 +502,11 @@ class TrackRecordSettings(_Section):
 
 
 class StorageSettings(_Section):
-    """Database files."""
+    """Database files, and the folder of the lock files."""
 
     price_db: RepoPath
     app_db: RepoPath
+    lock_dir: RepoPath
 
 
 class LoggingSettings(_Section):
@@ -582,6 +599,7 @@ class Settings(_Section):
     scan: ScanSettings
     backtest: BacktestSettings
     explain: ExplainSettings
+    check: CheckSettings
     history: HistorySettings
     track_record: TrackRecordSettings
     storage: StorageSettings
@@ -594,6 +612,20 @@ class Settings(_Section):
         index = self.market_conditions.volatility_index
         if index not in self.universe.reference_tickers:
             raise ValueError(f"volatility_index {index!r} is not one of the reference_tickers")
+        return self
+
+    @model_validator(mode="after")
+    def _peer_history_is_long_enough(self) -> "Settings":
+        # The relative strength of a checked stock is ranked on two days, which are
+        # change_sessions apart. On both, every other stock must pass or fail the filters.
+        filters = self.universe.filters
+        needed = self.scan.change_sessions + max(
+            filters.min_history_sessions,
+            filters.traded_value_sessions,
+            self.signals.relative_strength.rank_sessions + 1,
+        )
+        if self.check.peer_history_sessions < needed:
+            raise ValueError(f"[check] peer_history_sessions must be at least {needed}")
         return self
 
 

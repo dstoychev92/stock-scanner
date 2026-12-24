@@ -180,3 +180,28 @@ def test_single_ticker_request(provider: YFinanceProvider, monkeypatch: pytest.M
     assert bars.loc["2024-06-07"].tolist() == [
         411.279999, 415.880005, 409.850006, 413.720001, 413.720001, 2942100, 0, 0
     ]  # fmt: skip
+
+
+class FakeTicker:
+    """Stands in for `yfinance.Ticker`, which knows a price for BRK-B only."""
+
+    def __init__(self, symbol: str) -> None:
+        self._symbol = symbol
+
+    def get_history_metadata(self) -> dict[str, object]:
+        if self._symbol == "DOWN":
+            raise YFRateLimitError
+        if self._symbol != "BRK-B":
+            return {"symbol": self._symbol}
+        return {"regularMarketPrice": 412.5, "regularMarketTime": 1718395200}
+
+
+def test_quote(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(yfinance, "Ticker", FakeTicker)
+    provider = YFinanceProvider(settings.prices.yfinance)
+    quote = provider.fetch_quote("BRK.B")
+    assert quote.price == 412.5
+    assert quote.time.isoformat() == "2024-06-14T20:00:00+00:00"
+    for ticker in ("NOPE", "DOWN"):
+        with pytest.raises(PriceProviderError):
+            provider.fetch_quote(ticker)

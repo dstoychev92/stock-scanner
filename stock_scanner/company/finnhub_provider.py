@@ -16,10 +16,13 @@ import requests
 
 from stock_scanner.company.provider import (
     AccessDeniedError,
+    CompanyDataError,
+    CompanyNews,
     EarningsDate,
     EarningsSurprise,
     Fundamentals,
     KeyRefusedError,
+    NewsGap,
     NewsItem,
     NoCompanyDataError,
     RateLimitedError,
@@ -124,17 +127,61 @@ class FinnhubProvider:
             logger.warning("The earnings calendar of %s is probably incomplete", start)
         return sorted(dates, key=lambda earnings: (earnings.date, earnings.ticker))
 
-    def fetch_news(self, ticker: str, start: date, end: date) -> list[NewsItem]:
+    def fetch_news(self, ticker: str, start: date, end: date) -> CompanyNews:
         """Fetch the news of one company (see `CompanyDataProvider`).
 
-        Finnhub sends about 250 items at most, which is less than two days for the largest
-        companies.
+        Finnhub cuts long answers off and leaves out the oldest items; for the largest companies
+        one answer covers less than a week. An answer of at least `news_full_answer` items counts
+        as cut off. That is less than the most that Finnhub sends, because cut-off answers were
+        seen with slightly fewer. After such an answer the older days are asked for, beginning
+        with the day of the oldest item, because that day can be incomplete. What was received is
+        kept if that fails or comes to its limit: more items on one day than an answer holds, or
+        `news_max_calls` answers.
         """
+        full_answer = self._settings.news_full_answer
+        items: dict[int, NewsItem] = {}
+        reason = None
+        last_day = end
+        for _ in range(self._settings.news_max_calls):
+            try:
+                answer = self._news(ticker, start, last_day)
+            except CompanyDataError as error:
+                if not items:
+                    raise
+                reason = str(error)
+                break
+            items.update((item.provider_id, item) for item in answer)
+            if len(answer) < full_answer:
+                break
+            oldest_day = min(item.published_at for item in answer).date()
+            if oldest_day < start:
+                break
+            if oldest_day >= last_day:
+                reason = (
+                    "the source cuts long answers off, and one day alone has more news than an "
+                    "answer holds"
+                )
+                break
+            last_day = oldest_day
+        else:
+            reason = (
+                "the source cuts long answers off, and there is more news than "
+                f"{self._settings.news_max_calls} answers hold"
+            )
+        newest_first = sorted(items.values(), key=lambda item: item.published_at, reverse=True)
+        if reason is None:
+            return CompanyNews(newest_first)
+        gap = NewsGap(newest_first[-1].published_at, reason)
+        logger.warning("%s: no complete news before %s, %s", ticker, gap.complete_from, reason)
+        return CompanyNews(newest_first, gap)
+
+    def _news(self, ticker: str, start: date, end: date) -> list[NewsItem]:
+        """Return one answer to a request for news."""
         entries = self._get(
             "/company-news", {"symbol": ticker, "from": start.isoformat(), "to": end.isoformat()}
         )
         with _reading():
-            items = [
+            return [
                 NewsItem(
                     provider_id=int(entry["id"]),
                     published_at=datetime.fromtimestamp(entry["datetime"], UTC),
@@ -146,7 +193,6 @@ class FinnhubProvider:
                 )
                 for entry in entries or []
             ]
-        return sorted(items, key=lambda item: item.published_at, reverse=True)
 
     def _tickers_of(self, entry: Mapping[str, Any], asked: str | None) -> list[str]:
         """Return the tickers that a calendar entry is about.

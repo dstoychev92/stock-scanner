@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime
 
 import pandas as pd
 
-from stock_scanner.analysis import UniverseAnalysis
+from stock_scanner.analysis import PriceAnalysis, UniverseAnalysis
 from stock_scanner.config import RatingSettings, Settings, UniverseFilterSettings
 from stock_scanner.eligibility import FILTER_TEXTS, failed_filters
 from stock_scanner.market_conditions import MarketDay, market_day
@@ -190,6 +190,32 @@ def run_scan(analysis: UniverseAnalysis, settings: Settings) -> ScanResult:
         analysis: The analysis of the preset; its `as_of` is the scan date.
         settings: Application settings, the same as those of the analysis.
     """
+    rows, excluded = rate_stocks(analysis, settings)
+    by_reason = Counter(reason for stock in excluded for reason in stock.reasons)
+    return ScanResult(
+        scan_date=analysis.as_of,
+        created_at=datetime.now(UTC),
+        preset=analysis.preset,
+        counts=ScanCounts(
+            members=len(analysis.members),
+            eligible=len(rows),
+            excluded_by_reason={reason: by_reason[reason] for reason in EXCLUSION_REASONS},
+        ),
+        market=market_day(analysis.conditions, analysis.as_of, settings.signals),
+        change_sessions=settings.scan.change_sessions,
+        rows=sort_rows(rows, DEFAULT_VARIANT),
+        excluded=sorted(excluded, key=lambda stock: stock.ticker),
+    )
+
+
+def rate_stocks(
+    analysis: PriceAnalysis, settings: Settings
+) -> tuple[list[ScanRow], list[ExcludedStock]]:
+    """Rate the timing of the analysed stocks on the scan date, in the order of the members.
+
+    Returns:
+        The rated stocks, with timing-only buy ratings, and those without a rating.
+    """
     members, bars, scan_date = analysis.members, analysis.bars, analysis.as_of
     signals, groups = analysis.signals, analysis.groups
 
@@ -242,22 +268,7 @@ def run_scan(analysis: UniverseAnalysis, settings: Settings) -> ScanResult:
             continue
         reasons = _exclusion_reasons(adjusted, scan_date, settings.universe.filters)
         excluded.append(ExcludedStock(ticker, member["name"], member["sector"], close, reasons))
-
-    by_reason = Counter(reason for stock in excluded for reason in stock.reasons)
-    return ScanResult(
-        scan_date=scan_date,
-        created_at=datetime.now(UTC),
-        preset=analysis.preset,
-        counts=ScanCounts(
-            members=len(members),
-            eligible=len(rows),
-            excluded_by_reason={reason: by_reason[reason] for reason in EXCLUSION_REASONS},
-        ),
-        market=market_day(analysis.conditions, scan_date, settings.signals),
-        change_sessions=settings.scan.change_sessions,
-        rows=sort_rows(rows, DEFAULT_VARIANT),
-        excluded=sorted(excluded, key=lambda stock: stock.ticker),
-    )
+    return rows, excluded
 
 
 def rate_scan(
@@ -293,7 +304,7 @@ def with_earnings(scan: ScanResult, earnings: Mapping[str, NextEarnings]) -> Sca
     return replace(scan, rows=[replace(row, earnings=earnings[row.ticker]) for row in scan.rows])
 
 
-def change_date(analysis: UniverseAnalysis, settings: Settings) -> date | None:
+def change_date(analysis: PriceAnalysis, settings: Settings) -> date | None:
     """Return the date that the changes of a scan are measured from; None if it is too early."""
     earlier = _earlier_day(analysis, settings.scan.change_sessions)
     return None if earlier is None else earlier.date()
@@ -331,7 +342,7 @@ def _exclusion_reasons(
     return failed_filters(adjusted, filters, day)
 
 
-def _earlier_day(analysis: UniverseAnalysis, sessions: int) -> pd.Timestamp | None:
+def _earlier_day(analysis: PriceAnalysis, sessions: int) -> pd.Timestamp | None:
     dates = analysis.signals.eligible.index
     position = dates.get_loc(pd.Timestamp(analysis.as_of)) - sessions
     return dates[position] if position >= 0 else None

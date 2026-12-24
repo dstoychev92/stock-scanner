@@ -1,7 +1,7 @@
 """What the user is told about the history log and the outcomes."""
 
 from stock_scanner.config import Settings
-from stock_scanner.history.entry import NOT_IN_SCAN
+from stock_scanner.history.entry import NOT_IN_SCAN, LogEntry, LogSource
 from stock_scanner.history.outcomes import Outcome, OutcomeState, UnavailableReason
 from stock_scanner.numeric import rounded
 from stock_scanner.scan import EXCLUSION_TEXTS
@@ -24,9 +24,11 @@ def exclusion_text(reason: str) -> str:
     return EXCLUSION_TEXTS[reason]
 
 
-def group_text(*, top_group: bool) -> str:
+def group_text(entry: LogEntry) -> str:
     """Return why a stock was logged."""
-    return "top stock" if top_group else "tracked"
+    if entry.source == LogSource.CHECK_ON_DEMAND:
+        return "checked on demand"
+    return "top stock" if entry.top_group else "tracked"
 
 
 def nothing_logged_text(settings: Settings) -> str:

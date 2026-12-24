@@ -4,9 +4,10 @@ It works from the input document alone, like a model does, and costs nothing.
 """
 
 import json
-from typing import Any
+from typing import Any, TypeVar
 
-from stock_scanner.explain.explanation import Explanation
+from stock_scanner.check.sample import REACTIONS, sample_check
+from stock_scanner.explain.explanation import Record
 from stock_scanner.explain.provider import NO_USAGE, ExplanationRequest, ModelReply
 from stock_scanner.explain.schema import (
     MAX_PROBABILITY,
@@ -17,12 +18,14 @@ from stock_scanner.explain.schema import (
     NewsAnswer,
     OutlookAnswer,
 )
-from stock_scanner.explain.texts import SAMPLE_MARKER
+from stock_scanner.explain.texts import marked
 from stock_scanner.numeric import rounded
 from stock_scanner.texts import EARNINGS_FLAG, NO_LEVEL_TEXT
 
 # Stored as the id of the model that answered.
 SAMPLE_MODEL = "sample"
+
+Text = TypeVar("Text", bound=Record)
 
 
 class SampleModel:
@@ -31,34 +34,37 @@ class SampleModel:
     def explain(self, request: ExplanationRequest) -> ModelReply:
         """Answer a request without any model."""
         document = json.loads(request.document)
-        rate = _default_rate(document)
-        answer = Answer(
-            why_now=_marked(_why_now(document)),
-            company_quality=_marked(_company_quality(document)),
-            what_to_expect=_marked(_what_to_expect(rate)),
-            outlook=_outlook(document, rate),
-            risks=[_marked(risk) for risk in _risks(document)],
-            invalidation=_marked(_invalidation(document)),
-            news=NewsAnswer(relevant=False, summary=_marked("The news was not read."), claims=[]),
-            news_adjustment=NewsAdjustmentAnswer(
-                points=0,
-                reason=_marked("The news was not read, so it changes nothing."),
-                news_id=None,
-            ),
-        )
+        answer = _explanation(document)
+        if REACTIONS in document:
+            answer = sample_check(answer, document)
         return ModelReply(answer.model_dump(mode="json"), NO_USAGE, SAMPLE_MODEL)
 
 
-def without_markers(sample: Explanation) -> Explanation:
+def _explanation(document: dict[str, Any]) -> Answer:
+    rate = _default_rate(document)
+    return Answer(
+        why_now=marked(_why_now(document)),
+        company_quality=marked(_company_quality(document)),
+        what_to_expect=marked(_what_to_expect(rate)),
+        outlook=_outlook(document, rate),
+        risks=[marked(risk) for risk in _risks(document)],
+        invalidation=marked(_invalidation(document)),
+        news=NewsAnswer(relevant=False, summary=marked("The news was not read."), claims=[]),
+        news_adjustment=NewsAdjustmentAnswer(
+            points=0,
+            reason=marked("The news was not read, so it changes nothing."),
+            news_id=None,
+        ),
+    )
+
+
+def without_markers(sample: Text) -> Text:
     """Return a sample without the marker in each text, for a display that shows it once.
 
     What is stored keeps the markers.
     """
-    return Explanation.model_validate_json(sample.model_dump_json().replace(_marked(""), ""))
-
-
-def _marked(text: str) -> str:
-    return f"{SAMPLE_MARKER} {text}"
+    text = sample.model_dump_json().replace(marked(""), "")
+    return type(sample).model_validate_json(text)
 
 
 def _default_rate(document: dict[str, Any]) -> dict[str, Any] | None:
@@ -109,7 +115,7 @@ def _outlook(document: dict[str, Any], rate: dict[str, Any] | None) -> OutlookAn
         direction=direction,
         probability_percent=min(max(int(rounded(percent)), MIN_PROBABILITY), MAX_PROBABILITY),
         horizon_sessions=document["outlook"]["default_horizon_sessions"],
-        difference_from_base_rate=_marked(difference),
+        difference_from_base_rate=marked(difference),
     )
 
 

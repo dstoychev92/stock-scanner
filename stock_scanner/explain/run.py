@@ -7,9 +7,9 @@ from datetime import datetime
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.company.refresh import Clock, FailureCounter, ProgressCallback, utc_now
 from stock_scanner.config import Settings
+from stock_scanner.explain.ask import ask_model
 from stock_scanner.explain.checks import checked_explanation
-from stock_scanner.explain.cost import usage_cost
-from stock_scanner.explain.explanation import Explanation
+from stock_scanner.explain.cost import reaches_limit, usage_cost
 from stock_scanner.explain.inputs import StockInput, build_input
 from stock_scanner.explain.prompt import PROMPT_VERSION, system_prompt
 from stock_scanner.explain.provider import (
@@ -17,7 +17,6 @@ from stock_scanner.explain.provider import (
     BadRequestError,
     ExplanationError,
     ExplanationRequest,
-    InvalidAnswerError,
     ModelKeyError,
     ModelUnavailableError,
 )
@@ -98,9 +97,8 @@ def explain_stocks(
                 reused.append(ticker)
             else:
                 moment = now()
-                # Only a model that costs something can reach the limit.
-                spent = 0.0 if model.prices is None else store.cost_of_day(moment.date())
-                if model.prices is not None and spent >= cap:
+                spent = store.cost_of_day(moment.date())
+                if reaches_limit(spent, cap, model.prices):
                     stop = (StopReason.COST_CAP, cap_text(spent, cap))
                     break
                 record, error = writer.write(stock, moment)
@@ -181,34 +179,22 @@ class _Writer:
     ) -> tuple[ExplanationRecord, ExplanationError | None]:
         """Ask for one explanation, again after an unusable answer; return what to store."""
         request = ExplanationRequest(self._prompt, stock.text, self._schema, self._model.model)
-        usage, answered_by = NO_USAGE, None
-        explanation: Explanation | None = None
-        error: ExplanationError | None = None
-        attempt = 0
-        while attempt < self._settings.explain.attempts:
-            attempt += 1
-            error = None
-            try:
-                reply = self._model.writer.explain(request)
-                usage, answered_by = usage + reply.usage, reply.model
-                explanation = checked_explanation(reply.answer, stock, self._settings)
-                break
-            except ExplanationError as problem:
-                error = problem
-                usage += problem.usage
-                answered_by = problem.model or answered_by
-                if not (isinstance(problem, InvalidAnswerError) and problem.may_retry):
-                    break
-                logger.warning("%s: unusable answer %d, %s", stock.ticker, attempt, problem)
+        reply = ask_model(
+            self._model,
+            request,
+            lambda answer: checked_explanation(answer, stock, self._settings),
+            self._settings.explain.attempts,
+            stock.ticker,
+        )
         record = ExplanationRecord(
             key=self.key(stock),
             created_at=moment,
-            answered_by=answered_by,
+            answered_by=reply.answered_by,
             input_document=stock.text,
-            explanation=explanation,
-            failure=None if error is None else str(error),
-            attempts=attempt,
-            usage=usage,
-            cost_usd=usage_cost(usage, self._model.prices),
+            explanation=reply.content,
+            failure=None if reply.error is None else str(reply.error),
+            attempts=reply.attempts,
+            usage=reply.usage,
+            cost_usd=usage_cost(reply.usage, self._model.prices),
         )
-        return record, error
+        return record, reply.error

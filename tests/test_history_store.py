@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from stock_scanner.history.entry import LogSource, Track
+from stock_scanner.check.reaction import MissingFigure, Move, Reaction
+from stock_scanner.check.result import CheckParts, ReactionStatement, Topic
+from stock_scanner.history.entry import LoggedCheck, LogSource, Track
 from stock_scanner.storage import app_store
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.sqlite import open_database
@@ -128,11 +130,56 @@ def test_a_database_of_version_8_keeps_its_rows(path: Path) -> None:
     assert old.execute("PRAGMA user_version").fetchone()[0] == 8
     old.close()
     with closing(HistoryStore(path)) as store:
-        assert store.latest_scan_date() is None
+        assert store.latest_scan_date(LogSource.DAILY_RUN) is None
         store.add_entries([log_entry()])
-        assert store.latest_scan_date() == date(2024, 6, 14)
+        assert store.latest_scan_date(LogSource.DAILY_RUN) == date(2024, 6, 14)
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 10
         assert connection.execute("SELECT ticker FROM company_fetch_failures").fetchall() == [
             ("AAA",)
         ]
+
+
+def test_a_check_round_trips(history: HistoryStore) -> None:
+    first = Move(start=date(2024, 6, 12), end=DAY, stock=0.1, benchmark=0.01, difference=0.09)
+    later = Move(start=DAY, end=date(2024, 6, 20), missing=MissingFigure.NOT_FINISHED)
+    check = LoggedCheck(
+        parts=CheckParts(
+            what_happened=[Topic(title="Order", text="It was won.", sources=[])],
+            price_reaction=[ReactionStatement(text="It rose.", sessions=[DAY])],
+            what_to_watch=["The report."],
+        ),
+        reactions=(
+            Reaction(session=DAY, news_ids=["N1"], news_count=1, first_day=first, following=later),
+        ),
+    )
+    entry = log_entry(
+        explanation=written(), source=LogSource.CHECK_ON_DEMAND, top_group=False, check=check
+    )
+    history.add_entries([entry])
+    assert history.entries("AAA") == [entry]
+    # It is neither a top stock nor the state of a daily run.
+    assert history.top_stocks_between(DAY, DAY, Track.MAIN) == []
+    assert history.newest_entries(DAY, LogSource.DAILY_RUN, Track.MAIN) == {}
+    assert history.latest_scan_date(LogSource.DAILY_RUN) is None
+
+
+def test_a_database_of_version_9_keeps_its_log(path: Path) -> None:
+    with closing(open_database(path, app_store._MIGRATIONS[:9])) as old:
+        old.execute(
+            "INSERT INTO history_log (logged_at, scan_date, ticker, source, track, top_group,"
+            " name, sector, close, group_scores, signals, exclusion_reasons, headlines)"
+            " VALUES ('2024-06-14T22:00:00+00:00', '2024-06-14', 'AAA', 'daily_run', 'main', 1,"
+            " 'Alpha', 'Tech', 10.0, '{}', '[]', '[\"stale\"]', '[]')"
+        )
+        old.commit()
+        before = tuple(old.execute("SELECT * FROM history_log").fetchone())
+    with closing(HistoryStore(path)) as store:
+        [entry] = store.entries("AAA")
+        assert (entry.source, entry.close, entry.check) == (LogSource.DAILY_RUN, 10.0, None)
+    with closing(sqlite3.connect(path)) as connection:
+        row = connection.execute("SELECT * FROM history_log").fetchone()
+        assert row == (*before, None, None)
+        assert connection.execute("SELECT COUNT(*) FROM checks").fetchone() == (0,)
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            connection.execute("UPDATE history_log SET check_parts = 'x'")

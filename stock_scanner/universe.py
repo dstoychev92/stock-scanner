@@ -38,6 +38,17 @@ def read_member_list(index: str, directory: Path = UNIVERSE_DIR) -> pd.DataFrame
     return pd.read_csv(path, dtype=str, keep_default_na=False)[MEMBER_COLUMNS]
 
 
+def find_member(
+    settings: UniverseSettings, ticker: str, directory: Path = UNIVERSE_DIR
+) -> pd.Series | None:
+    """Return the row of a ticker in any member list, in the order of the presets; else None."""
+    for index in dict.fromkeys(name for lists in settings.presets.values() for name in lists):
+        members = read_member_list(index, directory).set_index("ticker")
+        if ticker in members.index:
+            return members.loc[ticker]
+    return None
+
+
 def preset_members(
     settings: UniverseSettings, preset: str | None = None, directory: Path = UNIVERSE_DIR
 ) -> pd.DataFrame:

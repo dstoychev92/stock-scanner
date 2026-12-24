@@ -1,12 +1,13 @@
 """The figures of the track record, on small sets with the expected numbers written out."""
 
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
 from stock_scanner.config import Settings, TrackRecordSettings
-from stock_scanner.history.entry import LogEntry
+from stock_scanner.history.entry import LogEntry, LogSource
 from stock_scanner.history.outcomes import Outcome
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.track_record.cases import (
@@ -172,6 +173,36 @@ def test_the_earliest_outlook_of_a_day_counts(settings: Settings) -> None:
     # The base rate alone: once per stock, day and horizon.
     assert [entry.figures.cases for entry in record.base_rate_alone] == [3, 1, 2, 0]
     assert record.base_rate_counts[0].logged == 6
+
+
+@pytest.mark.parametrize("check_first", [True, False])
+def test_a_check_and_a_daily_run_of_the_same_day(settings: Settings, check_first: bool) -> None:
+    """The one logged first counts, whichever it is, and only once."""
+    daily = log_entry(explanation=written(90, "above", 20))
+    check = log_entry(
+        explanation=written(90, "below", 20), source=LogSource.CHECK_ON_DEMAND, top_group=False
+    )
+    entries = [check, daily] if check_first else [daily, check]
+    figures = record_of(entries, [outcome()], settings).all_models.comparisons[0].model
+    assert (figures.cases, figures.true_share) == (1, 0.0 if check_first else 1.0)
+
+
+def test_a_check_counts_like_a_daily_outlook(settings: Settings) -> None:
+    def check(ticker: str, provider: str, logged_at: datetime | None = None) -> LogEntry:
+        entry = log_entry(
+            ticker, explanation=written(90, provider=provider), source=LogSource.CHECK_ON_DEMAND
+        )
+        return entry if logged_at is None else replace(entry, logged_at=logged_at)
+
+    after_the_next_close = datetime(2024, 6, 17, 21, 0, tzinfo=UTC)
+    entries = [
+        check("AAA", "anthropic"),
+        check("BBB", "sample"),
+        check("CCC", "anthropic", after_the_next_close),
+    ]
+    record = record_of(entries, [outcome(ticker) for ticker in ("AAA", "BBB", "CCC")], settings)
+    assert record.all_models.comparisons[0].model.cases == 1
+    assert record.outlook_counts[0].late == 1
 
 
 def test_an_earlier_outlook_counts_although_only_a_later_one_is_known(settings: Settings) -> None:

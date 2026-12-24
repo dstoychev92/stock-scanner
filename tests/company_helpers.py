@@ -6,9 +6,11 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 
 from stock_scanner.company.provider import (
+    CompanyNews,
     EarningsDate,
     EarningsSurprise,
     Fundamentals,
+    NewsGap,
     NewsItem,
     NoCompanyDataError,
     SeriesPoint,
@@ -96,6 +98,7 @@ class FakeCompanyProvider:
     fundamentals: Mapping[str, Fundamentals] = field(default_factory=dict)
     calendar: Sequence[EarningsDate] = ()
     news: Mapping[str, Sequence[NewsItem]] = field(default_factory=dict)
+    gaps: Mapping[str, NewsGap] = field(default_factory=dict)
     failures: Mapping[str, Iterable[BaseException]] = field(default_factory=dict)
     requests: list[tuple] = field(default_factory=list)
 
@@ -120,10 +123,10 @@ class FakeCompanyProvider:
             if start <= entry.date <= end and ticker in (None, entry.ticker)
         ]
 
-    def fetch_news(self, ticker: str, start: date, end: date) -> list[NewsItem]:
+    def fetch_news(self, ticker: str, start: date, end: date) -> CompanyNews:
         self.requests.append(("news", ticker, start, end))
         self._fail(ticker)
-        return list(self.news.get(ticker, ()))
+        return CompanyNews(list(self.news.get(ticker, ())), self.gaps.get(ticker))
 
     def _fail(self, name: str) -> None:
         if self._failures.get(name):

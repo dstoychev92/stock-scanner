@@ -23,11 +23,13 @@ class ExplanationState(StrEnum):
     NONE = "none"
 
 
-class _Record(BaseModel):
+class Record(BaseModel):
+    """Base of what is stored as JSON: unknown keys are errors, values are read-only."""
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class NewsSource(_Record):
+class NewsSource(Record):
     """A news item that a statement relies on. `link` is None if it has no web address."""
 
     id: str
@@ -37,14 +39,14 @@ class NewsSource(_Record):
     link: str | None
 
 
-class SourcedClaim(_Record):
+class SourcedClaim(Record):
     """One statement about the news with the items it rests on."""
 
     text: str
     sources: list[NewsSource]
 
 
-class News(_Record):
+class News(Record):
     """What the news says; `relevant` is False if none of it is about the company."""
 
     relevant: bool
@@ -52,7 +54,7 @@ class News(_Record):
     claims: list[SourcedClaim]
 
 
-class NewsAdjustment(_Record):
+class NewsAdjustment(Record):
     """The points that the news adds to every buy rating; `source` is None for 0 points."""
 
     points: int
@@ -60,7 +62,7 @@ class NewsAdjustment(_Record):
     source: NewsSource | None
 
 
-class Outlook(_Record):
+class Outlook(Record):
     """An outlook that can be scored later, and the base rate it is to be compared with.
 
     `base_rate` is None if the backtest has too few cases of any kind.
@@ -73,7 +75,7 @@ class Outlook(_Record):
     base_rate: BaseRate | None
 
 
-class Invalidation(_Record):
+class Invalidation(Record):
     """The text about the invalidation level, and the level, which code computed.
 
     `price` and `name` are None if there is no support below the close.
@@ -84,7 +86,7 @@ class Invalidation(_Record):
     name: str | None
 
 
-class Explanation(_Record):
+class Explanation(Record):
     """The explanation of one stock. `ratings` holds the buy ratings by variant."""
 
     why_now: str

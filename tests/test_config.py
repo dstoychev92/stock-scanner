@@ -116,3 +116,10 @@ def test_every_chart_range_needs_settings(settings: Settings) -> None:
     del ranges["5y"]
     with pytest.raises(ValidationError, match="5y"):
         ChartSettings(weekly_averages=[10], ranges=ranges)
+
+
+def test_a_check_reads_enough_history_to_rank_a_stock(tmp_path: Path) -> None:
+    # 250 sessions for the filters, and five more for the day that changes are measured from.
+    assert load_with(tmp_path, "[check]\npeer_history_sessions = 255").check.news_days == 14
+    with pytest.raises(ValidationError, match="must be at least 255"):
+        load_with(tmp_path, "[check]\npeer_history_sessions = 254")

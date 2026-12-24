@@ -5,6 +5,7 @@ import pytest
 from stock_scanner.config import Settings
 from stock_scanner.universe import (
     canonical_ticker,
+    find_member,
     preset_members,
     read_member_list,
     unique_tickers,
@@ -43,3 +44,13 @@ def test_every_preset_loads(settings: Settings) -> None:
     }
     assert 1450 <= sizes["sp1500"] <= 1520
     assert sizes["sp500"] < sizes["russell1000"] < sizes["sp1500"]
+
+
+def test_a_member_of_any_list_is_found(tmp_path: Path, settings: Settings) -> None:
+    (tmp_path / "one.csv").write_text("ticker,name,sector\nAAA,Alpha,Tech\n")
+    (tmp_path / "two.csv").write_text("ticker,name,sector\nBBB,Beta,Energy\n")
+    universe = settings.universe.model_copy(update={"presets": {"a": ["one"], "b": ["two"]}})
+    found = find_member(universe, "BBB", tmp_path)
+    assert found is not None
+    assert (found["name"], found["sector"]) == ("Beta", "Energy")
+    assert find_member(universe, "CCC", tmp_path) is None

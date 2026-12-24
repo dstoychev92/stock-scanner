@@ -18,7 +18,11 @@ from stock_scanner.market_conditions import market_conditions
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.rating import TimingVariant, group_scores, timing_ratings
 from stock_scanner.signals.definitions import SignalGroup
-from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
+from stock_scanner.signals.engine import (
+    UniverseSignals,
+    compute_universe_signals,
+    eligible_returns,
+)
 from stock_scanner.universe import UNIVERSE_DIR, preset_members
 
 
@@ -27,11 +31,11 @@ class ScanError(Exception):
 
 
 @dataclass(frozen=True)
-class UniverseAnalysis:
-    """Everything computed about a preset, for every date in the cache.
+class PriceAnalysis:
+    """What is computed from the prices of some stocks, for every date in the cache.
 
     Attributes:
-        preset: Name of the preset.
+        preset: Name of the preset that the stocks are compared with.
         members: Name and sector by ticker, also of members without any bar.
         as_of: The scan date. The frames may go on after it, with few stocks.
         bars: Bars per ticker as `PriceStore.load_many` returns them.
@@ -39,7 +43,6 @@ class UniverseAnalysis:
         signals: All signals; its `latest_details` are those of `as_of`.
         groups: Score per signal group, dates x tickers.
         timing: Both timing ratings, dates x tickers; NaN where a stock is not eligible.
-        conditions: The market conditions by date.
     """
 
     preset: str
@@ -50,6 +53,16 @@ class UniverseAnalysis:
     signals: UniverseSignals
     groups: Mapping[SignalGroup, pd.DataFrame]
     timing: Mapping[TimingVariant, pd.DataFrame]
+
+
+@dataclass(frozen=True)
+class UniverseAnalysis(PriceAnalysis):
+    """The analysis of a whole preset, which also tells the state of the market.
+
+    Attributes:
+        conditions: The market conditions by date.
+    """
+
     conditions: pd.DataFrame
 
 
@@ -120,6 +133,55 @@ def analyse_bars(
         groups=groups,
         timing=timing_ratings(groups, signals.eligible, settings.rating.group_weights),
         conditions=market_conditions(signals, benchmark_bars, volatility_bars, settings),
+    )
+
+
+def analyse_stock(
+    ticker: str,
+    bars: pd.DataFrame,
+    benchmark_bars: pd.DataFrame,
+    peer_bars: Mapping[str, pd.DataFrame],
+    settings: Settings,
+    *,
+    members: pd.DataFrame,
+    preset: str,
+    peers_on: date,
+) -> PriceAnalysis:
+    """Analyse one stock as of its newest bar, ranked among the stocks of a preset.
+
+    Only the relative strength needs the other stocks. The stock is ranked on its own date
+    among them on that date, or on `peers_on` if that is earlier: their prices may be older.
+    That is done for the two days that a scan reads, the newest one and the one that changes are
+    measured from. On all other days the relative strength signal is off.
+
+    Args:
+        ticker: Canonical ticker.
+        bars: The whole history of the stock; not empty.
+        benchmark_bars: Bars of the benchmark.
+        peer_bars: Bars of the stocks of the preset; the stock itself is ignored among them.
+        settings: Application settings.
+        members: Name and sector of the stock by its ticker.
+        preset: Name of the preset.
+        peers_on: The newest date on which the preset is covered well.
+    """
+    newest = len(bars) - 1
+    positions = {newest, max(newest - settings.scan.change_sessions, 0)}
+    days = [bars.index[position] for position in sorted(positions)]
+    others = {name: frame for name, frame in peer_bars.items() if name != ticker}
+    peers = eligible_returns(
+        others, [min(day, pd.Timestamp(peers_on)) for day in days], settings
+    ).set_axis(days)
+    signals = compute_universe_signals({ticker: bars}, benchmark_bars, settings, peers=peers)
+    groups = group_scores(signals.active)
+    return PriceAnalysis(
+        preset=preset,
+        members=members,
+        as_of=bars.index[-1].date(),
+        bars={ticker: bars},
+        benchmark_bars=benchmark_bars,
+        signals=signals,
+        groups=groups,
+        timing=timing_ratings(groups, signals.eligible, settings.rating.group_weights),
     )
 
 

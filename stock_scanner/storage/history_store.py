@@ -11,11 +11,14 @@ from datetime import date, datetime
 from pathlib import Path
 from sqlite3 import Row
 
+from stock_scanner.check.reaction import Reaction
+from stock_scanner.check.result import CheckParts
 from stock_scanner.explain.base_rate import BaseRate
 from stock_scanner.explain.explanation import Explanation
 from stock_scanner.history.entry import (
     Headline,
     LogEntry,
+    LoggedCheck,
     LoggedExplanation,
     LoggedLevel,
     LoggedRating,
@@ -93,9 +96,11 @@ class HistoryStore:
         )
         return [row["ticker"] for row in rows]
 
-    def latest_scan_date(self) -> date | None:
-        """Return the newest scan date in the log; None if it is empty."""
-        day = self._connection.execute("SELECT MAX(scan_date) FROM history_log").fetchone()[0]
+    def latest_scan_date(self, source: LogSource) -> date | None:
+        """Return the newest scan date with an entry of a source; None if there is none."""
+        day = self._connection.execute(
+            "SELECT MAX(scan_date) FROM history_log WHERE source = ?", (source,)
+        ).fetchone()[0]
         return None if day is None else date.fromisoformat(day)
 
     def entry_count(self) -> int:
@@ -166,6 +171,10 @@ def _entry_columns(entry: LogEntry) -> dict[str, object]:
         "market_score": entry.market_score,
         "headlines": _to_json([asdict(headline) for headline in entry.headlines]),
         **({} if written is None else _explanation_columns(written)),
+        "check_parts": None if entry.check is None else entry.check.parts.model_dump_json(),
+        "check_reactions": None
+        if entry.check is None
+        else _to_json([reaction.model_dump(mode="json") for reaction in entry.check.reactions]),
     }
 
 
@@ -231,6 +240,7 @@ def _to_entry(row: Row) -> LogEntry:
             for item in json.loads(row["headlines"])
         ),
         explanation=None if row["explanation"] is None else _to_explanation(row),
+        check=None if row["check_parts"] is None else _to_check(row),
         id=row["id"],
     )
 
@@ -245,6 +255,15 @@ def _to_explanation(row: Row) -> LoggedExplanation:
         prompt_version=row["prompt_version"],
         content=Explanation.model_validate_json(row["explanation"]),
         base_rates=tuple(BaseRate(**rate) for rate in json.loads(row["base_rates"])),
+    )
+
+
+def _to_check(row: Row) -> LoggedCheck:
+    return LoggedCheck(
+        parts=CheckParts.model_validate_json(row["check_parts"]),
+        reactions=tuple(
+            Reaction.model_validate(entry) for entry in json.loads(row["check_reactions"])
+        ),
     )
 
 

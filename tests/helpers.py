@@ -10,7 +10,7 @@ import pandas as pd
 from pydantic import BaseModel
 
 from stock_scanner.config import Settings
-from stock_scanner.prices.provider import BAR_COLUMNS, PriceBatch
+from stock_scanner.prices.provider import BAR_COLUMNS, PriceBatch, PriceProviderError, Quote
 
 
 def make_bars(closes: Mapping[str, float], **columns: Mapping[str, float]) -> pd.DataFrame:
@@ -49,7 +49,7 @@ class Request:
 
 @dataclass
 class FakeProvider:
-    """Serves hand-made bars and records every request.
+    """Serves hand-made bars and quotes and records every request for bars.
 
     `failures` holds exceptions to raise for the next requests, in order. With
     `ignores_end` it also returns bars after the requested end.
@@ -59,6 +59,7 @@ class FakeProvider:
     failures: Iterable[Exception] = ()
     ignores_end: bool = False
     requests: list[Request] = field(default_factory=list)
+    quotes: Mapping[str, Quote] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self._failures = deque(self.failures)
@@ -79,6 +80,11 @@ class FakeProvider:
             else:
                 batch.bars[ticker] = frame
         return batch
+
+    def fetch_quote(self, ticker: str) -> Quote:
+        if ticker not in self.quotes:
+            raise PriceProviderError("no quote")
+        return self.quotes[ticker]
 
 
 def bars_from_closes(

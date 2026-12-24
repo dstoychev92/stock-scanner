@@ -225,6 +225,15 @@ class CompanyStore:
             "SELECT COUNT(*) FROM company_news WHERE ticker = ?", (ticker,)
         ).fetchone()[0]
 
+    def news_since(self, ticker: str, start: datetime) -> list[NewsItem]:
+        """Return all stored news items of a ticker published from a moment on, newest first."""
+        rows = self._connection.execute(
+            "SELECT * FROM company_news WHERE ticker = ? AND published_at >= ?"
+            " ORDER BY published_at DESC, id DESC",
+            (ticker, moment_text(start)),
+        )
+        return [_to_news_item(row) for row in rows]
+
     def news(self, ticker: str, limit: int, known_by: datetime | None = None) -> list[NewsItem]:
         """Return the newest stored news items of a ticker, newest first.
 
@@ -243,15 +252,7 @@ class CompanyStore:
                 "known_by": None if known_by is None else moment_text(known_by),
             },
         )
-        return [
-            NewsItem(
-                **{
-                    **{field.name: row[field.name] for field in fields(NewsItem)},
-                    "published_at": datetime.fromisoformat(row["published_at"]),
-                }
-            )
-            for row in rows
-        ]
+        return [_to_news_item(row) for row in rows]
 
 
 def _day(day: date | None) -> str | None:
@@ -260,6 +261,11 @@ def _day(day: date | None) -> str | None:
 
 def _to_day(text: str | None) -> date | None:
     return None if text is None else date.fromisoformat(text)
+
+
+def _to_news_item(row: Row) -> NewsItem:
+    values = {field.name: row[field.name] for field in fields(NewsItem)}
+    return NewsItem(**{**values, "published_at": datetime.fromisoformat(row["published_at"])})
 
 
 def _to_snapshot(row: Row) -> CompanySnapshot:
