@@ -1,17 +1,18 @@
 import { NavLink } from "react-router"
 
-import { useLatestScan } from "@/api/queries"
+import { useLatestScan, useScanStatus } from "@/api/queries"
 import type { Scan } from "@/api/types"
 import { RunScanButton } from "@/components/RunScanButton"
 import { formatLocalTime, formatSessionDate } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
+import { CheckBox } from "./CheckBox"
 import { MarketSummary } from "./MarketSummary"
 import { ScanNotice } from "./ScanNotice"
 import { ScanProgress } from "./ScanProgress"
 import { SECTIONS } from "./sections"
 
-/** On every page: the sections, the market conditions and the state of the last scan. */
+/** On every page: the sections, the market conditions, the last scan and the search box. */
 export function AppHeader() {
   const scan = useLatestScan()
   return (
@@ -42,6 +43,7 @@ export function AppHeader() {
         )}
         <div className="ml-auto flex shrink-0 items-center gap-3">
           <ScanProgress />
+          <CheckBox />
           <RunScanButton />
         </div>
       </div>
@@ -50,8 +52,12 @@ export function AppHeader() {
   )
 }
 
-/** The session that the prices are of, and when the scan ran. */
+/**
+ * The session that the prices are of, and when the scan ran. They make room for the progress of
+ * a running scan: the header stays on one row.
+ */
 function ScanDates({ scan }: { scan: Scan }) {
+  const isRunning = useScanStatus().data?.state === "running"
   return (
     <p className="flex shrink-0 gap-3 text-muted-foreground">
       <span>
@@ -63,7 +69,10 @@ function ScanDates({ scan }: { scan: Scan }) {
           {formatSessionDate(scan.scan_date)}
         </time>
       </span>
-      <span title="In your time zone">
+      <span
+        title="In your time zone"
+        className={cn(isRunning && "max-[1400px]:hidden")}
+      >
         Scanned{" "}
         <time
           dateTime={scan.created_at}
@@ -71,7 +80,12 @@ function ScanDates({ scan }: { scan: Scan }) {
         >
           {formatLocalTime(scan.created_at)}
         </time>
-        <span className="max-[1400px]:hidden"> (your time)</span>
+        <span
+          className={isRunning ? "max-[1800px]:hidden" : "max-[1400px]:hidden"}
+        >
+          {" "}
+          (your time)
+        </span>
       </span>
     </p>
   )

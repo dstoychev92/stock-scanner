@@ -14,7 +14,8 @@ import { formatFigure, formatScore } from "@/lib/format"
 export function MarketSummary({ market }: { market: Market }) {
   const meta = useMeta()
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
+    // At least as wide as the chip: only the sentence is cut off.
+    <div className="flex min-w-22 flex-1 items-center gap-2">
       <Popover>
         <PopoverTrigger className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm">
           <span className="text-muted-foreground">Market</span>
