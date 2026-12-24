@@ -105,10 +105,10 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
-uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log
+uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log, company profiles
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
-    --no-company                # download no company figures, earnings dates or news
+    --no-company                # download no company figures, profiles, earnings dates or news
     --no-explain                # write no explanations
 uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table
     --top N                     # number of stocks
@@ -124,13 +124,13 @@ uv run python -m stock_scanner.cli backtest show      # the latest stored backte
 uv run python -m stock_scanner.cli backtest weights   # test other group weights on later years; changes and stores nothing
     --preset NAME               # another preset than the configured one
 
-uv run python -m stock_scanner.cli company update     # download missing and old company figures
+uv run python -m stock_scanner.cli company update     # download missing and old company figures and profiles
     --preset NAME               # another preset than the configured one
     --limit N                   # only the first N stocks of the preset
     --tickers "AAPL,BRK.B"      # exactly these
 uv run python -m stock_scanner.cli company status     # how complete and how old they are
     --preset NAME               # another preset than the configured one
-uv run python -m stock_scanner.cli company show       # quality rating, next earnings, news
+uv run python -m stock_scanner.cli company show       # what the company does, quality rating, next earnings, news
     --tickers "AAPL,JPM"        # required; uses only what is stored
 uv run python -m stock_scanner.cli company enrich     # earnings dates and news
     --tickers "AAPL,JPM"        # instead of the top stocks of the latest scan
@@ -159,8 +159,9 @@ uv run python -m stock_scanner.cli app                # start the app and open t
 uv run python -m stock_scanner.cli api schema --out PATH   # write the OpenAPI document
 ```
 
-`company update`, `company enrich` and the company phases of `scan run` need
-`FINNHUB_API_KEY` in `.env`; without it `scan run` completes with a notice. The first
+The company figures, earnings dates and news of `company update`, `company enrich` and `scan run`
+need `FINNHUB_API_KEY` in `.env`; without it `scan run` completes with a notice. The company
+profiles come from Yahoo and need no key; their first download takes about 40 minutes. The first
 download of all figures takes about an hour; it can be interrupted and started again.
 
 Explanations are samples written by code unless `[explain] provider` is `"anthropic"`, which
@@ -191,13 +192,14 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/market_calendar.py`: trading sessions; the only user of
   `exchange_calendars`.
 - `stock_scanner/locks.py`: file locks. A check on demand is refused while the pipeline runs,
-  and there is one check at a time.
+  except in its last phase, the download of company profiles, and there is one check at a time.
 - `stock_scanner/universe.py`: presets, member lists, canonical ticker form
   (`BRK.B`). The lists are in `stock_scanner/resources/universes/`.
 - `stock_scanner/universe_refresh.py`: downloads and checks the member lists.
 - `stock_scanner/prices/provider.py`: the price source interface.
-- `stock_scanner/prices/yfinance_provider.py`: Yahoo adapter; the only user of
-  `yfinance`.
+- `stock_scanner/prices/yfinance_provider.py`: Yahoo adapter for prices, and the settings
+  of `yfinance`. The only other user of `yfinance` is `company/yahoo_profile.py`.
+  Every call holds `YFINANCE_LOCK`, because its state belongs to the whole process.
 - `stock_scanner/prices/store.py`: the price cache, `data/prices.sqlite`. A
   change to its tables is a new step at the end of the migration list.
 - `stock_scanner/prices/updater.py`: decides what to download, retries, detects
@@ -233,15 +235,24 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   reported as a `NewsGap`. `rate_limit.py` spreads the calls.
 - `stock_scanner/company/figures.py`: the registry of company figures and how each is
   computed from the provider's fundamentals.
-- `stock_scanner/company/refresh.py`: decides which figures are old, downloads and
+- `stock_scanner/company/refresh.py`: the rules of a refresh, `refresh_stale`, which figures and
+  profiles share. Decides which figures are old, downloads and
   stores them; when a run gives up.
 - `stock_scanner/company/enrich.py`: the top stocks of both ratings, and their earnings
   dates and news.
+- `stock_scanner/company/profile_provider.py`: the interface of the source of company profiles
+  (description, sector, industry, country, employees, market value, website).
+- `stock_scanner/company/yahoo_profile.py`: Yahoo adapter for profiles.
+- `stock_scanner/company/profiles.py`: which profiles are due, by the rules of `refresh_stale` in
+  `refresh.py`, and how complete they are. Ratings never use a profile.
+- `stock_scanner/company/summary.py`: the first sentences of a description, the size classes and
+  the facts about a company. Code, no AI model. The sector is that of the member lists, which
+  the ratings use; only a stock in no list has that of the profile.
 - `stock_scanner/company/overview.py`: quality ratings and coverage of a preset from
   what is stored; the quality of a scan on its two dates (`scan_quality`).
 - `stock_scanner/company/earnings.py`: the next report of each stock in sessions, and
   the flag `EARN`.
-- `stock_scanner/company/texts.py`: the notices about missing figures and failed
+- `stock_scanner/company/texts.py`: the notices about missing figures and profiles and failed
   downloads.
 - `stock_scanner/texts.py`: what the screens say about buy ratings, quality, the flag
   and news.
@@ -283,7 +294,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
 - `stock_scanner/pipeline.py`: the daily pipeline and the names of its phases, used by
   `scan run` and by the background job. Outcomes are filled in before the explanations,
-  which are given them; the history log is last. The scan is stored before the long download of
+  which are given them; the history log follows, and the company profiles, which nothing else
+  waits for, are last. The scan is stored before the long download of
   company figures; new figures give a second scan. Problems with company data become
   notices and never stop a run.
 - `stock_scanner/jobs.py`: runs the pipeline in a worker thread, one at a time,
@@ -310,6 +322,12 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   file and with the same migration list. Append-only, the database refuses changes.
 - `stock_scanner/storage/model_costs.py`: cost per day of explanations and checks. Each has
   its own limit.
+- `stock_scanner/storage/profile_store.py`: company profiles, in the same file and with the same
+  migration list. Append-only; the newest download counts.
+- `stock_scanner/storage/download_log.py`: when something was downloaded per ticker and what
+  failed, shared by `company_store.py` and `profile_store.py`.
+- `stock_scanner/assessment.py`: which written text about a stock is shown beside a scan, the
+  daily explanation or a later check on demand, for the details and for the list.
 - `stock_scanner/storage/explanation_store.py`: explanations and failed tries with their cost, in
   the same file and with the same migration list. Append-only.
 - `stock_scanner/history/`: the history log. `entry.py` the snapshot of one assessed

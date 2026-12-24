@@ -885,8 +885,9 @@ Planned shape (to confirm with the user when the stage starts):
 - Stock check (stage 7): the rating takes about 5 seconds of a check because the
   bars of the whole preset are loaded to rank relative strength.
 - In a history-log row of a check, `explanation_id` holds the id of the check.
-- The file locks use `fcntl` (macOS and Linux). A check is refused for the whole
-  pipeline run, also during the long first download of company figures.
+- The file locks use `fcntl` (macOS and Linux). A check is refused while the
+  pipeline runs, also during the long first download of company figures, until
+  its last phase, the download of company profiles (since stage 8a).
 - A day of news with 200 to 249 items that is in fact complete is reported as
   possibly incomplete. Which reaction rows are affected is not marked on the
   screen, only named in the notice (UTC days).
