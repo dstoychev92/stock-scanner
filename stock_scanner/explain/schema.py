@@ -23,13 +23,13 @@ class Direction(StrEnum):
     BELOW = "below"
 
 
-class _Part(BaseModel):
+class AnswerPart(BaseModel):
     """Base of all parts: every value is required, unknown ones are errors, types are strict."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class OutlookAnswer(_Part):
+class OutlookAnswer(AnswerPart):
     """The expected direction, how likely it is, and over how many sessions."""
 
     direction: Direction
@@ -41,14 +41,14 @@ class OutlookAnswer(_Part):
     )
 
 
-class NewsClaim(_Part):
+class NewsClaim(AnswerPart):
     """One statement about the news and the ids of the news items that it rests on."""
 
     text: str
     news_ids: list[str]
 
 
-class NewsAnswer(_Part):
+class NewsAnswer(AnswerPart):
     """What the relevant news says."""
 
     relevant: bool = Field(strict=True)
@@ -56,7 +56,7 @@ class NewsAnswer(_Part):
     claims: list[NewsClaim]
 
 
-class NewsAdjustmentAnswer(_Part):
+class NewsAdjustmentAnswer(AnswerPart):
     """By how many points the news changes the buy rating, and why."""
 
     points: int = Field(strict=True)
@@ -66,7 +66,7 @@ class NewsAdjustmentAnswer(_Part):
     )
 
 
-class Answer(_Part):
+class Answer(AnswerPart):
     """The explanation of one stock."""
 
     why_now: str

@@ -11,6 +11,7 @@ from sqlite3 import Row
 from stock_scanner.explain.explanation import Explanation, ExplanationState
 from stock_scanner.explain.provider import Usage
 from stock_scanner.storage.app_store import open_app_database
+from stock_scanner.storage.model_costs import DayTotal, cost_of_day, day_totals
 from stock_scanner.storage.sqlite import insert_rows, moment_text
 
 
@@ -79,19 +80,6 @@ class ExplanationSummary:
     state: ExplanationState
     provider: str
     points: int | None
-
-
-@dataclass(frozen=True)
-class DayTotal:
-    """What one model wrote on one day (UTC)."""
-
-    day: date
-    provider: str
-    model: str
-    written: int
-    failed: int
-    usage: Usage
-    cost_usd: float
 
 
 class ExplanationStore:
@@ -174,33 +162,11 @@ class ExplanationStore:
 
     def cost_of_day(self, day: date) -> float:
         """Return what all requests of a day (UTC) cost in USD."""
-        return self._connection.execute(
-            "SELECT COALESCE(SUM(cost_usd), 0.0) FROM explanations"
-            " WHERE substr(created_at, 1, 10) = ?",
-            (day.isoformat(),),
-        ).fetchone()[0]
+        return cost_of_day(self._connection, "explanations", day)
 
     def day_totals(self) -> list[DayTotal]:
         """Return what was written and spent per day and model, the newest day first."""
-        rows = self._connection.execute(
-            "SELECT substr(created_at, 1, 10) AS day, provider, model,"
-            " COUNT(explanation) AS written, COUNT(failure) AS failed,"
-            " SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,"
-            " SUM(cost_usd) AS cost_usd"
-            " FROM explanations GROUP BY day, provider, model ORDER BY day DESC, provider, model"
-        )
-        return [
-            DayTotal(
-                day=date.fromisoformat(row["day"]),
-                provider=row["provider"],
-                model=row["model"],
-                written=row["written"],
-                failed=row["failed"],
-                usage=Usage(row["input_tokens"], row["output_tokens"]),
-                cost_usd=row["cost_usd"],
-            )
-            for row in rows
-        ]
+        return day_totals(self._connection, "explanations")
 
     def _newest(self, condition: str, values: dict[str, object]) -> ExplanationRecord | None:
         row = self._connection.execute(

@@ -67,6 +67,11 @@ NO_BACKTEST_TEXT = "No explanations were written: there is no stored backtest. R
 NOT_RATED_TEXT = "not rated in this scan"
 
 
+def marked(text: str) -> str:
+    """Return a text of the stand-in with the marker."""
+    return f"{SAMPLE_MARKER} {text}"
+
+
 def not_written_text(settings: Settings) -> str:
     """Return why a stock has no explanation when none was asked for."""
     if settings.explain.provider == "off":

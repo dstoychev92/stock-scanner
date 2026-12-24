@@ -47,17 +47,18 @@ def answer_with(path: str, value: object) -> dict[str, Any]:
 
 @dataclass
 class FakeModel:
-    """Gives prepared answers or errors in order, then good answers; records the requests."""
+    """Gives prepared answers or errors in order, then good ones; records the requests."""
 
     outcomes: Iterable[dict[str, Any] | Exception] = ()
     requests: list[ExplanationRequest] = field(default_factory=list)
+    good: dict[str, Any] = field(default_factory=lambda: GOOD_ANSWER)
 
     def __post_init__(self) -> None:
         self._outcomes = deque(self.outcomes)
 
     def explain(self, request: ExplanationRequest) -> ModelReply:
         self.requests.append(request)
-        outcome = self._outcomes.popleft() if self._outcomes else GOOD_ANSWER
+        outcome = self._outcomes.popleft() if self._outcomes else self.good
         if isinstance(outcome, Exception):
             raise outcome
         return ModelReply(outcome, USAGE, "fake-1-dated")

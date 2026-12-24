@@ -65,7 +65,7 @@ from stock_scanner.texts import EARNINGS_FLAG, invalidation_text
 # The decimals that the screens show.
 _PRICE = 2
 RATING_DECIMALS = 1
-_RETURN = 2
+RETURN_DECIMALS = 2
 _SHARE = 1
 _WHOLE = 0
 
@@ -114,6 +114,30 @@ def build_input(
         settings: Application settings.
         history: Earlier log entries of the stock, the newest first (`past_entries`).
     """
+    items = numbered_news(news, scan.scan_date, settings)
+    return compose_input(scan, row, backtest, items, settings, history)
+
+
+def compose_input(
+    scan: ScanResult,
+    row: ScanRow,
+    backtest: BacktestResult,
+    news: Mapping[str, NewsItem],
+    settings: Settings,
+    history: Sequence[PastEntry],
+    more: Mapping[str, Any] | None = None,
+) -> StockInput:
+    """Build the document from news items that are chosen already.
+
+    Args:
+        scan: As for `build_input`.
+        row: The stock.
+        backtest: The statistics of past cases.
+        news: The news items by the id that they get in the document.
+        settings: Application settings.
+        history: Earlier log entries of the stock.
+        more: Further parts of the document by name, of plain JSON values.
+    """
     timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
     signals = [signal for signal in SIGNALS if signal in row.signals]
     subjects = stock_subjects(row.group_scores, timing, signals, backtest.definition.band_width)
@@ -124,13 +148,12 @@ def build_input(
         if (rate := base_rate(backtest, groups, horizon)) is not None
     }
     level = invalidation_level(row.close, row.signals, row.details, settings.signals)
-    items = numbered_news(news, scan.scan_date, settings)
     document = {
         "scan_date": scan.scan_date.isoformat(),
         "ticker": row.ticker,
         "name": row.name,
         "sector": row.sector,
-        "close": _number(row.close, _PRICE),
+        "close": rounded_number(row.close, _PRICE),
         "ratings": _ratings(row, scan.change_sessions),
         "active_signals": _signals(signals),
         "indicators": _indicators(row.details, settings),
@@ -145,12 +168,13 @@ def build_input(
             "base_rates": [_rate(rate) for rate in rates.values()],
             "base_rate_note": BASE_RATE_NOTE,
         },
-        "news": [_news(item_id, item) for item_id, item in items.items()],
+        "news": [_news(item_id, item) for item_id, item in news.items()],
         "news_adjustment_limits": {
             "min": settings.explain.adjustment_min,
             "max": settings.explain.adjustment_max,
         },
         "history": [_past_entry(past) for past in history],
+        **(more or {}),
     }
     text = json.dumps(
         document, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
@@ -159,21 +183,23 @@ def build_input(
         ticker=row.ticker,
         text=text,
         fingerprint=hashlib.sha256(text.encode()).hexdigest(),
-        news=items,
+        news=dict(news),
         base_rates=rates,
         invalidation=level,
         buy_ratings={variant: row.ratings[variant].buy for variant in TimingVariant},
     )
 
 
-def _number(value: float | None, decimals: int) -> float | int | None:
+def rounded_number(value: float | None, decimals: int) -> float | int | None:
+    """Return a number as it stands in a document; whole ones without a decimal point."""
     if value is None:
         return None
     shown = rounded(value, decimals)
     return shown if decimals else int(shown)
 
 
-def _percent(fraction: float | None, decimals: int) -> float | None:
+def rounded_percent(fraction: float | None, decimals: int) -> float | None:
+    """Return a fraction in percent as it stands in a document."""
     return None if fraction is None else rounded(100 * fraction, decimals)
 
 
@@ -185,20 +211,20 @@ def _ratings(row: ScanRow, change_sessions: int) -> dict[str, Any]:
             {
                 "rating": VARIANTS[variant].name,
                 "description": VARIANTS[variant].description,
-                "buy": _number(rating.buy, RATING_DECIMALS),
-                "timing": _number(rating.timing, RATING_DECIMALS),
-                "buy_change": _number(rating.buy_change, RATING_DECIMALS),
-                "timing_change": _number(rating.timing_change, RATING_DECIMALS),
+                "buy": rounded_number(rating.buy, RATING_DECIMALS),
+                "timing": rounded_number(rating.timing, RATING_DECIMALS),
+                "buy_change": rounded_number(rating.buy_change, RATING_DECIMALS),
+                "timing_change": rounded_number(rating.timing_change, RATING_DECIMALS),
                 "timing_only": rating.timing_only,
             }
             for variant in TimingVariant
             for rating in [row.ratings[variant]]
         ],
-        "quality": _number(quality, RATING_DECIMALS),
+        "quality": rounded_number(quality, RATING_DECIMALS),
         "timing_only_reason": row.timing_only_reason,
         "change_sessions": change_sessions,
         "group_scores": {
-            names[group]: _number(score, _WHOLE) for group, score in row.group_scores.items()
+            names[group]: rounded_number(score, _WHOLE) for group, score in row.group_scores.items()
         },
     }
 
@@ -221,7 +247,9 @@ def _indicators(
     return [
         {
             "name": description.name,
-            "value": value if description.kind == DetailKind.FLAG else _number(value, _PRICE),
+            "value": value
+            if description.kind == DetailKind.FLAG
+            else rounded_number(value, _PRICE),
         }
         for name, description in detail_descriptions(settings.signals).items()
         if (value := details.get(name)) is not None
@@ -232,7 +260,7 @@ def _invalidation(level: InvalidationLevel | None) -> dict[str, Any] | None:
     if level is None:
         return None
     return {
-        "level": _number(level.price, _PRICE),
+        "level": rounded_number(level.price, _PRICE),
         "taken_from": level.name,
         "meaning": invalidation_text(level.price),
     }
@@ -240,15 +268,15 @@ def _invalidation(level: InvalidationLevel | None) -> dict[str, Any] | None:
 
 def _market(market: MarketDay, settings: Settings) -> dict[str, Any]:
     return {
-        "market_conditions": _number(market.score, _WHOLE),
+        "market_conditions": rounded_number(market.score, _WHOLE),
         "components": {
-            COMPONENT_NAMES[name]: _number(score, _WHOLE)
+            COMPONENT_NAMES[name]: rounded_number(score, _WHOLE)
             for name, score in market.components.items()
         },
         "figures": {
             description.name: value
             if description.kind == FigureKind.FLAG
-            else _number(value, _MARKET_DECIMALS[description.kind])
+            else rounded_number(value, _MARKET_DECIMALS[description.kind])
             for name, description in figure_descriptions(settings.signals).items()
             if (value := market.figures.get(name)) is not None
         },
@@ -269,12 +297,12 @@ def _earnings(earnings: NextEarnings | None) -> dict[str, Any] | None:
 def _quality(entry: DatedQuality) -> dict[str, Any]:
     quality, periods = entry.quality, entry.periods
     return {
-        "rating": _number(quality.rating, RATING_DECIMALS),
+        "rating": rounded_number(quality.rating, RATING_DECIMALS),
         "figures_available": quality.available,
         "figures_total": quality.total,
         "latest_quarter": periods.quarter and periods.quarter.isoformat(),
         "latest_fiscal_year": periods.fiscal_year and periods.fiscal_year.isoformat(),
-        "sector_median_price_to_earnings": _number(quality.sector_pe, _PRICE),
+        "sector_median_price_to_earnings": rounded_number(quality.sector_pe, _PRICE),
         "figures": [
             _figure(name, figure)
             for name in FIGURES
@@ -292,17 +320,17 @@ def _figure(name: str, figure: FigureScore) -> dict[str, Any]:
     elif definition.unit == FigureUnit.SIGN:
         value, unit = SIGN_NAMES[figure.value], "text"
     elif definition.unit == FigureUnit.MULTIPLE:
-        value, unit = _number(figure.value, _PRICE), "multiple"
+        value, unit = rounded_number(figure.value, _PRICE), "multiple"
     elif definition.unit == FigureUnit.SHARE:
-        value = _percent(figure.value, _SHARE)
+        value = rounded_percent(figure.value, _SHARE)
     else:
-        value = _number(figure.value, _SHARE)
+        value = rounded_number(figure.value, _SHARE)
     return {
         "name": definition.name,
         "description": definition.description,
         "value": value,
         "unit": unit,
-        "score": _number(figure.score, _WHOLE),
+        "score": rounded_number(figure.score, _WHOLE),
         "ranked_among": figure.scope and SCOPE_NAMES[figure.scope],
         "companies_ranked": figure.group_size,
     }
@@ -393,13 +421,13 @@ def _figures(statistic: Statistic, backtest: BacktestResult) -> dict[str, Any]:
     values = {
         "cases": summary.cases,
         "stocks": summary.stocks,
-        "mean": _percent(summary.mean_return, _RETURN),
-        "median": _percent(summary.median_return, _RETURN),
-        "vs_baseline": _percent(over_baseline, _RETURN),
-        "vs_benchmark": _percent(summary.mean_excess_return, _RETURN),
-        "positive": _percent(summary.positive_share, _SHARE),
-        "beat_benchmark": _percent(summary.beat_benchmark_share, _SHARE),
-        "drop": _percent(summary.mean_drop, _RETURN),
+        "mean": rounded_percent(summary.mean_return, RETURN_DECIMALS),
+        "median": rounded_percent(summary.median_return, RETURN_DECIMALS),
+        "vs_baseline": rounded_percent(over_baseline, RETURN_DECIMALS),
+        "vs_benchmark": rounded_percent(summary.mean_excess_return, RETURN_DECIMALS),
+        "positive": rounded_percent(summary.positive_share, _SHARE),
+        "beat_benchmark": rounded_percent(summary.beat_benchmark_share, _SHARE),
+        "drop": rounded_percent(summary.mean_drop, RETURN_DECIMALS),
     }
     return {name: value for name, value in values.items() if value is not None}
 
@@ -419,13 +447,13 @@ def _past_entry(past: PastEntry) -> dict[str, Any]:
     entry, written = past.entry, past.entry.explanation
     return {
         "scan_date": entry.scan_date.isoformat(),
-        "close": _number(entry.close, _PRICE),
+        "close": rounded_number(entry.close, _PRICE),
         "buy_ratings": [
             {
                 "rating": VARIANTS[variant].name,
-                "base": _number(rating.base, RATING_DECIMALS),
+                "base": rounded_number(rating.base, RATING_DECIMALS),
                 "news_adjustment": entry.adjustment,
-                "final": _number(rating.final, RATING_DECIMALS),
+                "final": rounded_number(rating.final, RATING_DECIMALS),
             }
             for variant in TimingVariant
             if (rating := entry.ratings.get(variant)) is not None
@@ -451,7 +479,7 @@ def _past_assessment(written: LoggedExplanation, outcome: Outcome | None) -> dic
         "outcome": None
         if outcome is None
         else {
-            "return_percent": _number(outcome.return_percent, _RETURN),
+            "return_percent": rounded_number(outcome.return_percent, RETURN_DECIMALS),
             "direction_came_true": direction_came_true(outlook.direction, outcome.return_percent),
         },
     }
@@ -473,10 +501,12 @@ def numbered_news(
         key=lambda item: (item.published_at, item.provider_id),
         reverse=True,
     )
-    return {
-        f"N{number}": item
-        for number, item in enumerate(recent[: settings.explain.max_news], start=1)
-    }
+    return with_ids(recent[: settings.explain.max_news])
+
+
+def with_ids(items: Iterable[NewsItem]) -> dict[str, NewsItem]:
+    """Return news items by the ids that they get in a document, in the given order."""
+    return {f"N{number}": item for number, item in enumerate(items, start=1)}
 
 
 def _news(item_id: str, item: NewsItem) -> dict[str, str]:
