@@ -14,7 +14,7 @@ from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.check.reaction import Move, Reaction
 from stock_scanner.check.sample import CHECK, REACTIONS
 from stock_scanner.check.texts import MISSING_TEXTS
-from stock_scanner.company.provider import NewsItem
+from stock_scanner.company.provider import NewsGap, NewsItem
 from stock_scanner.config import Settings
 from stock_scanner.explain.inputs import (
     RETURN_DECIMALS,
@@ -96,6 +96,7 @@ def build_check_input(
     history: Sequence[PastEntry],
     *,
     market_date: date,
+    news_gap: NewsGap | None,
 ) -> CheckInput:
     """Build the document of a check.
 
@@ -109,6 +110,7 @@ def build_check_input(
         settings: Application settings.
         history: Earlier log entries of the stock, the newest first.
         market_date: The date of the market conditions.
+        news_gap: The older news that is missing or incomplete; None if there is none.
     """
     reactions = list(reactions)
     more = {
@@ -120,6 +122,7 @@ def build_check_input(
             else row.quality.fetched_at.date().isoformat(),
             "news_days": settings.check.news_days,
             "news_items_left_out": news.left_out,
+            "news_complete_from": None if news_gap is None else news_gap.complete_from.isoformat(),
         },
         REACTIONS: {
             "benchmark": settings.universe.benchmark,

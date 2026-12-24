@@ -15,7 +15,7 @@ from stock_scanner.check.reaction import MissingFigure
 from stock_scanner.check.result import CheckOrigin, CheckState
 from stock_scanner.check.run import CheckError, ScanRunningError, check_stock, stored_check
 from stock_scanner.check.texts import NO_SCAN_TEXT, SCAN_RUNNING_TEXT, SWITCHED_OFF_TEXT
-from stock_scanner.company.provider import CompanyDataError
+from stock_scanner.company.provider import CompanyDataError, NewsGap
 from stock_scanner.explain.provider import ModelRefusalError
 from stock_scanner.explain.selection import make_explanation_model
 from stock_scanner.history.entry import LogEntry, LogSource
@@ -110,6 +110,7 @@ def test_what_the_model_is_given(world: CheckWorld) -> None:
         "company_figures_downloaded_on": "2024-06-14",
         "news_days": 14,
         "news_items_left_out": 0,
+        "news_complete_from": None,
     }
     [session] = document["reactions"]["news_sessions"]
     assert (session["session"], session["news_ids"]) == ("2024-06-13", ["N1"])
@@ -326,6 +327,21 @@ def test_failed_company_downloads_are_notices(world: CheckWorld) -> None:
     # What was stored before is still used.
     assert len(result.check.news) == 1
     assert any("may be missing or out of date. Reason: down." in n for n in result.check.notices)
+
+
+def test_a_gap_in_the_news_is_a_notice_and_part_of_the_input(world: CheckWorld) -> None:
+    assert world.company is not None
+    gap = NewsGap(STORY.published_at, "the source sends at most 250 items per request")
+    world.company = replace(world.company, gaps={"AAA": gap})
+    result = world.check()
+    assert result.state == CheckState.WRITTEN
+    assert result.check.news_downloaded
+    assert (
+        "News before 2024-06-13 12:00 UTC is missing or incomplete: the source sends at most 250 "
+        "items per request."
+    ) in result.check.notices
+    document = json.loads(world.model.requests[0].document)
+    assert document["check"]["news_complete_from"] == "2024-06-13T12:00:00+00:00"
 
 
 def test_a_failed_price_download_uses_the_stored_prices(world: CheckWorld) -> None:

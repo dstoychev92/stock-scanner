@@ -71,6 +71,7 @@ from stock_scanner.company.figures import (
 from stock_scanner.company.overview import PresetQuality, figures_coverage, preset_quality
 from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.refresh import RefreshReport, refresh_figures, utc_now
+from stock_scanner.company.texts import news_gap_text
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.explain.explanation import Explanation, NewsSource
@@ -1145,6 +1146,8 @@ def _print_enrich_report(report: EnrichReport, settings: Settings) -> None:
     print(f"News items added: {report.new_items}")
     for ticker, reason in sorted(report.failed.items()):
         print(f"Failed: {ticker}, {reason}")
+    for ticker, gap in sorted(report.news_gaps.items()):
+        print(f"{ticker}: {news_gap_text(gap)}")
 
 
 def _explain_run(settings: Settings, options: argparse.Namespace) -> int:

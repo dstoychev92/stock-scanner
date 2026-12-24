@@ -61,8 +61,9 @@ from stock_scanner.check.texts import (
 from stock_scanner.company.earnings import next_earnings
 from stock_scanner.company.enrich import enrich_stocks
 from stock_scanner.company.overview import scan_quality
+from stock_scanner.company.provider import NewsGap
 from stock_scanner.company.refresh import Clock, refresh_figures, utc_now
-from stock_scanner.company.texts import no_key_text
+from stock_scanner.company.texts import news_gap_text, no_key_text
 from stock_scanner.config import Settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.explain.ask import ask_model
@@ -264,7 +265,7 @@ class _Check:
         stock, benchmark = adjusted_bars(bars), adjusted_bars(benchmark_bars)
         as_of = stock.index[-1].date()
         with self._timed("company data"):
-            news_downloaded = self._download_company_data()
+            news_downloaded, gap = self._download_company_data()
         with self._timed("quote"):
             quote = self._quote(as_of, float(stock["raw_close"].iloc[-1]))
 
@@ -314,7 +315,7 @@ class _Check:
             notices=self._notices,
         )
         document = (
-            None if row is None else self._document(scan, row, backtest, news, reactions, run)
+            None if row is None else self._document(scan, row, backtest, news, reactions, run, gap)
         )
         return _Data(check, scan, news, document)
 
@@ -342,15 +343,18 @@ class _Check:
             raise CheckError(no_benchmark_text(self._benchmark, bars.index[-1].date()))
         return bars, benchmark
 
-    def _download_company_data(self) -> bool:
-        """Download earnings date, news and old figures; return whether the news is new."""
+    def _download_company_data(self) -> tuple[bool, NewsGap | None]:
+        """Download earnings date, news and old figures.
+
+        Returns whether the first two are new, and which older news is missing in them.
+        """
         if self._sources.company is None:
-            return False
+            return False, None
         try:
             provider = self._sources.company(self._settings)
         except ApiKeyError as error:
             self._notices.append(no_key_text(str(error)))
-            return False
+            return False, None
         company = self._settings.company
         with closing(CompanyStore(self._app_db)) as store:
             report = enrich_stocks(
@@ -362,12 +366,13 @@ class _Check:
                 market_calendar=False,
                 news_days=self._settings.check.news_days,
             )
-            notices = [enrich_failed_text(report)]
+            gap = report.news_gaps.get(self._ticker)
+            notices = [enrich_failed_text(report), None if gap is None else news_gap_text(gap)]
             if report.abort_reason is None:
                 figures = refresh_figures([self._ticker], provider, store, company, now=self._now)
                 notices.append(figures_failed_text(figures))
         self._notices += [notice for notice in notices if notice is not None]
-        return report.completed == 1
+        return report.completed == 1, gap
 
     def _quote(self, as_of: date, close: float) -> LatestQuote | None:
         try:
@@ -494,6 +499,7 @@ class _Check:
         news: CheckNews,
         reactions: list[Reaction],
         run: ScanRun,
+        gap: NewsGap | None,
     ) -> CheckInput:
         settings = self._settings
         with closing(HistoryStore(self._app_db)) as store:
@@ -501,7 +507,15 @@ class _Check:
                 store, self._ticker, scan.scan_date, settings.history.entries_for_explanation
             )
         return build_check_input(
-            scan, row, backtest, news, reactions, settings, history, market_date=run.scan_date
+            scan,
+            row,
+            backtest,
+            news,
+            reactions,
+            settings,
+            history,
+            market_date=run.scan_date,
+            news_gap=gap,
         )
 
     # What is written about it

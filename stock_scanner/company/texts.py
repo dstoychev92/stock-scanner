@@ -5,6 +5,7 @@ import math
 from stock_scanner.company.enrich import EnrichReport
 from stock_scanner.company.finnhub_provider import CALLS_PER_STOCK
 from stock_scanner.company.overview import FiguresCoverage
+from stock_scanner.company.provider import NewsGap
 from stock_scanner.company.refresh import RefreshReport
 from stock_scanner.config import CompanySettings
 
@@ -75,7 +76,18 @@ def enrich_notice(report: EnrichReport) -> str | None:
             f"Earnings dates or news could not be downloaded for {len(report.failed)} of the "
             f"{len(report.tickers)} top stocks."
         )
+    if report.news_gaps:
+        names = ", ".join(sorted(report.news_gaps))
+        parts.append(f"The older news of these top stocks is missing or incomplete: {names}.")
     return " ".join(parts) or None
+
+
+def news_gap_text(gap: NewsGap) -> str:
+    """Return from when on the news of a stock is complete, and why not before."""
+    return (
+        f"News before {gap.complete_from:%Y-%m-%d %H:%M} UTC is missing or incomplete: "
+        f"{gap.reason}."
+    )
 
 
 def refresh_notice(report: RefreshReport) -> str | None:

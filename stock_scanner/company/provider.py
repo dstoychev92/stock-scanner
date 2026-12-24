@@ -107,6 +107,27 @@ class NewsItem:
         return self.url if self.url.startswith(("https://", "http://")) else None
 
 
+@dataclass(frozen=True)
+class NewsGap:
+    """The older part of a requested period, whose news could not be fetched in full.
+
+    Attributes:
+        complete_from: The news from this moment on was fetched in full.
+        reason: Why the older part was not.
+    """
+
+    complete_from: datetime
+    reason: str
+
+
+@dataclass(frozen=True)
+class CompanyNews:
+    """The news of one company, newest first; `gap` is None if the whole period is covered."""
+
+    items: list[NewsItem]
+    gap: NewsGap | None = None
+
+
 class CompanyDataProvider(Protocol):
     """A source of company data. Tickers are canonical (`BRK.B`) in requests and results.
 
@@ -131,9 +152,9 @@ class CompanyDataProvider(Protocol):
         """
         ...
 
-    def fetch_news(self, ticker: str, start: date, end: date) -> list[NewsItem]:
+    def fetch_news(self, ticker: str, start: date, end: date) -> CompanyNews:
         """Fetch the news of one company from `start` to `end`, both inclusive, newest first.
 
-        A provider may cut the list off at a number of items and leave out the oldest.
+        If only the newer part of the period can be fetched, the result says so.
         """
         ...

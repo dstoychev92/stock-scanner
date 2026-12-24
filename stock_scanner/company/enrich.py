@@ -9,6 +9,7 @@ from stock_scanner.company.provider import (
     CompanyDataError,
     CompanyDataProvider,
     KeyRefusedError,
+    NewsGap,
 )
 from stock_scanner.company.refresh import Clock, FailureCounter, ProgressCallback, utc_now
 from stock_scanner.config import CompanySettings
@@ -28,9 +29,12 @@ class EnrichReport:
             not asked for.
         calendar_error: Why it failed; None if it did not.
         tickers: The tickers asked for.
-        completed: Tickers whose earnings dates and news were both fetched.
+        completed: Tickers whose earnings dates and news were both fetched, also if the older
+            news is incomplete.
         new_items: News items that were not stored before.
         failed: Tickers of which a part failed, with the reason. The other part is stored.
+        news_gaps: Tickers whose older news could not be fetched in full. The newer part is
+            stored.
         abort_reason: Why the run stopped early; None if it did not.
     """
 
@@ -40,6 +44,7 @@ class EnrichReport:
     completed: int
     new_items: int
     failed: dict[str, str]
+    news_gaps: dict[str, NewsGap]
     abort_reason: str | None
 
     @property
@@ -92,12 +97,16 @@ def enrich_stocks(
         return len(dates)
 
     def add_news(ticker: str) -> int:
-        return store.add_news(ticker, provider.fetch_news(ticker, news_start, today), now())
+        news = provider.fetch_news(ticker, news_start, today)
+        if news.gap is not None:
+            news_gaps[ticker] = news.gap
+        return store.add_news(ticker, news.items, now())
 
     counter = FailureCounter(settings.max_consecutive_failures)
     calendar_entries = None
     calendar_error = None
     failed: dict[str, str] = {}
+    news_gaps: dict[str, NewsGap] = {}
     completed = new_items = 0
     abort_reason = None
 
@@ -140,5 +149,6 @@ def enrich_stocks(
         completed=completed,
         new_items=new_items,
         failed=failed,
+        news_gaps=news_gaps,
         abort_reason=abort_reason,
     )

@@ -333,6 +333,8 @@ class FinnhubSettings(_Section):
     calls_per_minute: int = Field(ge=1)
     timeout_seconds: float = Field(gt=0)
     calendar_max_entries: int = Field(ge=1)
+    news_full_answer: int = Field(ge=1)
+    news_max_calls: int = Field(ge=1)
     calendar_symbols: dict[str, str]
     retry: BackoffSettings
 

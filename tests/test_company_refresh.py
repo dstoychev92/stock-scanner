@@ -10,9 +10,11 @@ from stock_scanner.company.overview import figures_coverage, preset_quality
 from stock_scanner.company.provider import (
     AccessDeniedError,
     KeyRefusedError,
+    NewsGap,
     TemporaryCompanyDataError,
 )
 from stock_scanner.company.refresh import RefreshReport, refresh_figures
+from stock_scanner.company.texts import enrich_notice, news_gap_text
 from stock_scanner.config import Settings
 from stock_scanner.market_conditions import MarketDay
 from stock_scanner.scan import ScanCounts, ScanResult, ScanRow, StockRating
@@ -298,6 +300,23 @@ def test_enrichment_goes_on_after_single_failures(
     assert report.failed == {"A": "down"}
     assert (report.completed, report.new_items) == (1, 1)  # the news of A came through
     assert report.unsuccessful
+
+
+def test_enrichment_keeps_the_news_beside_a_gap(
+    settings: Settings, companies: CompanyStore
+) -> None:
+    gap = NewsGap(NOW - DAY, "too many items")
+    provider = FakeCompanyProvider(news={"A": [news_item(1)]}, gaps={"A": gap})
+    report = enrich_stocks(["A", "B"], provider, companies, settings.company, now=lambda: NOW)
+    assert (report.completed, report.new_items, report.failed) == (2, 1, {})
+    assert report.news_gaps == {"A": gap}
+    assert not report.unsuccessful
+    assert enrich_notice(report) == (
+        "The older news of these top stocks is missing or incomplete: A."
+    )
+    assert news_gap_text(gap) == (
+        "News before 2026-12-22 12:00 UTC is missing or incomplete: too many items."
+    )
 
 
 def test_enrichment_stops_on_a_refused_key_and_when_the_provider_is_down(

@@ -14,8 +14,10 @@ from stock_scanner.company.finnhub_provider import FinnhubProvider
 from stock_scanner.company.provider import (
     AccessDeniedError,
     CompanyDataError,
+    CompanyNews,
     EarningsDate,
     KeyRefusedError,
+    NewsGap,
     NoCompanyDataError,
     NotAuthorisedError,
     RateLimitedError,
@@ -142,7 +144,7 @@ def limited(finnhub_reset: float) -> Answer:
 def test_too_many_requests_waits_until_the_reset(settings: Settings) -> None:
     reset = FakeClock().start + 40
     finnhub = Finnhub(settings, [limited(reset), ok(sample("news"))])
-    assert finnhub.provider.fetch_news("AAPL", date(2026, 12, 1), date(2026, 12, 23))
+    assert finnhub.provider.fetch_news("AAPL", date(2026, 12, 1), date(2026, 12, 23)).items
     assert finnhub.clock.now == reset
 
 
@@ -256,13 +258,113 @@ def test_a_full_calendar_is_asked_for_in_smaller_pieces(settings: Settings) -> N
 
 def test_news(settings: Settings) -> None:
     finnhub = Finnhub(settings, [ok(sample("news"))])
-    items = finnhub.provider.fetch_news("AAPL", date(2026, 11, 23), date(2026, 12, 23))
+    news = finnhub.provider.fetch_news("AAPL", date(2026, 11, 23), date(2026, 12, 23))
+    items = news.items
+    assert news.gap is None
     assert [item.provider_id for item in items] == [144848922, 144847794]
     first = items[0]
     assert first.published_at == datetime(2026, 12, 23, 15, 33, 54, tzinfo=UTC)
     assert (first.headline, first.source) == ("An invented headline", "Yahoo")
     assert first.url.startswith("https://finnhub.io/api/news?id=")
     assert items[0].published_at - items[1].published_at > timedelta(hours=1)
+
+
+def stories(*items: tuple[int, int]) -> Answer:
+    """An answer with items of (id, day of December 2026), each published at that many minutes
+    after noon."""
+    return ok(
+        [
+            {
+                "id": number,
+                "datetime": int(datetime(2026, 12, day, 12, number, tzinfo=UTC).timestamp()),
+                "headline": f"Headline {number}",
+            }
+            for number, day in items
+        ]
+    )
+
+
+def december_news(
+    settings: Settings, answers: list[Answer], **changes: object
+) -> tuple[Finnhub, CompanyNews]:
+    """Ask for the news of the 1st to the 10th, when three items are a full answer."""
+    finnhub = Finnhub(settings, answers, **{"news_full_answer": 3, **changes})
+    return finnhub, finnhub.provider.fetch_news("AAPL", date(2026, 12, 1), date(2026, 12, 10))
+
+
+def ids(news: CompanyNews) -> list[int]:
+    return [item.provider_id for item in news.items]
+
+
+def last_days(finnhub: Finnhub) -> list[str]:
+    assert {query["from"][0] for query in finnhub.queries} == {"2026-12-01"}
+    return [query["to"][0][-2:] for query in finnhub.queries]
+
+
+def test_the_older_news_is_asked_for_after_a_full_answer(settings: Settings) -> None:
+    # The day of the oldest item is asked for again, and answers with two items once more.
+    answers = [stories((9, 10), (8, 9), (7, 8)), stories((7, 8), (6, 8))]
+    finnhub, news = december_news(settings, answers)
+    assert (ids(news), news.gap) == ([9, 8, 7, 6], None)
+    assert last_days(finnhub) == ["10", "08"]
+
+
+def test_news_in_three_pieces(settings: Settings) -> None:
+    answers = [
+        stories((9, 10), (8, 9), (7, 8)),
+        stories((7, 8), (6, 7), (5, 5)),
+        stories((5, 5), (4, 2)),
+    ]
+    finnhub, news = december_news(settings, answers, calls_per_minute=2)
+    assert (ids(news), news.gap) == ([9, 8, 7, 6, 5, 4], None)
+    assert last_days(finnhub) == ["10", "08", "05"]
+    # The third call had to wait for its turn.
+    assert finnhub.clock.sleeps == [60]
+
+
+def test_more_news_on_one_day_than_an_answer_holds(settings: Settings) -> None:
+    full_day = stories((8, 8), (7, 8), (6, 8))
+    finnhub, news = december_news(settings, [stories((9, 9), (8, 8), (7, 8)), full_day])
+    assert ids(news) == [9, 8, 7, 6]
+    assert last_days(finnhub) == ["10", "08"]
+    assert news.gap == NewsGap(
+        datetime(2026, 12, 8, 12, 6, tzinfo=UTC), "the source sends at most 3 items per request"
+    )
+
+
+def test_a_full_first_day_of_the_period(settings: Settings) -> None:
+    answers = [stories((9, 9), (8, 5), (7, 1)), stories((7, 1), (6, 1), (5, 1))]
+    finnhub, news = december_news(settings, answers)
+    assert last_days(finnhub) == ["10", "01"]
+    assert news.gap is not None
+
+
+def test_the_limit_of_calls_for_news(settings: Settings) -> None:
+    answers = [stories((9, 10), (8, 9), (7, 8)), stories((7, 8), (6, 7), (5, 5))]
+    finnhub, news = december_news(settings, answers, news_max_calls=2)
+    assert ids(news) == [9, 8, 7, 6, 5]
+    assert len(finnhub.queries) == 2
+    assert news.gap is not None
+    assert news.gap.complete_from == datetime(2026, 12, 5, 12, 5, tzinfo=UTC)
+    assert "asked 2 times" in news.gap.reason
+
+
+@pytest.mark.parametrize(
+    ("failures", "reason"),
+    [
+        ([(500, "", {})] * 4, "status 500"),
+        ([(401, {}, {})], "refused the key"),
+        ([ok([{"id": "x"}])], "unexpected shape"),
+    ],
+)
+def test_an_error_on_a_later_piece_keeps_the_first(
+    settings: Settings, failures: list[Answer], reason: str
+) -> None:
+    _, news = december_news(settings, [stories((9, 10), (8, 9), (7, 8)), *failures])
+    assert ids(news) == [9, 8, 7]
+    assert news.gap is not None
+    assert news.gap.complete_from == datetime(2026, 12, 8, 12, 7, tzinfo=UTC)
+    assert reason in news.gap.reason
 
 
 def test_all_errors_have_one_base() -> None:

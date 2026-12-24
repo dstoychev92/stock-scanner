@@ -23,7 +23,7 @@ from stock_scanner.explain.texts import SAMPLE_MARKER
 from tests.check_helpers import FRIDAY_EVENING, GOOD_CHECK, STORY, THURSDAY, CheckWorld
 from tests.test_anthropic_model import adapter, message
 
-PINNED_PROMPT = ("1", "7170b07d4ae7f49dcf5146084794371128994e8d19f2c85a4832cee7dd058345")
+PINNED_PROMPT = ("1", "e096508c5b680e2513a57b4f1180e7e1f90f69ca2e603d2abe0e4667da5ecf63")
 
 
 @pytest.fixture
