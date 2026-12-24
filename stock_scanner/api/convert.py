@@ -678,7 +678,11 @@ def source_response(item: NewsSource) -> NewsSourceOut:
 
 
 def company_response(
-    ticker: str, stored: StoredProfile | None, failure: FetchFailure | None, settings: Settings
+    ticker: str,
+    stored: StoredProfile | None,
+    failure: FetchFailure | None,
+    listed_sector: str | None,
+    settings: Settings,
 ) -> CompanyResponse:
     """Return the summary of a company and the facts about it, or that nothing is stored.
 
@@ -686,6 +690,7 @@ def company_response(
         ticker: Canonical ticker.
         stored: The newest stored profile; None if there is none.
         failure: The last download, if it failed.
+        listed_sector: Its sector in the member lists; None if it is in none.
         settings: Application settings.
     """
     rules = settings.company.profile
@@ -706,7 +711,7 @@ def company_response(
         if profile is None
         else [
             CompanyFactOut(**asdict(fact), missing=None if fact.is_known else UNKNOWN_FACT_TEXT)
-            for fact in company_facts(profile, rules)
+            for fact in company_facts(profile, rules, listed_sector)
         ],
         website=None if profile is None else profile.link,
         source=PROFILE_SOURCE_TEXT,

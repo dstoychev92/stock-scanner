@@ -267,7 +267,7 @@ def test_profiles_need_no_key(
 def test_show_prints_the_profile(
     capsys: pytest.CaptureFixture[str], yahoo_profiles: FakeProfileProvider
 ) -> None:
-    yahoo_profiles.profiles = {"FUND": CompanyProfile(name="Fund")}
+    yahoo_profiles.profiles = {"FUND": CompanyProfile(name="Fund", sector="Funds")}
     cli.main(["company", "update", "--tickers", "AAA,FUND"])
     capsys.readouterr()
     assert cli.main(["company", "show", "--tickers", "AAA,FUND,BBB"]) == 0
@@ -277,13 +277,14 @@ def test_show_prints_the_profile(
     assert lines[:3] == [
         "AAA: Alpha (Tech)",
         "Maker Corp. makes tools. It sells them in the U.S. and Canada.",
-        "Sector Industrials",
+        "Sector Tech",
     ]
     assert "Size by market value Medium-sized company, 3,000,000,000 USD" in lines
     assert "Employees 1,200" in lines
     assert "Website https://maker.example" in lines
     assert "The company profile has no description of the business." in fund
-    assert fund.count("Not known") == 6
+    assert fund.count("Not known") == 5
+    assert "Funds\n" in fund
     assert "No company profile is stored. Run 'company update'." in last
 
 

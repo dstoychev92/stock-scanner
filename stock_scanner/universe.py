@@ -39,10 +39,18 @@ def read_member_list(index: str, directory: Path = UNIVERSE_DIR) -> pd.DataFrame
 
 
 def find_member(
-    settings: UniverseSettings, ticker: str, directory: Path = UNIVERSE_DIR
+    settings: UniverseSettings,
+    ticker: str,
+    directory: Path = UNIVERSE_DIR,
+    preset: str | None = None,
 ) -> pd.Series | None:
-    """Return the row of a ticker in any member list, in the order of the presets; else None."""
-    for index in dict.fromkeys(name for lists in settings.presets.values() for name in lists):
+    """Return the row of a ticker in any member list; None if it is in none.
+
+    The lists can name the sector of a stock differently. The row is the one that a scan of
+    `preset` uses, if the ticker is in it, else the first one in the order of the presets.
+    """
+    lists = [settings.presets.get(preset, []), *settings.presets.values()]
+    for index in dict.fromkeys(name for names in lists for name in names):
         members = read_member_list(index, directory).set_index("ticker")
         if ticker in members.index:
             return members.loc[ticker]

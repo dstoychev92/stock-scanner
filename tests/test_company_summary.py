@@ -116,12 +116,23 @@ def test_every_size_class_has_a_name() -> None:
 
 def test_facts(settings: Settings) -> None:
     rules = settings.company.profile
-    facts = {fact.id: fact for fact in company_facts(MAKER, rules)}
+    facts = {fact.id: fact for fact in company_facts(MAKER, rules, None)}
     assert list(facts) == ["sector", "industry", "size", "country", "employees"]
     size = facts["size"]
     assert (size.kind, size.text, size.number) == (FactKind.USD, "Medium-sized company", 3e9)
     assert (facts["employees"].kind, facts["employees"].number) == (FactKind.COUNT, 1200)
     assert (facts["sector"].text, facts["country"].text) == ("Industrials", "United States")
-    unknown = company_facts(CompanyProfile(), rules)
+    unknown = company_facts(CompanyProfile(), rules, None)
     assert [fact.name for fact in unknown] == [fact.name for fact in facts.values()]
     assert not any(fact.is_known for fact in unknown)
+
+
+def test_the_sector_of_the_member_lists_goes_before_that_of_the_profile(settings: Settings) -> None:
+    for profile, listed, expected in [
+        (MAKER, "Tech", "Tech"),
+        (MAKER, None, "Industrials"),
+        (CompanyProfile(), "Tech", "Tech"),
+    ]:
+        facts = company_facts(profile, settings.company.profile, listed)
+        assert facts[0].text == expected
+        assert facts[1].text == profile.industry

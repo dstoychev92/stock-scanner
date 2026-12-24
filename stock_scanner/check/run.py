@@ -5,9 +5,9 @@ the price took the news, and lets a model write about that. What needs the whole
 the newest stored scan and backtest, each with its own date.
 
 One check runs at a time, in all threads and processes: a second one for the same stock then finds
-the result of the first, the cost limit cannot be passed by two at once, and yfinance is not used
-by two threads. While the pipeline runs, a check that has to download is refused, because prices
-and ratings are changing then.
+the result of the first, and the cost limit cannot be passed by two at once. While the pipeline
+changes prices and ratings, a check that has to download is refused. The last phase of the
+pipeline, the download of company profiles, changes neither, so a check can run beside it.
 """
 
 import logging
@@ -118,7 +118,7 @@ class UnknownTickerError(CheckError):
 
 
 class ScanRunningError(CheckError):
-    """A check was refused because the pipeline is running."""
+    """A check was refused because the pipeline is changing what it reads."""
 
 
 @dataclass(frozen=True)
@@ -163,7 +163,8 @@ def check_stock(
 
     Raises:
         CheckError: If there can be no check: for an unknown ticker (`UnknownTickerError`),
-            without a stored scan and backtest, or while the pipeline runs (`ScanRunningError`).
+            without a stored scan and backtest, or while the pipeline changes prices and ratings
+            (`ScanRunningError`).
     """
     name = canonical_ticker(ticker)
     if not name:
@@ -425,11 +426,7 @@ class _Check:
 
     def _listed(self, preset: str) -> pd.Series | None:
         """Return the row of the stock in the preset, else in any member list; None in none."""
-        universe = self._settings.universe
-        members = preset_members(universe, preset, self._directory).set_index("ticker")
-        if self._ticker in members.index:
-            return members.loc[self._ticker]
-        return find_member(universe, self._ticker, self._directory)
+        return find_member(self._settings.universe, self._ticker, self._directory, preset)
 
     def _name_and_sector(self, preset: str) -> tuple[str, str]:
         """Return name and sector from the member lists, else from the company profile."""

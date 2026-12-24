@@ -62,7 +62,7 @@ from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.profile_store import ProfileStore
 from stock_scanner.track_record.outlooks import logged_outlooks
 from stock_scanner.track_record.record import track_record
-from stock_scanner.universe import canonical_ticker, preset_members
+from stock_scanner.universe import canonical_ticker, find_member, preset_members
 
 _NOT_FOUND = {404: {"model": ErrorResponse}}
 _NO_SCAN = "No scan is stored yet."
@@ -174,7 +174,13 @@ def api_router(
         name = canonical_ticker(ticker)
         with closing(ProfileStore(settings.storage.app_db)) as store:
             stored, failure = store.newest(name), store.failures().get(name)
-        return convert.company_response(name, stored, failure, settings)
+        with closing(AppStore(settings.storage.app_db)) as scans:
+            run = scans.find_run()
+        # The sector that the newest scan shows.
+        preset = settings.universe.preset if run is None else run.preset
+        listed = find_member(settings.universe, name, universe_dir, preset)
+        sector = None if listed is None else listed["sector"]
+        return convert.company_response(name, stored, failure, sector, settings)
 
     @router.get("/stocks/{ticker}/news")
     def stock_news(

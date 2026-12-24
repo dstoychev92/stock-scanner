@@ -80,11 +80,21 @@ class CompanyFact:
         return self.text is not None or self.number is not None
 
 
-def company_facts(profile: CompanyProfile, settings: ProfileSettings) -> list[CompanyFact]:
-    """Return the facts beside the summary of a company, always all of them, in display order."""
+def company_facts(
+    profile: CompanyProfile, settings: ProfileSettings, listed_sector: str | None
+) -> list[CompanyFact]:
+    """Return the facts beside the summary of a company, always all of them, in display order.
+
+    Args:
+        profile: The profile of the company.
+        settings: The limits of the size classes.
+        listed_sector: The sector in the member lists, which the ratings use. It goes before that
+            of the profile, whose source divides companies in another way. None for a stock in no
+            list.
+    """
     size = size_class(profile.market_value, settings.size_classes)
     return [
-        CompanyFact("sector", "Sector", FactKind.TEXT, text=profile.sector),
+        CompanyFact("sector", "Sector", FactKind.TEXT, text=listed_sector or profile.sector),
         CompanyFact("industry", "Industry", FactKind.TEXT, text=profile.industry),
         CompanyFact(
             "size",

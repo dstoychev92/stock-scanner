@@ -528,13 +528,27 @@ def test_company_of_a_stock(client: TestClient, small: Settings) -> None:
     assert (facts["employees"]["kind"], facts["employees"]["number"]) == ("count", 1200)
 
 
+def test_company_has_the_sector_that_the_ratings_use(client: TestClient, small: Settings) -> None:
+    with closing(ProfileStore(small.storage.app_db)) as store:
+        for ticker in ("AAA", "EXTRA"):
+            store.add(StoredProfile(ticker, NOW, MAKER))
+
+    def sector_and_industry(ticker: str) -> list[str]:
+        facts = client.get(f"/api/stocks/{ticker}/company").json()["facts"]
+        return [fact["text"] for fact in facts[:2]]
+
+    assert sector_and_industry("AAA") == ["Tech", "Tools & Accessories"]
+    assert sector_and_industry("EXTRA") == ["Industrials", "Tools & Accessories"]
+
+
 def test_company_with_missing_parts(client: TestClient, small: Settings) -> None:
     with closing(ProfileStore(small.storage.app_db)) as store:
         store.add(StoredProfile("AAA", NOW, CompanyProfile(website="javascript:alert(1)")))
     body = client.get("/api/stocks/AAA/company").json()
     assert (body["is_stored"], body["name"], body["website"]) == (True, None, None)
     assert (body["summary"], body["message"]) == (None, NO_DESCRIPTION_TEXT)
-    assert [fact["missing"] for fact in body["facts"]] == [UNKNOWN_FACT_TEXT] * 5
+    # The sector is known from the member list.
+    assert [fact["missing"] for fact in body["facts"]] == [None] + [UNKNOWN_FACT_TEXT] * 4
 
 
 def test_company_status_without_a_key(client: TestClient) -> None:

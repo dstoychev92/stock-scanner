@@ -130,8 +130,8 @@ def profiles_failed_text(reason: str) -> str:
 
 COMPANY_TITLE = "Company"
 PROFILE_SOURCE_TEXT = (
-    "From the company profile at Yahoo Finance. Its sectors can have other names than those that "
-    "the ratings use."
+    "From the company profile at Yahoo Finance. The sector of a stock in an index list is the one "
+    "that the ratings use."
 )
 UNKNOWN_FACT_TEXT = "Not known"
 NO_DESCRIPTION_TEXT = "The company profile has no description of the business."

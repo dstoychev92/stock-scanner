@@ -181,7 +181,7 @@ from stock_scanner.track_record.texts import (
     late_text,
     model_name,
 )
-from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
+from stock_scanner.universe import UNIVERSE_DIR, find_member, preset_members, unique_tickers
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
 
@@ -1090,11 +1090,12 @@ def _company_show(settings: Settings, options: argparse.Namespace) -> int:
             shown += stored is not None
             if ticker not in members.index:
                 print(f"{ticker}: not in the preset, in which figures are ranked")
-                _print_profile(stored, settings)
+                listed = find_member(settings.universe, ticker, UNIVERSE_DIR)
+                _print_profile(stored, None if listed is None else listed["sector"], settings)
                 continue
             member = members.loc[ticker]
             print(f"{ticker}: {member['name']} ({member['sector']})")
-            _print_profile(stored, settings)
+            _print_profile(stored, member["sector"], settings)
             if ticker in quality.snapshots:
                 shown += 1
                 _print_quality(ticker, quality, member["sector"])
@@ -1106,14 +1107,16 @@ def _company_show(settings: Settings, options: argparse.Namespace) -> int:
     return 0 if shown else 1
 
 
-def _print_profile(stored: StoredProfile | None, settings: Settings) -> None:
+def _print_profile(
+    stored: StoredProfile | None, listed_sector: str | None, settings: Settings
+) -> None:
     if stored is None:
         print("  No company profile is stored. Run 'company update'.")
         return
     rules = settings.company.profile
     profile = stored.profile
     print(f"  {summary_text(profile.description, rules) or NO_DESCRIPTION_TEXT}")
-    for fact in company_facts(profile, rules):
+    for fact in company_facts(profile, rules, listed_sector):
         print(f"    {fact.name:<21} {_fact_text(fact)}")
     print(f"    {'Website':<21} {profile.link or UNKNOWN_FACT_TEXT}")
     print(f"  Profile of {profile.name or 'an unnamed company'}, {stored.fetched_at:%Y-%m-%d}")
