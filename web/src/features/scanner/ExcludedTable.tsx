@@ -1,12 +1,14 @@
 import { type ColumnDef } from "@tanstack/react-table"
-import { type ReactNode, useMemo } from "react"
+import { type ReactNode, type RefObject, useMemo } from "react"
 
 import type { ExcludedStock, Meta } from "@/api/types"
 import { formatPrice } from "@/lib/format"
 
+import { MoreButton } from "./MoreButton"
 import { StockName } from "./StockName"
 import { StockTable } from "./StockTable"
 import { features } from "./tableFeatures"
+import type { ScannerView } from "./view"
 
 const BY_TICKER = [{ id: "ticker", desc: false }]
 
@@ -14,16 +16,21 @@ interface ExcludedTableProps {
   meta: Meta
   /** The stocks that match the filters. */
   rows: ExcludedStock[]
-  /** The table goes back to its top when this changes. */
-  scrollKey: string
+  view: ScannerView
+  onChange: (change: Partial<ScannerView>) => void
+  lastSelected: string | null
+  tableRef: RefObject<HTMLTableElement | null>
   empty: ReactNode
 }
 
-/** The stocks without a rating, and why they have none. */
+/** The stocks without a rating, and why they have none. A narrow table leaves out the sector. */
 export function ExcludedTable({
   meta,
   rows,
-  scrollKey,
+  view,
+  onChange,
+  lastSelected,
+  tableRef,
   empty,
 }: ExcludedTableProps) {
   const columns = useMemo(() => excludedColumns(meta), [meta])
@@ -33,7 +40,13 @@ export function ExcludedTable({
       columns={columns}
       rows={rows}
       sorting={BY_TICKER}
-      scrollKey={scrollKey}
+      onSelect={(ticker) => {
+        onChange({ selected: ticker })
+      }}
+      selected={view.selected}
+      lastSelected={lastSelected}
+      scrollKey={`${view.search}|${view.sector ?? ""}`}
+      tableRef={tableRef}
       empty={empty}
     />
   )
@@ -65,7 +78,7 @@ function excludedColumns(
           {row.original.sector}
         </div>
       ),
-      meta: { className: "w-42" },
+      meta: { className: "hidden w-42 @4xl:table-cell" },
     },
     {
       id: "close",
@@ -86,7 +99,13 @@ function excludedColumns(
           </div>
         )
       },
-      meta: { className: "w-100" },
+      meta: { className: "w-72 @4xl:w-100" },
+    },
+    {
+      id: "more",
+      header: () => <span className="sr-only">Details</span>,
+      cell: ({ row }) => <MoreButton ticker={row.original.ticker} />,
+      meta: { className: "w-15 text-right" },
     },
   ]
 }

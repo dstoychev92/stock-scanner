@@ -7,6 +7,7 @@ import { DASH, formatPrice } from "@/lib/format"
 
 import { EarningsTag } from "./EarningsTag"
 import { ExplanationTag } from "./ExplanationTag"
+import { MoreButton } from "./MoreButton"
 import { RatingWithChange } from "./RatingWithChange"
 import { SignalTags } from "./SignalTags"
 import { StockName } from "./StockName"
@@ -185,6 +186,12 @@ function ratedColumns(
         <SignalTags signals={meta.signals} active={row.original.signals} />
       ),
       meta: { className: "hidden w-52 @3xl:table-cell" },
+    },
+    {
+      id: "more",
+      header: () => <span className="sr-only">Details</span>,
+      cell: ({ row }) => <MoreButton ticker={row.original.ticker} />,
+      meta: { className: "w-15 text-right" },
     },
   ]
 }
