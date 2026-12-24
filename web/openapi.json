@@ -2369,9 +2369,16 @@
             "type": "string",
             "title": "Name"
           },
-          "written_by": {
-            "type": "string",
-            "title": "Written By"
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           },
           "is_sample": {
             "type": "boolean",
@@ -2421,7 +2428,7 @@
           "logged_at",
           "ticker",
           "name",
-          "written_by",
+          "model",
           "is_sample",
           "outlook",
           "decided_on",
@@ -2431,7 +2438,7 @@
           "not_counted"
         ],
         "title": "LoggedOutlookOut",
-        "description": "An outlook as it was logged, and how it ended.\n\n`decided_on` is the session at whose close it is decided. `result` says `state` in words;\n`price_return` is the return until then, a fraction, null while it is unknown.\n`not_counted` is null for the outlook that counts for its model."
+        "description": "An outlook as it was logged, and how it ended.\n\n`decided_on` is the session at whose close it is decided. `result` says `state` in words;\n`price_return` is the return until then, a fraction, null while it is unknown.\n`not_counted` is null for the outlook that counts for its model. `model` is the name of the\nmodel that was asked for; null for a sample."
       },
       "LoggedOutlooksResponse": {
         "properties": {

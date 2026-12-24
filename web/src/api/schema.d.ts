@@ -1042,7 +1042,8 @@ export interface components {
          *
          *     `decided_on` is the session at whose close it is decided. `result` says `state` in words;
          *     `price_return` is the return until then, a fraction, null while it is unknown.
-         *     `not_counted` is null for the outlook that counts for its model.
+         *     `not_counted` is null for the outlook that counts for its model. `model` is the name of the
+         *     model that was asked for; null for a sample.
          */
         LoggedOutlookOut: {
             /** Id */
@@ -1061,8 +1062,8 @@ export interface components {
             ticker: string;
             /** Name */
             name: string;
-            /** Written By */
-            written_by: string;
+            /** Model */
+            model: string | null;
             /** Is Sample */
             is_sample: boolean;
             outlook: components["schemas"]["OutlookOut"];

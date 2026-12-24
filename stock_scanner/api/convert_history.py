@@ -31,7 +31,7 @@ from stock_scanner.api.schemas import (
 )
 from stock_scanner.config import Settings
 from stock_scanner.explain.sample import without_markers
-from stock_scanner.explain.texts import ADJUSTMENT_NAME, written_by_text
+from stock_scanner.explain.texts import ADJUSTMENT_NAME
 from stock_scanner.history.outcomes import Outcome, OutcomeState
 from stock_scanner.history.texts import (
     NOT_WRITTEN_TEXT,
@@ -220,9 +220,7 @@ def _outlook(logged: LoggedOutlook, settings: Settings) -> LoggedOutlookOut:
         logged_at=entry.logged_at,
         ticker=entry.ticker,
         name=entry.name,
-        written_by=written_by_text(
-            None if written.is_sample else model_name(written.model, settings)
-        ),
+        model=None if written.is_sample else model_name(written.model, settings),
         is_sample=written.is_sample,
         outlook=outlook_response(content.outlook, past_outlook_text(content.outlook)),
         decided_on=logged.decided_on,

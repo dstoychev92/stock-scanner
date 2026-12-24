@@ -263,7 +263,7 @@ def test_the_logged_outlooks(client: TestClient, small: Settings) -> None:
     assert first["logged_at"] == "2024-06-14T22:00:00Z"
     # The fifth session after that Friday; the exchange was closed on Wednesday.
     assert first["decided_on"] == "2024-06-24"
-    assert first["written_by"] == "Written by Claude Opus 5.6"
+    assert first["model"] == "Claude Opus 5.6"
     outlook = first["outlook"]
     assert outlook["sentence"] == "60% that the close 5 sessions later is below that day's close."
     assert (outlook["direction"], outlook["probability_percent"]) == ("below", 60)
@@ -279,7 +279,7 @@ def test_the_logged_outlooks(client: TestClient, small: Settings) -> None:
 def test_a_sample_among_the_outlooks(client: TestClient) -> None:
     response = client.get("/api/history/outlooks")
     [sample] = [row for row in response.json()["items"] if row["is_sample"]]
-    assert sample["written_by"] == "Sample written by code"
+    assert sample["model"] is None
     assert sample["not_counted"] == {"reason": "sample", "mark": "SAMPLE", "text": SAMPLE_NOTE}
     # Whoever shows a sample marks it, so its texts come without the marker.
     assert sample["outlook"]["difference_from_base_rate"] == "None."

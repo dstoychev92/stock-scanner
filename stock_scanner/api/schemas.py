@@ -857,7 +857,8 @@ class LoggedOutlookOut(BaseModel):
 
     `decided_on` is the session at whose close it is decided. `result` says `state` in words;
     `price_return` is the return until then, a fraction, null while it is unknown.
-    `not_counted` is null for the outlook that counts for its model.
+    `not_counted` is null for the outlook that counts for its model. `model` is the name of the
+    model that was asked for; null for a sample.
     """
 
     id: int
@@ -865,7 +866,7 @@ class LoggedOutlookOut(BaseModel):
     logged_at: AwareDatetime
     ticker: str
     name: str
-    written_by: str
+    model: str | None
     is_sample: bool
     outlook: OutlookOut
     decided_on: date
