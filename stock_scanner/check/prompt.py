@@ -37,9 +37,10 @@ the last finished session. "Today's close" means that close. The market conditio
 earlier day, "market_conditions_as_of", and so can the statistics, "as_of" in backtest. If they \
 are older, say so where you rely on them. "news_items_left_out" counts items of the last \
 "news_days" days that are not in the input because there were too many; every session kept its \
-newest ones. "news_complete_from" is null if all news of these days was found. Otherwise the news \
-before that time is missing or incomplete, and so are the numbers of items of the sessions before \
-it: say so if you write about them, and do not take a day without news as a quiet one.
+newest ones. "news_incomplete_days" are days (UTC) with so much news that some of their older \
+items may be missing. "news_complete_from" is usually null; otherwise the news before that time is \
+missing or incomplete. In both cases the numbers of items of the sessions concerned are too low: \
+say so if you write about them, and do not take a day without news before that time as a quiet one.
 - reactions: how the price reacted, with one entry in "news_sessions" for each session that had \
 news. An item belongs to the first session that closed after it was published, so news from an \
 evening or a weekend belongs to the next session. "news_ids" are the items of the session in the \

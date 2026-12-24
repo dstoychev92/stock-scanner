@@ -216,7 +216,7 @@ calendar_max_entries = 1500
 # A news answer holds at most 250 items and leaves out the oldest. A cut-off answer can hold a
 # few less (249 and 247 were seen on 2026-12-24), so an answer with at least this many counts as
 # full. After a full answer the older days are asked for again, with at most so many answers per
-# stock.
+# stock. A stock with a full answer on every day needs one per day.
 news_full_answer = 200
 news_max_calls = 20
 

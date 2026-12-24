@@ -322,22 +322,71 @@ def test_news_in_three_pieces(settings: Settings) -> None:
     assert finnhub.clock.sleeps == [60]
 
 
-def test_more_news_on_one_day_than_an_answer_holds(settings: Settings) -> None:
-    full_day = stories((8, 8), (7, 8), (6, 8))
-    finnhub, news = december_news(settings, [stories((9, 9), (8, 8), (7, 8)), full_day])
-    assert ids(news) == [9, 8, 7, 6]
-    assert last_days(finnhub) == ["10", "08"]
-    assert news.gap == NewsGap(
-        datetime(2026, 12, 8, 12, 6, tzinfo=UTC),
-        "the source cuts long answers off, and one day alone has more news than an answer holds",
-    )
+def day_of_december(*days: int) -> tuple[date, ...]:
+    return tuple(date(2026, 12, day) for day in days)
+
+
+def test_the_walk_goes_on_past_a_full_day(settings: Settings) -> None:
+    answers = [
+        stories((9, 9), (8, 8), (7, 8)),
+        stories((8, 8), (7, 8), (6, 8)),
+        stories((5, 7), (4, 2)),
+    ]
+    finnhub, news = december_news(settings, answers)
+    assert ids(news) == [9, 8, 7, 6, 5, 4]
+    assert last_days(finnhub) == ["10", "08", "07"]
+    assert news.gap == NewsGap(incomplete_days=day_of_december(8))
+
+
+def test_two_full_days_in_a_row(settings: Settings) -> None:
+    answers = [
+        stories((12, 10), (11, 10), (10, 10)),
+        stories((9, 9), (8, 9), (7, 9)),
+        stories((6, 8), (5, 3)),
+    ]
+    finnhub, news = december_news(settings, answers)
+    assert ids(news) == [12, 11, 10, 9, 8, 7, 6, 5]
+    assert last_days(finnhub) == ["10", "09", "08"]
+    assert news.gap == NewsGap(incomplete_days=day_of_december(9, 10))
 
 
 def test_a_full_first_day_of_the_period(settings: Settings) -> None:
     answers = [stories((9, 9), (8, 5), (7, 1)), stories((7, 1), (6, 1), (5, 1))]
-    finnhub, news = december_news(settings, answers)
+    # The limit is reached with the last day, so nothing older was left to ask for.
+    finnhub, news = december_news(settings, answers, news_max_calls=2)
     assert last_days(finnhub) == ["10", "01"]
+    assert news.gap == NewsGap(incomplete_days=day_of_december(1))
+
+
+def test_the_limit_of_calls_while_walking_day_by_day(settings: Settings) -> None:
+    answers = [stories((day, day), (day + 20, day), (day + 40, day)) for day in (10, 9, 8)]
+    finnhub, news = december_news(settings, answers, news_max_calls=3)
+    assert last_days(finnhub) == ["10", "09", "08"]
+    assert len(news.items) == 9
+    assert news.gap == NewsGap(
+        incomplete_days=day_of_december(8, 9, 10),
+        complete_from=datetime(2026, 12, 8, 12, 8, tzinfo=UTC),
+        reason="the source cuts long answers off, and there is more news than 3 answers hold",
+    )
+
+
+def test_an_error_after_a_full_day(settings: Settings) -> None:
+    answers = [stories((9, 10), (8, 10), (7, 10)), (401, {}, {})]
+    _, news = december_news(settings, answers)
+    assert ids(news) == [9, 8, 7]
     assert news.gap is not None
+    assert news.gap.incomplete_days == day_of_december(10)
+    assert news.gap.complete_from == datetime(2026, 12, 10, 12, 7, tzinfo=UTC)
+    assert "refused the key" in str(news.gap.reason)
+
+
+def test_a_busy_day_that_was_complete_is_reported_all_the_same(settings: Settings) -> None:
+    """Its answer cannot be told from one that was cut off slightly below the maximum."""
+    busy = stories(*((number, 10) for number in range(1000, 1220)))
+    finnhub, news = december_news(settings, [busy, stories((5, 9))], news_full_answer=200)
+    assert last_days(finnhub) == ["10", "09"]
+    assert len(news.items) == 221
+    assert news.gap == NewsGap(incomplete_days=day_of_december(10))
 
 
 def test_the_limit_of_calls_for_news(settings: Settings) -> None:

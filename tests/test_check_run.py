@@ -110,6 +110,7 @@ def test_what_the_model_is_given(world: CheckWorld) -> None:
         "company_figures_downloaded_on": "2024-06-14",
         "news_days": 14,
         "news_items_left_out": 0,
+        "news_incomplete_days": [],
         "news_complete_from": None,
     }
     [session] = document["reactions"]["news_sessions"]
@@ -331,16 +332,18 @@ def test_failed_company_downloads_are_notices(world: CheckWorld) -> None:
 
 def test_a_gap_in_the_news_is_a_notice_and_part_of_the_input(world: CheckWorld) -> None:
     assert world.company is not None
-    gap = NewsGap(STORY.published_at, "the source cuts long answers off")
+    gap = NewsGap((FRIDAY,), STORY.published_at, "the source cuts long answers off")
     world.company = replace(world.company, gaps={"AAA": gap})
     result = world.check()
     assert result.state == CheckState.WRITTEN
     assert result.check.news_downloaded
     assert (
-        "News before 2024-06-13 12:00 UTC is missing or incomplete: the source cuts "
+        "Some news of 2024-06-14 may be missing: the source cuts off its answer for a day with a "
+        "lot of news. News before 2024-06-13 12:00 UTC is missing or incomplete: the source cuts "
         "long answers off."
     ) in result.check.notices
     document = json.loads(world.model.requests[0].document)
+    assert document["check"]["news_incomplete_days"] == ["2024-06-14"]
     assert document["check"]["news_complete_from"] == "2024-06-13T12:00:00+00:00"
 
 

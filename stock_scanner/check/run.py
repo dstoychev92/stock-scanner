@@ -350,7 +350,7 @@ class _Check:
     def _download_company_data(self) -> tuple[bool, NewsGap | None]:
         """Download earnings date, news and old figures.
 
-        Returns whether the first two are new, and which older news is missing in them.
+        Returns whether the first two are new, and what may be missing in the news.
         """
         if self._sources.company is None:
             return False, None

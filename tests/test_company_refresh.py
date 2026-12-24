@@ -305,17 +305,23 @@ def test_enrichment_goes_on_after_single_failures(
 def test_enrichment_keeps_the_news_beside_a_gap(
     settings: Settings, companies: CompanyStore
 ) -> None:
-    gap = NewsGap(NOW - DAY, "too many items")
-    provider = FakeCompanyProvider(news={"A": [news_item(1)]}, gaps={"A": gap})
+    gap = NewsGap((TODAY - 2 * DAY, TODAY - DAY), NOW - 3 * DAY, "too many items")
+    provider = FakeCompanyProvider(
+        news={"A": [news_item(1)]}, gaps={"A": gap, "B": NewsGap((TODAY,))}
+    )
     report = enrich_stocks(["A", "B"], provider, companies, settings.company, now=lambda: NOW)
     assert (report.completed, report.new_items, report.failed) == (2, 1, {})
-    assert report.news_gaps == {"A": gap}
+    assert report.news_gaps == {"A": gap, "B": NewsGap((TODAY,))}
     assert not report.unsuccessful
     assert enrich_notice(report) == (
-        "The older news of these top stocks is missing or incomplete: A."
+        "Some news of these top stocks may be missing, because the source cuts off its answer for "
+        "a day with a lot of news: A and B. The older news of these top stocks is missing or "
+        "incomplete: A."
     )
     assert news_gap_text(gap) == (
-        "News before 2026-12-22 12:00 UTC is missing or incomplete: too many items."
+        "Some news of 2026-12-21 and 2026-12-22 may be missing: the source cuts off its answer for "
+        "a day with a lot of news. News before 2026-12-20 12:00 UTC is missing or incomplete: too "
+        "many items."
     )
 
 
