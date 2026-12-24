@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Protocol
 
 import pandas as pd
@@ -38,8 +38,16 @@ class PriceBatch:
     errors: dict[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Quote:
+    """The latest price of a stock and when it is from. It may be delayed."""
+
+    price: float
+    time: datetime
+
+
 class PriceProvider(Protocol):
-    """A source of daily bars."""
+    """A source of daily bars and of the latest price."""
 
     def fetch_daily(self, tickers: Sequence[str], start: date, end: date) -> PriceBatch:
         """Fetch daily bars from `start` to `end`, both inclusive.
@@ -48,5 +56,16 @@ class PriceProvider(Protocol):
 
         Raises:
             PriceProviderError: If the request as a whole failed.
+        """
+        ...
+
+    def fetch_quote(self, ticker: str) -> Quote:
+        """Fetch the latest price of one ticker in regular trading.
+
+        It is for display only: it may be from a session that is not finished, so it never goes
+        into the price cache.
+
+        Raises:
+            PriceProviderError: If there is none.
         """
         ...

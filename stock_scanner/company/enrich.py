@@ -24,7 +24,8 @@ class EnrichReport:
     """Result of one run.
 
     Attributes:
-        calendar_entries: Entries of the calendar of the whole market; None if it failed.
+        calendar_entries: Entries of the calendar of the whole market; None if it failed or was
+            not asked for.
         calendar_error: Why it failed; None if it did not.
         tickers: The tickers asked for.
         completed: Tickers whose earnings dates and news were both fetched.
@@ -65,6 +66,8 @@ def enrich_stocks(
     *,
     now: Clock = utc_now,
     on_progress: ProgressCallback | None = None,
+    market_calendar: bool = True,
+    news_days: int | None = None,
 ) -> EnrichReport:
     """Fetch and store the calendar of the whole market, then earnings dates and news.
 
@@ -75,10 +78,12 @@ def enrich_stocks(
         settings: How far to look ahead and back, and when to give up.
         now: Returns the current time.
         on_progress: Called after every ticker with the finished and total tickers.
+        market_calendar: Whether to fetch the calendar of the whole market too.
+        news_days: How far back the news goes; `[company.enrich] news_days` if omitted.
     """
     wanted = list(dict.fromkeys(tickers))
     today = now().date()
-    news_start = today - timedelta(days=settings.enrich.news_days)
+    news_start = today - timedelta(days=news_days or settings.enrich.news_days)
 
     def add_dates(days: int, ticker: str | None = None) -> int:
         end = today + timedelta(days=days)
@@ -111,7 +116,8 @@ def enrich_stocks(
         return result, None
 
     # The dates of the single stocks come later, because the newest fetch counts.
-    calendar_entries, calendar_error = attempt(lambda: add_dates(settings.enrich.calendar_days))
+    if market_calendar:
+        calendar_entries, calendar_error = attempt(lambda: add_dates(settings.enrich.calendar_days))
     for done, ticker in enumerate(wanted, start=1):
         if abort_reason is not None:
             break
