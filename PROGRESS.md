@@ -14,11 +14,12 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
-| 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, waiting for the user's approval. Checks are written by the sample writer; the real Claude API has not been called |
-| 8 to 14 | See "Build stages" in the brief | Not started |
+| 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
+| 8 | Stock details panel with the "More" button | In progress (started 2026-12-24) |
+| 9 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: wait for the user's approval of stage 7, then stage 8 (the details
-panel with the "More" button). Its on-demand AI step is the check of stage 7.
+Next step: stage 8 in two pull requests: 8a company profiles and what the panel
+needs from the API, 8b the panel itself and the "More" button.
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -136,6 +137,32 @@ Design decisions taken by the lead for stage 7 (2026-12-24):
 - Every newly written check adds a row to the history log with the source "check
   on demand". A checked stock is not tracked for 60 sessions because of that.
   Which outlooks count for the track record is unchanged.
+
+Answers from the user for stage 8 (2026-12-24):
+
+- The "Company" text of the details panel comes from the business description
+  that Yahoo publishes: its first two sentences, cut by code, with industry,
+  size, country and employees as facts. No AI model. (Finnhub's free profile has
+  no description.)
+- Opening the details never starts the AI step. A stock without a written
+  assessment shows a button that runs the check of stage 7 for it. (The brief
+  says that opening runs it; the user chose the button because browsing would
+  otherwise cost a call per stock.)
+
+Design decisions taken by the lead for stage 8 (2026-12-24):
+
+- Company profiles sit behind their own small interface with a Yahoo adapter,
+  are stored append-only in `data/app.sqlite` and are refreshed weekly together
+  with the company figures. A check downloads the profile of its stock when it
+  is missing or old, so a stock outside the preset has one too.
+- The size class of a company (mega, large, mid, small, micro) comes from its
+  market value with thresholds in the settings.
+- The panel shows the newest written text of the stock: the daily explanation of
+  the shown scan or a check as of that scan date or later, with the date of its
+  data and the time it was written.
+- A row keeps opening the details on a click; a "More" button at its end does the
+  same, as the brief asks. Excluded stocks get details too: company, why they
+  are excluded, chart, and the check button.
 
 Design decisions taken by the lead:
 
