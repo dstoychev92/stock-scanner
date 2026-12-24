@@ -2,11 +2,11 @@ import { useMemo } from "react"
 
 import type { Backtest, Meta } from "@/api/types"
 import { Choice } from "@/components/Choice"
+import { Notes } from "@/components/Notes"
 import { formatCount, formatSessionDate } from "@/lib/format"
 import { useUrlView } from "@/lib/useUrlView"
 import { cn } from "@/lib/utils"
 
-import { BacktestNotes } from "./BacktestNotes"
 import { columnsFor } from "./columns"
 import { RatingCheckSummary } from "./RatingCheckSummary"
 import { scaleOf } from "./scale"
@@ -165,7 +165,7 @@ export function BacktestTables({
           days.
         </p>
       )}
-      <BacktestNotes notes={backtest.notes} />
+      <Notes notes={backtest.notes} />
     </div>
   )
 }

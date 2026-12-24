@@ -12,7 +12,7 @@ import type {
 } from "@/api/types"
 import { BACKTEST } from "@/app/sections"
 import { Choice } from "@/components/Choice"
-import { BacktestNotes } from "@/features/backtest/BacktestNotes"
+import { Notes } from "@/components/Notes"
 import { type ColumnId, columnsFor, isCount } from "@/features/backtest/columns"
 import {
   referenceRows,
@@ -185,7 +185,7 @@ function Cases({
       <p className="text-xs text-muted-foreground">
         The bands are those of the timing ratings. {meta.buy_rating.check_scope}
       </p>
-      <BacktestNotes notes={backtest.notes} />
+      <Notes notes={backtest.notes} />
       <Link
         to={BACKTEST.path}
         className="self-start underline underline-offset-2"
