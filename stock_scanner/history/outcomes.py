@@ -12,7 +12,7 @@ from enum import StrEnum
 import pandas as pd
 
 from stock_scanner.explain.schema import Direction
-from stock_scanner.numeric import without_rounding_errors
+from stock_scanner.numeric import relative_change, without_rounding_errors
 
 
 class OutcomeState(StrEnum):
@@ -82,7 +82,7 @@ def find_outcome(
     """
     start, end = (closes.get(pd.Timestamp(day)) for day in (due.scan_date, due.target_date))
     if start is not None and end is not None:
-        change = 100 * (float(end) / float(start) - 1)
+        change = 100 * relative_change(float(start), float(end))
         return _outcome(due, OutcomeState.KNOWN, moment, (float(start), float(end), change), None)
     if not give_up:
         return None

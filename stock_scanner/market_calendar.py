@@ -25,11 +25,9 @@ class MarketCalendar:
         Raises:
             ValueError: If `now` has no time zone.
         """
-        moment = datetime.now(UTC) if now is None else now
-        if moment.tzinfo is None:
-            raise ValueError("now must be timezone-aware")
+        moment = _aware(datetime.now(UTC) if now is None else now)
         closes = self._calendar.closes
-        settled = closes[closes + self._close_buffer <= pd.Timestamp(moment)]
+        settled = closes[closes + self._close_buffer <= moment]
         return settled.index[-1].date()
 
     def sessions_between(self, start: date, end: date) -> list[date]:
@@ -60,6 +58,32 @@ class MarketCalendar:
         """
         return self._calendar.closes[pd.Timestamp(session)].to_pydatetime()
 
+    def session_closing_after(self, moment: datetime) -> date:
+        """Return the first session that closes after a moment.
+
+        The close of that session is the first one that can reflect what became known then.
+
+        Raises:
+            ValueError: If `moment` has no time zone.
+        """
+        closes = self._calendar.closes
+        return closes.index[closes.searchsorted(_aware(moment), side="right")].date()
+
+    def session_open_at(self, moment: datetime) -> date:
+        """Return the session that a price seen at a moment is from: the last one that opened.
+
+        Raises:
+            ValueError: If `moment` has no time zone.
+        """
+        opens = self._calendar.opens
+        return opens.index[opens.searchsorted(_aware(moment), side="right") - 1].date()
+
     def is_session(self, day: date) -> bool:
         """Return whether the exchange trades on `day`."""
         return self._calendar.is_session(pd.Timestamp(day))
+
+
+def _aware(moment: datetime) -> pd.Timestamp:
+    if moment.tzinfo is None:
+        raise ValueError("now must be timezone-aware")
+    return pd.Timestamp(moment)
