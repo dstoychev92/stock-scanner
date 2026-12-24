@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query"
 
 import { api } from "./client"
-import type { ChartRange, ScanStatus, StoredCheck } from "./types"
+import type { ChartRange, Check, ScanStatus, StoredCheck } from "./types"
 
 const STATUS_POLL_MS = 1000
 
@@ -19,6 +19,7 @@ const keys = {
   latestBacktest: ["backtest", "latest"],
   status: ["scan-status"],
   charts: ["chart"],
+  companies: ["company"],
   news: ["news"],
   explanations: ["explanation"],
   stockHistory: ["stock-history"],
@@ -73,6 +74,14 @@ export function useChart(ticker: string, range: ChartRange) {
   })
 }
 
+/** What a company does, from its stored profile, or that there is none. */
+export function useCompany(ticker: string) {
+  return useQuery({
+    queryKey: [...keys.companies, ticker],
+    queryFn: ({ signal }) => api.company(ticker, signal),
+  })
+}
+
 /** The newest stored news of a stock, at most `limit` items. */
 export function useNews(ticker: string, limit: number) {
   return useQuery({
@@ -84,7 +93,7 @@ export function useNews(ticker: string, limit: number) {
   })
 }
 
-/** The explanation of a stock for the scan of a date, or why there is none. */
+/** The newest assessment of a stock for the scan of a date, or why there is none. */
 export function useExplanation(ticker: string, scanDate: string) {
   return useQuery({
     queryKey: [...keys.explanations, ticker, scanDate],
@@ -142,11 +151,12 @@ export function useScanStatus() {
       if (isNew("backtest_run_id")) outdated.add(keys.latestBacktest)
       if (before && before.state !== status.state) {
         outdated.add(keys.companyStatus)
-        // The explanations and the history log are written last, after the scan was stored.
+        // These are written or downloaded last, after the scan was stored.
         if (before.state === "running") {
           outdated
             .add(keys.latestScan)
             .add(keys.explanations)
+            .add(keys.companies)
             .add(keys.stockHistory)
             .add(keys.trackRecord)
             .add(keys.loggedOutlooks)
@@ -216,16 +226,25 @@ export function useRunCheck() {
         check,
         empty: null,
       })
-      if (check.origin === "cached") return
-      // It downloaded news and may have added to the history log.
-      for (const outdated of [
-        keys.news,
-        keys.stockHistory,
-        keys.trackRecord,
-        keys.loggedOutlooks,
-      ]) {
-        void queryClient.invalidateQueries({ queryKey: outdated })
+      if (check.origin !== "cached") {
+        // It downloaded news and the profile, and may have added to the history log.
+        for (const outdated of [
+          keys.companies,
+          keys.news,
+          keys.stockHistory,
+          keys.trackRecord,
+          keys.loggedOutlooks,
+        ]) {
+          void queryClient.invalidateQueries({ queryKey: outdated })
+        }
       }
+      // The list marks the stocks with a text.
+      void queryClient.invalidateQueries({ queryKey: keys.latestScan })
+      // The check runs until its text is loaded, so that the details of the stock do not say in
+      // between that nothing is written.
+      await queryClient.invalidateQueries({
+        queryKey: [...keys.explanations, check.ticker],
+      })
     },
   })
 }
@@ -251,6 +270,19 @@ export function useCheckError(ticker?: string): Error | null {
     select: (mutation) => mutation.state.error,
   })
   return errors.at(-1) ?? null
+}
+
+/** What the last check of a stock found out; null while one runs and if it failed. */
+export function useCheckAnswer(ticker: string): Check | null {
+  const answers = useMutationState({
+    filters: {
+      mutationKey: keys.runCheck,
+      predicate: ({ state }) =>
+        (state.variables as CheckOrder).ticker === ticker,
+    },
+    select: (mutation) => mutation.state.data as Check | undefined,
+  })
+  return answers.at(-1) ?? null
 }
 
 /** Asks again for everything that could not be loaded. */
