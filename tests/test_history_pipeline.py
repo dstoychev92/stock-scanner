@@ -309,3 +309,10 @@ def test_late_outlooks_on_the_command_line(
     output = capsys.readouterr().out
     assert "logged 2024-06-17 20:00 UTC, LOGGED LATE" in output
     assert why in output
+
+    # The rule is about AI models: a sample never counts, whenever it was logged.
+    sample = written(provider=SAMPLE_PROVIDER, model=SAMPLE_PROVIDER)
+    with closing(HistoryStore(app.storage.app_db)) as store:
+        store.add_entries([log_entry("CCC", explanation=sample, logged_at=after)])
+    assert cli.main(["history", "show", "--tickers", "CCC"]) == 0
+    assert "LATE" not in capsys.readouterr().out

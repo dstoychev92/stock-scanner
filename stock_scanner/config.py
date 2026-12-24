@@ -540,6 +540,14 @@ class NewsSettings(_Section):
     max_items: int = Field(ge=1)
 
 
+class HistoryDisplaySettings(_Section):
+    """How much of the history log the screens load."""
+
+    outlooks: int = Field(ge=1)
+    entries: int = Field(ge=1)
+    max_items: int = Field(ge=1)
+
+
 class AppSettings(_Section):
     """The local web app. It has no login, so only this computer may reach it."""
 
@@ -547,6 +555,7 @@ class AppSettings(_Section):
     port: int = Field(ge=1, le=65535)
     charts: ChartSettings
     news: NewsSettings
+    history: HistoryDisplaySettings
 
 
 class CliSettings(_Section):

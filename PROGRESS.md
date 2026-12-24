@@ -13,11 +13,12 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
-| 6 | History log, outcome filling and the track record page | In progress (started 2026-12-24) |
+| 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, waiting for the user's approval. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
 | 7 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 6 in two pull requests: 6a the history log, the outcomes and the
-track record figures, 6b the track record page and the history of a stock.
+Next step: wait for the user's approval of stage 6, then stage 7 (on-demand
+stock check). Stage 7 calls the model for one stock on a click; under the rule
+below it can only be built with the sample model until the user allows real calls.
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -584,6 +585,73 @@ stored as a failed explanation), the history of earlier entries in the input
 (stage 6 fills `history`), on-demand explanations and the "More" button (stages
 7 and 8), the long-term context (not built yet).
 
+## Stage 6: history log, outcomes and track record (done)
+
+Pull requests 15 (engine) and 16 (screens).
+
+What exists:
+
+- `stock_scanner/history/` and `storage/history_store.py`: the log. One
+  self-contained snapshot per assessed stock and run (close, ratings with base,
+  news adjustment and final apart, signals, invalidation level, market
+  conditions, the headlines of that day, the full explanation, who wrote it, the
+  base rates shown). Rows for every top stock and for every stock that was in a
+  top group during the last 60 sessions (`[history] track_sessions`). No row
+  when nothing changed. Database version 9.
+- Append-only by the database: triggers refuse UPDATE, DELETE and
+  `INSERT OR REPLACE` on the log and on the outcomes.
+- Outcomes in their own table: return from the close of the scan date to the
+  close 5, 20 and 60 sessions later, on adjusted prices as in the backtest.
+  Stored only once the target session has a bar; marked unavailable with a
+  reason after 10 further sessions without a price (`give_up_sessions`).
+- The explanation input has `history`: the five newest earlier entries of the
+  stock, from earlier scan dates only, with outcomes known by then; samples
+  marked. `PROMPT_VERSION` is "2".
+- `stock_scanner/track_record/`: which outlooks count and the figures. Samples
+  never count for a model. Of several outlooks of a stock for one scan date by
+  one model the earliest counts. An outlook logged at or after the close of the
+  first session after its scan date is "logged late" and never counts
+  (`late_after_sessions`); the base rate alone is not subject to that. Figures:
+  cases, direction right, mean stated probability, Brier score, calibration in
+  bands of 10 points, each beside the base rate alone on the same outlooks; the
+  base rate alone on every logged explanation; the news adjustment (results by
+  direction, and the rank correlation of the return with base and final rating).
+  Figures from fewer than 30 cases are shown and marked, not hidden.
+- Pipeline: "Filling in what happened since" before the explanations (so that a
+  second run of a day does not change their input), "Recording the history"
+  last. The price update also covers logged stocks that wait for an outcome but
+  have left the preset.
+- Commands: `history log`, `history show`, `history status`, `track show`.
+- API: `/api/track-record`, `/api/history/outlooks`, `/api/stocks/{ticker}/history`.
+- Screens: the page "Track record" (status, AI model against the base rate,
+  calibration, base rate alone, news adjustment, logged outlooks, notes) and the
+  section "History" in the details of a stock. Empty sections say what is
+  missing and when the first result can appear.
+
+Verified:
+
+- 1,001 Python tests and 165 web tests pass; ruff, ESLint, Prettier, the type
+  check and the build are clean.
+- The brief's checks: UPDATE and DELETE through raw SQL are refused (tests, and
+  tried by the lead on the real database); an outcome does not exist the day
+  before its target session and exists once the bar is there.
+- Outcomes on real prices across splits (PEGA, HON, DD) equal the ratio of the
+  adjusted closes.
+- On the real database: `scan run --no-update` with both new phases took 57
+  seconds; 44 sample entries are logged for the scan of 2026-12-21 (two runs,
+  prompt versions 1 and 2). The lead looked at the Track record page in its real,
+  empty state and at the History section of LTC; no console errors. The
+  implementing agent saw the page with figures on an invented scratch database
+  that was deleted afterwards.
+
+Not verified:
+
+- A real outcome in the real log (first possible after the close of 2026-12-29;
+  20 sessions: 2027-01-21; 60 sessions: 2027-03-19) and the page refreshing after
+  such a run.
+- Outlooks of a real model, timely or late; tracked stocks; the unavailable
+  state; the extra price download against Yahoo: tests only.
+
 ## Added by the user after the brief
 
 ### Alerts for held stocks (requested 2026-12-23; build as stage 9b, right after Portfolio)
@@ -672,3 +740,14 @@ Planned shape (to confirm with the user when the stage starts):
   instructions tell the model to ignore such items; untested without real calls.
 - The details panel reserves 440 px for the explanation while it loads; a longer
   real text can still move the chart a little.
+- History log (stage 6): the first two rows of every stock for 2026-12-21 are
+  samples logged on 2026-12-23 UTC, two days after the scan. They can never count
+  for a model; their base rates count.
+- `/api/history/outlooks` loads all explained entries (9 ms with 44). Once the
+  log has thousands of rows it needs a cursor on scan date and log id.
+- The base rate's "below" share includes past returns of exactly zero, while a
+  zero return makes neither direction come true. The effect is very small.
+- The Track record page is long, with the list of logged outlooks at the bottom;
+  at 1280 px its rows take two lines.
+- Below 1400 px the header hides the progress bar of a running scan (its words
+  stay) to make room for the third navigation item.

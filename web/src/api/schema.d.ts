@@ -224,6 +224,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stocks/{ticker}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History Of Stock
+         * @description Return what was logged about a stock and what happened then, newest first.
+         */
+        get: operations["history_of_stock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/track-record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Track Record Figures
+         * @description Return how good the logged outlooks were, beside the base rate.
+         */
+        get: operations["track_record_figures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/outlooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History Outlooks
+         * @description Return the logged outlooks and how they ended, newest first.
+         */
+        get: operations["history_outlooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/company/status": {
         parameters: {
             query?: never;
@@ -269,6 +329,37 @@ export interface components {
         AdjustedRatingsOut: {
             all_groups: components["schemas"]["AdjustedRatingOut"];
             best_entry: components["schemas"]["AdjustedRatingOut"];
+        };
+        /**
+         * AdjustmentGroupOut
+         * @description What followed news adjustments of one sign; the return and the share are fractions.
+         */
+        AdjustmentGroupOut: {
+            /** Name */
+            name: string;
+            /** Cases */
+            cases: number;
+            /** Mean Return */
+            mean_return: number | null;
+            /** Gain Share */
+            gain_share: number | null;
+            /** Enough Cases */
+            enough_cases: boolean;
+        };
+        /**
+         * AdjustmentRecordOut
+         * @description What the news adjustments were worth. `missing` is set if no return is known.
+         */
+        AdjustmentRecordOut: {
+            /** Horizon Name */
+            horizon_name: string;
+            /** Groups */
+            groups: components["schemas"]["AdjustmentGroupOut"][];
+            /** Correlations */
+            correlations: components["schemas"]["RatingCorrelationOut"][];
+            /** Correlation Text */
+            correlation_text: string;
+            missing: components["schemas"]["MissingFiguresOut"] | null;
         };
         /**
          * BacktestDefinitionOut
@@ -367,6 +458,16 @@ export interface components {
             fallback: boolean;
         };
         /**
+         * BaseRateRecordOut
+         * @description The base rate alone for one horizon. `missing` is set if none is scored.
+         */
+        BaseRateRecordOut: {
+            /** Horizon */
+            horizon: number | null;
+            figures: components["schemas"]["ForecastFiguresOut"];
+            missing: components["schemas"]["MissingFiguresOut"] | null;
+        };
+        /**
          * BuyRatingInfo
          * @description What a buy rating is made of.
          *
@@ -390,6 +491,26 @@ export interface components {
             all_timing_only: string;
             /** Check Scope */
             check_scope: string;
+        };
+        /**
+         * CalibrationBandOut
+         * @description The forecasts whose stated probability is in a band.
+         *
+         *     `lower` and `upper` are in percent; `true_share` is a fraction, null without a case.
+         */
+        CalibrationBandOut: {
+            /** Name */
+            name: string;
+            /** Lower */
+            lower: number;
+            /** Upper */
+            upper: number;
+            /** Cases */
+            cases: number;
+            /** True Share */
+            true_share: number | null;
+            /** Enough Cases */
+            enough_cases: boolean;
         };
         /**
          * ChartInterval
@@ -729,6 +850,18 @@ export interface components {
             loss: boolean;
         };
         /**
+         * FigureTextOut
+         * @description What a figure of the track record is called and means. `id` is its field.
+         */
+        FigureTextOut: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+        };
+        /**
          * FigureUnit
          * @description What the number of a figure means.
          * @enum {string}
@@ -745,6 +878,27 @@ export interface components {
             description: string;
             /** Id */
             id: string;
+        };
+        /**
+         * ForecastFiguresOut
+         * @description How good some forecasts were. Shares and probabilities are fractions.
+         *
+         *     The figures are null only without any case. If `enough_cases` is false they are too few
+         *     to judge by, and whoever shows them must say so.
+         */
+        ForecastFiguresOut: {
+            /** Cases */
+            cases: number;
+            /** True Share */
+            true_share: number | null;
+            /** Mean Probability */
+            mean_probability: number | null;
+            /** Brier Score */
+            brier_score: number | null;
+            /** Enough Cases */
+            enough_cases: boolean;
+            /** Bands */
+            bands: components["schemas"]["CalibrationBandOut"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -763,6 +917,78 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * HistoryEntryOut
+         * @description What was known and said about a stock at one time.
+         *
+         *     `group` says whether it was a top stock. `ratings` is null if it was not rated, for the
+         *     reasons in `not_rated`. `adjustment` is null without an explanation; then `no_outlook`
+         *     says so for a rated stock.
+         */
+        HistoryEntryOut: {
+            /** Id */
+            id: number;
+            /**
+             * Scan Date
+             * Format: date
+             */
+            scan_date: string;
+            /**
+             * Logged At
+             * Format: date-time
+             */
+            logged_at: string;
+            /** Group */
+            group: string;
+            /** Close */
+            close: number | null;
+            ratings: components["schemas"]["LoggedRatingsOut"] | null;
+            /** Timing Only */
+            timing_only: boolean;
+            /** Adjustment */
+            adjustment: number | null;
+            /** Not Rated */
+            not_rated: string[];
+            /** Signals */
+            signals: string[];
+            outlook: components["schemas"]["LoggedOutlookOut"] | null;
+            /** No Outlook */
+            no_outlook: string | null;
+            /** Outcomes */
+            outcomes: components["schemas"]["HorizonOutcomeOut"][];
+        };
+        /**
+         * HorizonInfo
+         * @description A number of sessions with its name; `horizon` is null for all horizons together.
+         */
+        HorizonInfo: {
+            /** Horizon */
+            horizon: number | null;
+            /** Name */
+            name: string;
+        };
+        /**
+         * HorizonOutcomeOut
+         * @description What the price did after an entry. `decided_on` is the session at the end.
+         *
+         *     `price_return` is a fraction. Without it, `text` says that it is not known yet or never
+         *     will be, and `is_waiting` is true for the first.
+         */
+        HorizonOutcomeOut: {
+            /** Horizon */
+            horizon: number;
+            /**
+             * Decided On
+             * Format: date
+             */
+            decided_on: string;
+            /** Is Waiting */
+            is_waiting: boolean;
+            /** Price Return */
+            price_return: number | null;
+            /** Text */
+            text: string | null;
         };
         /**
          * InvalidationInfo
@@ -809,6 +1035,81 @@ export interface components {
             swing_low: number | null;
             /** Swing High */
             swing_high: number | null;
+        };
+        /**
+         * LoggedOutlookOut
+         * @description An outlook as it was logged, and how it ended.
+         *
+         *     `decided_on` is the session at whose close it is decided. `result` says `state` in words;
+         *     `price_return` is the return until then, a fraction, null while it is unknown.
+         *     `not_counted` is null for the outlook that counts for its model. `model` is the name of the
+         *     model that was asked for; null for a sample.
+         */
+        LoggedOutlookOut: {
+            /** Id */
+            id: number;
+            /**
+             * Scan Date
+             * Format: date
+             */
+            scan_date: string;
+            /**
+             * Logged At
+             * Format: date-time
+             */
+            logged_at: string;
+            /** Ticker */
+            ticker: string;
+            /** Name */
+            name: string;
+            /** Model */
+            model: string | null;
+            /** Is Sample */
+            is_sample: boolean;
+            outlook: components["schemas"]["OutlookOut"];
+            /**
+             * Decided On
+             * Format: date
+             */
+            decided_on: string;
+            state: components["schemas"]["OutlookState"];
+            /** Result */
+            result: string;
+            /** Price Return */
+            price_return: number | null;
+            not_counted: components["schemas"]["NotCountedOut"] | null;
+        };
+        /**
+         * LoggedOutlooksResponse
+         * @description The newest logged outlooks, and how many there are. `empty` says why there is none.
+         */
+        LoggedOutlooksResponse: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["LoggedOutlookOut"][];
+            /** Empty */
+            empty: string | null;
+        };
+        /**
+         * LoggedRatingOut
+         * @description A buy rating before and after the news adjustment. `color` belongs to `final`.
+         */
+        LoggedRatingOut: {
+            /** Base */
+            base: number;
+            /** Final */
+            final: number;
+            /** Color */
+            color: string;
+        };
+        /**
+         * LoggedRatingsOut
+         * @description Both logged buy ratings of a stock, by the id of the variant.
+         */
+        LoggedRatingsOut: {
+            all_groups: components["schemas"]["LoggedRatingOut"];
+            best_entry: components["schemas"]["LoggedRatingOut"];
         };
         /**
          * MarketOut
@@ -882,6 +1183,30 @@ export interface components {
             market_figures: components["schemas"]["FigureInfo"][];
             /** Chart Ranges */
             chart_ranges: components["schemas"]["ChartRangeInfo"][];
+        };
+        /**
+         * MissingFiguresOut
+         * @description Why there are no figures yet. `due_text` goes before the date `due`; both can be null.
+         */
+        MissingFiguresOut: {
+            /** Text */
+            text: string;
+            /** Due Text */
+            due_text: string | null;
+            /** Due */
+            due: string | null;
+        };
+        /**
+         * ModelRecordOut
+         * @description The record of one AI model or of all. One comparison for each of the `horizons`.
+         */
+        ModelRecordOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Comparisons */
+            comparisons: components["schemas"]["OutlookComparisonOut"][];
         };
         /**
          * MovingAverageOut
@@ -973,6 +1298,56 @@ export interface components {
             link: string | null;
         };
         /**
+         * NotCounted
+         * @description Why an outlook does not count for an AI model.
+         * @enum {string}
+         */
+        NotCounted: "sample" | "late" | "repeated";
+        /**
+         * NotCountedOut
+         * @description Why an outlook does not count for an AI model: a short mark and a sentence.
+         */
+        NotCountedOut: {
+            reason: components["schemas"]["NotCounted"];
+            /** Mark */
+            mark: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * OutlookComparisonOut
+         * @description The outlooks of a model and the base rate alone on the same ones.
+         *
+         *     `missing` is set if none of them is scored.
+         */
+        OutlookComparisonOut: {
+            /** Horizon */
+            horizon: number | null;
+            model: components["schemas"]["ForecastFiguresOut"];
+            base_rate: components["schemas"]["ForecastFiguresOut"];
+            missing: components["schemas"]["MissingFiguresOut"] | null;
+        };
+        /**
+         * OutlookCountsOut
+         * @description How far the scoring is: `scored`, `waiting` and `unavailable` add up to `logged`.
+         *
+         *     `next_due` is the session at whose close the next waiting one is decided.
+         */
+        OutlookCountsOut: {
+            /** Horizon */
+            horizon: number | null;
+            /** Logged */
+            logged: number;
+            /** Scored */
+            scored: number;
+            /** Waiting */
+            waiting: number;
+            /** Unavailable */
+            unavailable: number;
+            /** Next Due */
+            next_due: string | null;
+        };
+        /**
          * OutlookOut
          * @description An outlook as a sentence and in its parts.
          *
@@ -993,6 +1368,12 @@ export interface components {
             /** Difference From Base Rate */
             difference_from_base_rate: string;
         };
+        /**
+         * OutlookState
+         * @description How an outlook ended.
+         * @enum {string}
+         */
+        OutlookState: "waiting" | "came_true" | "not_true" | "unavailable";
         /**
          * QualityOut
          * @description The company quality of a stock. `figures` holds all of them, by id.
@@ -1044,6 +1425,23 @@ export interface components {
             sentence: string;
             /** Validations */
             validations: components["schemas"]["ValidationOut"][];
+        };
+        /**
+         * RatingCorrelationOut
+         * @description The rank correlation of the return with a buy rating before and after the news.
+         *
+         *     From -1 to 1; null with too few cases to compute it.
+         */
+        RatingCorrelationOut: {
+            variant: components["schemas"]["TimingVariant"];
+            /** Cases */
+            cases: number;
+            /** Base */
+            base: number | null;
+            /** Final */
+            final: number | null;
+            /** Enough Cases */
+            enough_cases: boolean;
         };
         /**
          * RatingOut
@@ -1327,6 +1725,20 @@ export interface components {
             benchmark_mean_return: number | null;
         };
         /**
+         * StockHistoryResponse
+         * @description The newest log entries of a stock and how many there are. `empty` says why none.
+         */
+        StockHistoryResponse: {
+            /** Ticker */
+            ticker: string;
+            /** Total */
+            total: number;
+            /** Entries */
+            entries: components["schemas"]["HistoryEntryOut"][];
+            /** Empty */
+            empty: string | null;
+        };
+        /**
          * SubjectInfo
          * @description Something the backtest has statistics for.
          *
@@ -1363,6 +1775,53 @@ export interface components {
          * @enum {string}
          */
         TimingVariant: "all_groups" | "best_entry";
+        /**
+         * TrackRecordResponse
+         * @description How good the logged outlooks were. `notes` belong to every display.
+         *
+         *     `models` has all AI models together first, then each that has outlooks. `late` is a
+         *     sentence on the outlooks that were logged too late to count; null if there are none.
+         */
+        TrackRecordResponse: {
+            /** Horizons */
+            horizons: components["schemas"]["HorizonInfo"][];
+            /** Figures */
+            figures: components["schemas"]["FigureTextOut"][];
+            texts: components["schemas"]["TrackRecordTexts"];
+            /** Notes */
+            notes: string[];
+            /** Outlook Counts */
+            outlook_counts: components["schemas"]["OutlookCountsOut"][];
+            /** Base Rate Counts */
+            base_rate_counts: components["schemas"]["OutlookCountsOut"][];
+            /** Late */
+            late: string | null;
+            /** Models */
+            models: components["schemas"]["ModelRecordOut"][];
+            /** Base Rate Alone */
+            base_rate_alone: components["schemas"]["BaseRateRecordOut"][];
+            adjustment: components["schemas"]["AdjustmentRecordOut"];
+        };
+        /**
+         * TrackRecordTexts
+         * @description The names and explanations of the sections, and what the columns are about.
+         */
+        TrackRecordTexts: {
+            status: components["schemas"]["DescribedName"];
+            comparison: components["schemas"]["DescribedName"];
+            calibration: components["schemas"]["DescribedName"];
+            base_rate_alone: components["schemas"]["DescribedName"];
+            adjustment: components["schemas"]["DescribedName"];
+            logged: components["schemas"]["DescribedName"];
+            /** Outlook Counts */
+            outlook_counts: string;
+            /** Base Rate Counts */
+            base_rate_counts: string;
+            /** Model */
+            model: string;
+            base_rate: components["schemas"]["DescribedName"];
+            too_few_cases: components["schemas"]["DescribedName"];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1738,6 +2197,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_of_stock: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockHistoryResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    track_record_figures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackRecordResponse"];
+                };
+            };
+        };
+    };
+    history_outlooks: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoggedOutlooksResponse"];
                 };
             };
             /** @description Validation Error */

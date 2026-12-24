@@ -13,7 +13,8 @@ export function ScanProgress() {
       {phase}
       {count}
       <progress
-        className="h-1.5 w-24 accent-foreground"
+        // Below this width the header has room for the words only.
+        className="h-1.5 w-24 accent-foreground max-[1400px]:sr-only"
         {...(counted ? { value: done, max: total } : {})}
       />
     </label>

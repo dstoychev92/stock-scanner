@@ -12,6 +12,7 @@ import { ChartSection } from "./chart/ChartSection"
 import { CompanyQuality } from "./CompanyQuality"
 import { EarningsSection } from "./EarningsSection"
 import { ExplanationSection } from "./ExplanationSection"
+import { HistorySection } from "./HistorySection"
 import { NewsSection } from "./NewsSection"
 import { RatingBreakdown } from "./RatingBreakdown"
 import { type CasesView, SimilarCases } from "./SimilarCases"
@@ -106,6 +107,7 @@ export function StockDetails({
           view={cases}
           onChange={setCases}
         />
+        <HistorySection ticker={row.ticker} meta={meta} />
         <section aria-label="Indicator values">
           <h3 className="font-semibold">Indicator values</h3>
           <DefinitionRows

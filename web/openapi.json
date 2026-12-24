@@ -427,6 +427,130 @@
         }
       }
     },
+    "/api/stocks/{ticker}/history": {
+      "get": {
+        "summary": "History Of Stock",
+        "description": "Return what was logged about a stock and what happened then, newest first.",
+        "operationId": "history_of_stock",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockHistoryResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/track-record": {
+      "get": {
+        "summary": "Track Record Figures",
+        "description": "Return how good the logged outlooks were, beside the base rate.",
+        "operationId": "track_record_figures",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackRecordResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/history/outlooks": {
+      "get": {
+        "summary": "History Outlooks",
+        "description": "Return the logged outlooks and how they ended, newest first.",
+        "operationId": "history_outlooks",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoggedOutlooksResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/company/status": {
       "get": {
         "summary": "Company Status",
@@ -494,6 +618,100 @@
         ],
         "title": "AdjustedRatingsOut",
         "description": "Both adjusted buy ratings of a stock, by the id of the variant."
+      },
+      "AdjustmentGroupOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "mean_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Return"
+          },
+          "gain_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Share"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "cases",
+          "mean_return",
+          "gain_share",
+          "enough_cases"
+        ],
+        "title": "AdjustmentGroupOut",
+        "description": "What followed news adjustments of one sign; the return and the share are fractions."
+      },
+      "AdjustmentRecordOut": {
+        "properties": {
+          "horizon_name": {
+            "type": "string",
+            "title": "Horizon Name"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "correlations": {
+            "items": {
+              "$ref": "#/components/schemas/RatingCorrelationOut"
+            },
+            "type": "array",
+            "title": "Correlations"
+          },
+          "correlation_text": {
+            "type": "string",
+            "title": "Correlation Text"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MissingFiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizon_name",
+          "groups",
+          "correlations",
+          "correlation_text",
+          "missing"
+        ],
+        "title": "AdjustmentRecordOut",
+        "description": "What the news adjustments were worth. `missing` is set if no return is known."
       },
       "BacktestDefinitionOut": {
         "properties": {
@@ -726,6 +944,42 @@
         "title": "BaseRateOut",
         "description": "How often past cases went the way of an outlook, in percent.\n\n`past_days` names the signal groups of these cases, or all stock-days if `fallback`."
       },
+      "BaseRateRecordOut": {
+        "properties": {
+          "horizon": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/ForecastFiguresOut"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MissingFiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizon",
+          "figures",
+          "missing"
+        ],
+        "title": "BaseRateRecordOut",
+        "description": "The base rate alone for one horizon. `missing` is set if none is scored."
+      },
       "BuyRatingInfo": {
         "properties": {
           "name": {
@@ -773,6 +1027,52 @@
         ],
         "title": "BuyRatingInfo",
         "description": "What a buy rating is made of.\n\nThe weights are shares of 1. `change` explains its change, `timing_only` the mark of a\nstock without a quality rating, `all_timing_only` that of a scan without any.\n`check_scope` says what the check of a rating covers."
+      },
+      "CalibrationBandOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "lower": {
+            "type": "integer",
+            "title": "Lower"
+          },
+          "upper": {
+            "type": "integer",
+            "title": "Upper"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "true_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "True Share"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "lower",
+          "upper",
+          "cases",
+          "true_share",
+          "enough_cases"
+        ],
+        "title": "CalibrationBandOut",
+        "description": "The forecasts whose stated probability is in a band.\n\n`lower` and `upper` are in percent; `true_share` is a fraction, null without a case."
       },
       "ChartInterval": {
         "type": "string",
@@ -1582,6 +1882,30 @@
         "title": "FigureScoreOut",
         "description": "One company figure of a stock. Without a value it has no score, except for a loss.\n\n`loss` marks a price to earnings that has no value because the company makes a loss.\n`scope` and `group_size` are the companies it was ranked among."
       },
+      "FigureTextOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "id"
+        ],
+        "title": "FigureTextOut",
+        "description": "What a figure of the track record is called and means. `id` is its field."
+      },
       "FigureUnit": {
         "type": "string",
         "enum": [
@@ -1617,6 +1941,69 @@
         "title": "FlagInfo",
         "description": "A flag that is shown beside a rating and does not change it. `id` is its short form."
       },
+      "ForecastFiguresOut": {
+        "properties": {
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "true_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "True Share"
+          },
+          "mean_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Probability"
+          },
+          "brier_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier Score"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
+          },
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationBandOut"
+            },
+            "type": "array",
+            "title": "Bands"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cases",
+          "true_share",
+          "mean_probability",
+          "brier_score",
+          "enough_cases",
+          "bands"
+        ],
+        "title": "ForecastFiguresOut",
+        "description": "How good some forecasts were. Shares and probabilities are fractions.\n\nThe figures are null only without any case. If `enough_cases` is false they are too few\nto judge by, and whoever shows them must say so."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1649,6 +2036,199 @@
         ],
         "title": "HealthResponse",
         "description": "The API is up."
+      },
+      "HistoryEntryOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "scan_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Scan Date"
+          },
+          "logged_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Logged At"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "ratings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoggedRatingsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing_only": {
+            "type": "boolean",
+            "title": "Timing Only"
+          },
+          "adjustment": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment"
+          },
+          "not_rated": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Rated"
+          },
+          "signals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "outlook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoggedOutlookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_outlook": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Outlook"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/HorizonOutcomeOut"
+            },
+            "type": "array",
+            "title": "Outcomes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scan_date",
+          "logged_at",
+          "group",
+          "close",
+          "ratings",
+          "timing_only",
+          "adjustment",
+          "not_rated",
+          "signals",
+          "outlook",
+          "no_outlook",
+          "outcomes"
+        ],
+        "title": "HistoryEntryOut",
+        "description": "What was known and said about a stock at one time.\n\n`group` says whether it was a top stock. `ratings` is null if it was not rated, for the\nreasons in `not_rated`. `adjustment` is null without an explanation; then `no_outlook`\nsays so for a rated stock."
+      },
+      "HorizonInfo": {
+        "properties": {
+          "horizon": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizon",
+          "name"
+        ],
+        "title": "HorizonInfo",
+        "description": "A number of sessions with its name; `horizon` is null for all horizons together."
+      },
+      "HorizonOutcomeOut": {
+        "properties": {
+          "horizon": {
+            "type": "integer",
+            "title": "Horizon"
+          },
+          "decided_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Decided On"
+          },
+          "is_waiting": {
+            "type": "boolean",
+            "title": "Is Waiting"
+          },
+          "price_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Return"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizon",
+          "decided_on",
+          "is_waiting",
+          "price_return",
+          "text"
+        ],
+        "title": "HorizonOutcomeOut",
+        "description": "What the price did after an entry. `decided_on` is the session at the end.\n\n`price_return` is a fraction. Without it, `text` says that it is not known yet or never\nwill be, and `is_waiting` is true for the first."
       },
       "InvalidationInfo": {
         "properties": {
@@ -1764,6 +2344,176 @@
         ],
         "title": "LevelsOut",
         "description": "The price levels known on the last bar."
+      },
+      "LoggedOutlookOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "scan_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Scan Date"
+          },
+          "logged_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Logged At"
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "is_sample": {
+            "type": "boolean",
+            "title": "Is Sample"
+          },
+          "outlook": {
+            "$ref": "#/components/schemas/OutlookOut"
+          },
+          "decided_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Decided On"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OutlookState"
+          },
+          "result": {
+            "type": "string",
+            "title": "Result"
+          },
+          "price_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Return"
+          },
+          "not_counted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotCountedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "scan_date",
+          "logged_at",
+          "ticker",
+          "name",
+          "model",
+          "is_sample",
+          "outlook",
+          "decided_on",
+          "state",
+          "result",
+          "price_return",
+          "not_counted"
+        ],
+        "title": "LoggedOutlookOut",
+        "description": "An outlook as it was logged, and how it ended.\n\n`decided_on` is the session at whose close it is decided. `result` says `state` in words;\n`price_return` is the return until then, a fraction, null while it is unknown.\n`not_counted` is null for the outlook that counts for its model. `model` is the name of the\nmodel that was asked for; null for a sample."
+      },
+      "LoggedOutlooksResponse": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LoggedOutlookOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "items",
+          "empty"
+        ],
+        "title": "LoggedOutlooksResponse",
+        "description": "The newest logged outlooks, and how many there are. `empty` says why there is none."
+      },
+      "LoggedRatingOut": {
+        "properties": {
+          "base": {
+            "type": "number",
+            "title": "Base"
+          },
+          "final": {
+            "type": "number",
+            "title": "Final"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base",
+          "final",
+          "color"
+        ],
+        "title": "LoggedRatingOut",
+        "description": "A buy rating before and after the news adjustment. `color` belongs to `final`."
+      },
+      "LoggedRatingsOut": {
+        "properties": {
+          "all_groups": {
+            "$ref": "#/components/schemas/LoggedRatingOut"
+          },
+          "best_entry": {
+            "$ref": "#/components/schemas/LoggedRatingOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "all_groups",
+          "best_entry"
+        ],
+        "title": "LoggedRatingsOut",
+        "description": "Both logged buy ratings of a stock, by the id of the variant."
       },
       "MarketOut": {
         "properties": {
@@ -1998,6 +2748,72 @@
         "title": "MetaResponse",
         "description": "Names and descriptions for everything the other endpoints refer to by id."
       },
+      "MissingFiguresOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "due_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Text"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "due_text",
+          "due"
+        ],
+        "title": "MissingFiguresOut",
+        "description": "Why there are no figures yet. `due_text` goes before the date `due`; both can be null."
+      },
+      "ModelRecordOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/OutlookComparisonOut"
+            },
+            "type": "array",
+            "title": "Comparisons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "comparisons"
+        ],
+        "title": "ModelRecordOut",
+        "description": "The record of one AI model or of all. One comparison for each of the `horizons`."
+      },
       "MovingAverageOut": {
         "properties": {
           "name": {
@@ -2204,6 +3020,133 @@
         "title": "NewsSourceOut",
         "description": "A news item that a statement relies on. `link` is null if it has no web address."
       },
+      "NotCounted": {
+        "type": "string",
+        "enum": [
+          "sample",
+          "late",
+          "repeated"
+        ],
+        "title": "NotCounted",
+        "description": "Why an outlook does not count for an AI model."
+      },
+      "NotCountedOut": {
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/NotCounted"
+          },
+          "mark": {
+            "type": "string",
+            "title": "Mark"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "mark",
+          "text"
+        ],
+        "title": "NotCountedOut",
+        "description": "Why an outlook does not count for an AI model: a short mark and a sentence."
+      },
+      "OutlookComparisonOut": {
+        "properties": {
+          "horizon": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon"
+          },
+          "model": {
+            "$ref": "#/components/schemas/ForecastFiguresOut"
+          },
+          "base_rate": {
+            "$ref": "#/components/schemas/ForecastFiguresOut"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MissingFiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizon",
+          "model",
+          "base_rate",
+          "missing"
+        ],
+        "title": "OutlookComparisonOut",
+        "description": "The outlooks of a model and the base rate alone on the same ones.\n\n`missing` is set if none of them is scored."
+      },
+      "OutlookCountsOut": {
+        "properties": {
+          "horizon": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Horizon"
+          },
+          "logged": {
+            "type": "integer",
+            "title": "Logged"
+          },
+          "scored": {
+            "type": "integer",
+            "title": "Scored"
+          },
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "unavailable": {
+            "type": "integer",
+            "title": "Unavailable"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due"
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizon",
+          "logged",
+          "scored",
+          "waiting",
+          "unavailable",
+          "next_due"
+        ],
+        "title": "OutlookCountsOut",
+        "description": "How far the scoring is: `scored`, `waiting` and `unavailable` add up to `logged`.\n\n`next_due` is the session at whose close the next waiting one is decided."
+      },
       "OutlookOut": {
         "properties": {
           "sentence": {
@@ -2252,6 +3195,17 @@
         ],
         "title": "OutlookOut",
         "description": "An outlook as a sentence and in its parts.\n\n`base_rate_text` goes behind the name of the base rate. `base_rate` is null if the\nbacktest has too few cases; the text says so."
+      },
+      "OutlookState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "came_true",
+          "not_true",
+          "unavailable"
+        ],
+        "title": "OutlookState",
+        "description": "How an outlook ended."
       },
       "QualityOut": {
         "properties": {
@@ -2403,6 +3357,53 @@
         ],
         "title": "RatingCheckOut",
         "description": "Whether the backtest confirms a rating, by all measures together."
+      },
+      "RatingCorrelationOut": {
+        "properties": {
+          "variant": {
+            "$ref": "#/components/schemas/TimingVariant"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "base": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base"
+          },
+          "final": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
+          }
+        },
+        "type": "object",
+        "required": [
+          "variant",
+          "cases",
+          "base",
+          "final",
+          "enough_cases"
+        ],
+        "title": "RatingCorrelationOut",
+        "description": "The rank correlation of the return with a buy rating before and after the news.\n\nFrom -1 to 1; null with too few cases to compute it."
       },
       "RatingOut": {
         "properties": {
@@ -3216,6 +4217,45 @@
         "title": "StatisticOut",
         "description": "The figures of one subject; returns, drops and shares are fractions.\n\nAll figures are null without enough cases. `mean_over_baseline` is against the\nbaseline of the same horizon and regime. The comparisons with the benchmark are null\nfor the benchmark itself, and in backtests stored before they were recorded."
       },
+      "StockHistoryResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryEntryOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "total",
+          "entries",
+          "empty"
+        ],
+        "title": "StockHistoryResponse",
+        "description": "The newest log entries of a stock and how many there are. `empty` says why none."
+      },
       "SubjectInfo": {
         "properties": {
           "kind": {
@@ -3300,6 +4340,147 @@
         ],
         "title": "TimingVariant",
         "description": "The two ways to combine the signal groups."
+      },
+      "TrackRecordResponse": {
+        "properties": {
+          "horizons": {
+            "items": {
+              "$ref": "#/components/schemas/HorizonInfo"
+            },
+            "type": "array",
+            "title": "Horizons"
+          },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/FigureTextOut"
+            },
+            "type": "array",
+            "title": "Figures"
+          },
+          "texts": {
+            "$ref": "#/components/schemas/TrackRecordTexts"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "outlook_counts": {
+            "items": {
+              "$ref": "#/components/schemas/OutlookCountsOut"
+            },
+            "type": "array",
+            "title": "Outlook Counts"
+          },
+          "base_rate_counts": {
+            "items": {
+              "$ref": "#/components/schemas/OutlookCountsOut"
+            },
+            "type": "array",
+            "title": "Base Rate Counts"
+          },
+          "late": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Late"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelRecordOut"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "base_rate_alone": {
+            "items": {
+              "$ref": "#/components/schemas/BaseRateRecordOut"
+            },
+            "type": "array",
+            "title": "Base Rate Alone"
+          },
+          "adjustment": {
+            "$ref": "#/components/schemas/AdjustmentRecordOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizons",
+          "figures",
+          "texts",
+          "notes",
+          "outlook_counts",
+          "base_rate_counts",
+          "late",
+          "models",
+          "base_rate_alone",
+          "adjustment"
+        ],
+        "title": "TrackRecordResponse",
+        "description": "How good the logged outlooks were. `notes` belong to every display.\n\n`models` has all AI models together first, then each that has outlooks. `late` is a\nsentence on the outlooks that were logged too late to count; null if there are none."
+      },
+      "TrackRecordTexts": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "calibration": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "base_rate_alone": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "adjustment": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "logged": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "outlook_counts": {
+            "type": "string",
+            "title": "Outlook Counts"
+          },
+          "base_rate_counts": {
+            "type": "string",
+            "title": "Base Rate Counts"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "base_rate": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "too_few_cases": {
+            "$ref": "#/components/schemas/DescribedName"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "comparison",
+          "calibration",
+          "base_rate_alone",
+          "adjustment",
+          "logged",
+          "outlook_counts",
+          "base_rate_counts",
+          "model",
+          "base_rate",
+          "too_few_cases"
+        ],
+        "title": "TrackRecordTexts",
+        "description": "The names and explanations of the sections, and what the columns are about."
       },
       "ValidationError": {
         "properties": {

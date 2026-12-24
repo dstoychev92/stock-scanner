@@ -49,13 +49,15 @@ it("shows the market conditions, the dates and the footer note", async () => {
   expect(chip).toHaveStyle({ backgroundColor: "hsl(67, 70%, 58%)" })
   expect(header().getByText(SCAN.market.text)).toBeVisible()
   expect(header().getByText("Mon, 21 Dec 2026")).toBeVisible()
-  expect(header().getByText(/your time/)).toHaveTextContent(/Scanned .* 2026/)
+  expect(header().getByTitle("In your time zone")).toHaveTextContent(
+    /Scanned .* 2026.*\(your time\)/
+  )
   expect(await screen.findByText(META.disclaimer)).toBeVisible()
   expect(
     header()
       .getAllByRole("link")
       .map((link) => link.textContent)
-  ).toEqual(["Scanner", "Backtest"])
+  ).toEqual(["Scanner", "Backtest", "Track record"])
   expect(runButton()).toBeEnabled()
   expect(screen.queryByRole("alert")).toBeNull()
 })

@@ -21,6 +21,9 @@ const keys = {
   charts: ["chart"],
   news: ["news"],
   explanations: ["explanation"],
+  stockHistory: ["stock-history"],
+  trackRecord: ["track-record"],
+  loggedOutlooks: ["logged-outlooks"],
   companyStatus: ["company-status"],
   runScan: ["run-scan"],
 }
@@ -87,6 +90,30 @@ export function useExplanation(ticker: string, scanDate: string) {
   })
 }
 
+/** The newest log entries of a stock, as many as the settings say. */
+export function useStockHistory(ticker: string) {
+  return useQuery({
+    queryKey: [...keys.stockHistory, ticker],
+    queryFn: ({ signal }) => api.stockHistory(ticker, signal),
+  })
+}
+
+/** How good the logged outlooks were. */
+export function useTrackRecord() {
+  return useQuery({
+    queryKey: keys.trackRecord,
+    queryFn: ({ signal }) => api.trackRecord(signal),
+  })
+}
+
+/** The newest logged outlooks, as many as the settings say. */
+export function useLoggedOutlooks() {
+  return useQuery({
+    queryKey: keys.loggedOutlooks,
+    queryFn: ({ signal }) => api.loggedOutlooks(signal),
+  })
+}
+
 /** How complete and how old the stored company figures are. */
 export function useCompanyStatus() {
   return useQuery({
@@ -113,9 +140,14 @@ export function useScanStatus() {
       if (isNew("backtest_run_id")) outdated.add(keys.latestBacktest)
       if (before && before.state !== status.state) {
         outdated.add(keys.companyStatus)
-        // The explanations are written last, after the scan that lists them was stored.
+        // The explanations and the history log are written last, after the scan was stored.
         if (before.state === "running") {
-          outdated.add(keys.latestScan).add(keys.explanations)
+          outdated
+            .add(keys.latestScan)
+            .add(keys.explanations)
+            .add(keys.stockHistory)
+            .add(keys.trackRecord)
+            .add(keys.loggedOutlooks)
         }
       }
       for (const queryKey of outdated) {

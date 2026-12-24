@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils"
 
-/** What every display of the backtest must say. */
-export function BacktestNotes({
+/** What every display of some statistics must say. */
+export function Notes({
   notes,
   className,
 }: {

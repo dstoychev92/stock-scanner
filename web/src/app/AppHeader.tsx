@@ -63,15 +63,15 @@ function ScanDates({ scan }: { scan: Scan }) {
           {formatSessionDate(scan.scan_date)}
         </time>
       </span>
-      <span>
+      <span title="In your time zone">
         Scanned{" "}
         <time
           dateTime={scan.created_at}
           className="text-foreground tabular-nums"
         >
           {formatLocalTime(scan.created_at)}
-        </time>{" "}
-        (your time)
+        </time>
+        <span className="max-[1400px]:hidden"> (your time)</span>
       </span>
     </p>
   )

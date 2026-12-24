@@ -293,14 +293,16 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   `track_sessions` sessions) and what is in it, `outcomes.py` the rules of the return
   after a scan date, `fill.py` stores those that the cached prices decide, `recall.py`
   the earlier entries that an explanation is given (never of the same scan date, no
-  outcome decided later), `status.py`, `texts.py`.
+  outcome decided later), `timeline.py` what was logged about one stock and what followed
+  (shared by `history show` and the web API), `status.py`, `texts.py`.
 - `stock_scanner/storage/history_store.py`: log entries and outcomes, in `data/app.sqlite`.
   The database itself refuses every change and deletion (triggers). What becomes known
   later goes into the outcomes, never into the log.
 - `stock_scanner/track_record/`: how good the outlooks were, as pure functions on
   entries and outcomes. `cases.py` which outlooks count (samples never do for a model;
   the first of a day by a model counts), `figures.py` hit rate, calibration, Brier
-  score, news adjustment, `record.py` puts it together, `texts.py` names and the notes
+  score, news adjustment, `outlooks.py` how each logged outlook ended and why it does not
+  count, `record.py` puts it together, `texts.py` names and the notes
   that every display must show. Unlike in the backtest, figures with `enough_cases`
   false are shown, with their number and marked.
   An outlook of an AI model that was logged late (`late_after_sessions`) never counts; the
@@ -308,7 +310,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes (a sample explanation loses its marker in each text there and gets one
-  notice instead), `routes.py` the endpoints, `app.py` puts the app together
+  notice instead), `convert_history.py` the same for the track record and the history log,
+  `routes.py` the endpoints, `app.py` puts the app together
   and serves `web/dist`, `server.py` runs it.
 - `stock_scanner/logging_setup.py`: console and rotating log file.
 - `stock_scanner/cli.py`: argument parsing and printing only.
@@ -329,19 +332,25 @@ In `web/src/`:
   `ExplanationSection.tsx` shows why it is rated so and the outlook, or why there is no
   explanation; `ExplainedText.tsx` marks its other texts, which stand beside the data they are
   about. `NewsSourceLine.tsx` and `NewsLink.tsx` are the sources of a statement,
-  `ExplanationTag.tsx` the mark in the table.
+  `ExplanationTag.tsx` the mark in the table. `HistorySection.tsx` is what was logged about
+  the stock.
 - `features/backtest/`: the Backtest page. `view.ts` is its state and the form of it
   in the URL, `statistics.ts` finds and orders the figures, `columns.ts` names and
   formats them. `BacktestTables.tsx` puts the page together: `StatisticsTable.tsx`
-  with `DifferenceBar.tsx`, `RatingCheckSummary.tsx`, `BacktestNotes.tsx` (part of
+  with `DifferenceBar.tsx`, `RatingCheckSummary.tsx` and the notes (part of
   every display of the figures). `RatingCheckMark.tsx` says beside a rating whether
   the backtest confirms it.
+- `features/trackRecord/`: the Track record page. `view.ts` is its state (model, horizon) and
+  the form of it in the URL. `TrackRecordSections.tsx` puts the page together:
+  `SideBySideTable.tsx` (a model beside the base rate) under `Forecasts.tsx`, with
+  `CalibrationBar.tsx`; `AdjustmentTables.tsx`, `LoggedOutlooksTable.tsx`.
 - `features/scanner/chart/`: the price chart. `drawChart.ts` is the only user of
   `lightweight-charts`, which is loaded when the first stock is selected; its
   colours are in `chartColors.ts`.
-- `components/`: shared pieces; `components/ui/` comes from shadcn/ui, without its
+- `components/`: shared pieces, among them `Notes.tsx`, the notes under every display of
+  statistics; `components/ui/` comes from shadcn/ui, without its
   shadows and with the colours of `index.css`.
 - `lib/`: `format.ts` is how numbers, dates and times are written, with the same
   rounding as `rounded` in `stock_scanner/numeric.py`; `useUrlView.ts` keeps the state of a page and the URL
   in step; small hooks.
-- `test/`: the fake API, and the stocks, the explanations and the backtest of the tests.
+- `test/`: the fake API, and the stocks, the explanations, the backtest and the track record of the tests.

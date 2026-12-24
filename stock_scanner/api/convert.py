@@ -530,7 +530,7 @@ def _explanation(
         why_now=explanation.why_now,
         company_quality=explanation.company_quality,
         what_to_expect=explanation.what_to_expect,
-        outlook=_outlook(explanation.outlook),
+        outlook=outlook_response(explanation.outlook, outlook_text(explanation.outlook)),
         risks=explanation.risks,
         invalidation=ExplainedInvalidationOut(
             text=level.text,
@@ -561,10 +561,11 @@ def _explanation(
     )
 
 
-def _outlook(outlook: Outlook) -> OutlookOut:
+def outlook_response(outlook: Outlook, sentence: str) -> OutlookOut:
+    """Return an outlook in its parts and as the given sentence."""
     rate = outlook.base_rate
     return OutlookOut(
-        sentence=outlook_text(outlook),
+        sentence=sentence,
         direction=outlook.direction,
         probability_percent=outlook.probability_percent,
         horizon_sessions=outlook.horizon_sessions,

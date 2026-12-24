@@ -22,6 +22,7 @@ from stock_scanner.pipeline import JobPhase
 from stock_scanner.rating import TimingVariant
 from stock_scanner.signals.definitions import SignalGroup
 from stock_scanner.signals.engine import DetailKind
+from stock_scanner.track_record.outlooks import NotCounted, OutlookState
 
 
 class ErrorResponse(BaseModel):
@@ -678,6 +679,270 @@ class ExplanationResponse(BaseModel):
     message: str | None
     created_at: AwareDatetime | None
     explanation: ExplanationOut | None
+
+
+# History log and track record
+
+
+class HorizonInfo(BaseModel):
+    """A number of sessions with its name; `horizon` is null for all horizons together."""
+
+    horizon: int | None
+    name: str
+
+
+class FigureTextOut(DescribedName):
+    """What a figure of the track record is called and means. `id` is its field."""
+
+    id: str
+
+
+class MissingFiguresOut(BaseModel):
+    """Why there are no figures yet. `due_text` goes before the date `due`; both can be null."""
+
+    text: str
+    due_text: str | None
+    due: date | None
+
+
+class OutlookCountsOut(BaseModel):
+    """How far the scoring is: `scored`, `waiting` and `unavailable` add up to `logged`.
+
+    `next_due` is the session at whose close the next waiting one is decided.
+    """
+
+    horizon: int | None
+    logged: int
+    scored: int
+    waiting: int
+    unavailable: int
+    next_due: date | None
+
+
+class CalibrationBandOut(BaseModel):
+    """The forecasts whose stated probability is in a band.
+
+    `lower` and `upper` are in percent; `true_share` is a fraction, null without a case.
+    """
+
+    name: str
+    lower: int
+    upper: int
+    cases: int
+    true_share: float | None
+    enough_cases: bool
+
+
+class ForecastFiguresOut(BaseModel):
+    """How good some forecasts were. Shares and probabilities are fractions.
+
+    The figures are null only without any case. If `enough_cases` is false they are too few
+    to judge by, and whoever shows them must say so.
+    """
+
+    cases: int
+    true_share: float | None
+    mean_probability: float | None
+    brier_score: float | None
+    enough_cases: bool
+    bands: list[CalibrationBandOut]
+
+
+class OutlookComparisonOut(BaseModel):
+    """The outlooks of a model and the base rate alone on the same ones.
+
+    `missing` is set if none of them is scored.
+    """
+
+    horizon: int | None
+    model: ForecastFiguresOut
+    base_rate: ForecastFiguresOut
+    missing: MissingFiguresOut | None
+
+
+class ModelRecordOut(BaseModel):
+    """The record of one AI model or of all. One comparison for each of the `horizons`."""
+
+    id: str
+    name: str
+    comparisons: list[OutlookComparisonOut]
+
+
+class BaseRateRecordOut(BaseModel):
+    """The base rate alone for one horizon. `missing` is set if none is scored."""
+
+    horizon: int | None
+    figures: ForecastFiguresOut
+    missing: MissingFiguresOut | None
+
+
+class AdjustmentGroupOut(BaseModel):
+    """What followed news adjustments of one sign; the return and the share are fractions."""
+
+    name: str
+    cases: int
+    mean_return: float | None
+    gain_share: float | None
+    enough_cases: bool
+
+
+class RatingCorrelationOut(BaseModel):
+    """The rank correlation of the return with a buy rating before and after the news.
+
+    From -1 to 1; null with too few cases to compute it.
+    """
+
+    variant: TimingVariant
+    cases: int
+    base: float | None
+    final: float | None
+    enough_cases: bool
+
+
+class AdjustmentRecordOut(BaseModel):
+    """What the news adjustments were worth. `missing` is set if no return is known."""
+
+    horizon_name: str
+    groups: list[AdjustmentGroupOut]
+    correlations: list[RatingCorrelationOut]
+    correlation_text: str
+    missing: MissingFiguresOut | None
+
+
+class TrackRecordTexts(BaseModel):
+    """The names and explanations of the sections, and what the columns are about."""
+
+    status: DescribedName
+    comparison: DescribedName
+    calibration: DescribedName
+    base_rate_alone: DescribedName
+    adjustment: DescribedName
+    logged: DescribedName
+    outlook_counts: str
+    base_rate_counts: str
+    model: str
+    base_rate: DescribedName
+    too_few_cases: DescribedName
+
+
+class TrackRecordResponse(BaseModel):
+    """How good the logged outlooks were. `notes` belong to every display.
+
+    `models` has all AI models together first, then each that has outlooks. `late` is a
+    sentence on the outlooks that were logged too late to count; null if there are none.
+    """
+
+    horizons: list[HorizonInfo]
+    figures: list[FigureTextOut]
+    texts: TrackRecordTexts
+    notes: list[str]
+    outlook_counts: list[OutlookCountsOut]
+    base_rate_counts: list[OutlookCountsOut]
+    late: str | None
+    models: list[ModelRecordOut]
+    base_rate_alone: list[BaseRateRecordOut]
+    adjustment: AdjustmentRecordOut
+
+
+class NotCountedOut(BaseModel):
+    """Why an outlook does not count for an AI model: a short mark and a sentence."""
+
+    reason: NotCounted
+    mark: str
+    text: str
+
+
+class LoggedOutlookOut(BaseModel):
+    """An outlook as it was logged, and how it ended.
+
+    `decided_on` is the session at whose close it is decided. `result` says `state` in words;
+    `price_return` is the return until then, a fraction, null while it is unknown.
+    `not_counted` is null for the outlook that counts for its model. `model` is the name of the
+    model that was asked for; null for a sample.
+    """
+
+    id: int
+    scan_date: date
+    logged_at: AwareDatetime
+    ticker: str
+    name: str
+    model: str | None
+    is_sample: bool
+    outlook: OutlookOut
+    decided_on: date
+    state: OutlookState
+    result: str
+    price_return: float | None
+    not_counted: NotCountedOut | None
+
+
+class LoggedOutlooksResponse(BaseModel):
+    """The newest logged outlooks, and how many there are. `empty` says why there is none."""
+
+    total: int
+    items: list[LoggedOutlookOut]
+    empty: str | None
+
+
+class LoggedRatingOut(BaseModel):
+    """A buy rating before and after the news adjustment. `color` belongs to `final`."""
+
+    base: float
+    final: float
+    color: str
+
+
+class LoggedRatingsOut(BaseModel):
+    """Both logged buy ratings of a stock, by the id of the variant."""
+
+    all_groups: LoggedRatingOut
+    best_entry: LoggedRatingOut
+
+
+class HorizonOutcomeOut(BaseModel):
+    """What the price did after an entry. `decided_on` is the session at the end.
+
+    `price_return` is a fraction. Without it, `text` says that it is not known yet or never
+    will be, and `is_waiting` is true for the first.
+    """
+
+    horizon: int
+    decided_on: date
+    is_waiting: bool
+    price_return: float | None
+    text: str | None
+
+
+class HistoryEntryOut(BaseModel):
+    """What was known and said about a stock at one time.
+
+    `group` says whether it was a top stock. `ratings` is null if it was not rated, for the
+    reasons in `not_rated`. `adjustment` is null without an explanation; then `no_outlook`
+    says so for a rated stock.
+    """
+
+    id: int
+    scan_date: date
+    logged_at: AwareDatetime
+    group: str
+    close: float | None
+    ratings: LoggedRatingsOut | None
+    timing_only: bool
+    adjustment: int | None
+    not_rated: list[str]
+    signals: list[str]
+    outlook: LoggedOutlookOut | None
+    no_outlook: str | None
+    outcomes: list[HorizonOutcomeOut]
+
+
+class StockHistoryResponse(BaseModel):
+    """The newest log entries of a stock and how many there are. `empty` says why none."""
+
+    ticker: str
+    total: int
+    entries: list[HistoryEntryOut]
+    empty: str | None
 
 
 class CompanyStatusResponse(BaseModel):

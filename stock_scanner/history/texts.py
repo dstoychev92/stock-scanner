@@ -1,5 +1,6 @@
 """What the user is told about the history log and the outcomes."""
 
+from stock_scanner.config import Settings
 from stock_scanner.history.entry import NOT_IN_SCAN
 from stock_scanner.history.outcomes import Outcome, OutcomeState, UnavailableReason
 from stock_scanner.numeric import rounded
@@ -7,7 +8,6 @@ from stock_scanner.scan import EXCLUSION_TEXTS
 
 NOT_WRITTEN_TEXT = "No explanation was written."
 WAITING_TEXT = "not known yet"
-LATE_TEXT = "LOGGED LATE"
 
 _REASON_TEXTS = {
     UnavailableReason.NO_START_PRICE: "there is no price for the day of the entry",
@@ -24,10 +24,29 @@ def exclusion_text(reason: str) -> str:
     return EXCLUSION_TEXTS[reason]
 
 
+def group_text(*, top_group: bool) -> str:
+    """Return why a stock was logged."""
+    return "top stock" if top_group else "tracked"
+
+
+def nothing_logged_text(settings: Settings) -> str:
+    """Return why the log may have nothing about a stock."""
+    return (
+        "Nothing is logged about this stock yet. A scan run logs the top "
+        f"{settings.company.enrich.top} stocks of each rating, and goes on logging a stock for "
+        f"{settings.history.track_sessions} sessions after it was last one of them."
+    )
+
+
+def unavailable_text(reason: UnavailableReason) -> str:
+    """Return that and why an outcome will never be known."""
+    return f"will stay unknown, {_REASON_TEXTS[reason]}"
+
+
 def outcome_text(outcome: Outcome) -> str:
     """Return what happened after an entry, without the horizon."""
     if outcome.state == OutcomeState.UNAVAILABLE:
-        return f"will stay unknown, {_REASON_TEXTS[outcome.reason]}"
+        return unavailable_text(outcome.reason)
     return f"{rounded(outcome.return_percent, 2):+.2f}% by {outcome.target_date}"
 
 

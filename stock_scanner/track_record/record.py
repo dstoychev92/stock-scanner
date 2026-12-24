@@ -53,11 +53,14 @@ class OutlookComparison:
 class ModelRecord:
     """The record of one model, or of all together: then `provider` and `model` are None.
 
-    `comparisons` has all horizons together first, then each.
+    `comparisons` and `counts` have all horizons together first, then each. The counts say how
+    many outlooks are logged, scored and waiting, and how many do not count because they are
+    late.
     """
 
     provider: str | None
     model: str | None
+    counts: tuple[OutlookCounts, ...]
     comparisons: tuple[OutlookComparison, ...]
 
 
@@ -75,11 +78,13 @@ class AdjustmentRecord:
 
     Attributes:
         horizon: Sessions over which the returns are measured.
+        counts: How many adjustments are logged, scored and waiting for that horizon.
         groups: The returns after adjustments below zero, of zero and above zero.
         correlations: Per rating variant, whether the adjusted rating did better.
     """
 
     horizon: int
+    counts: OutlookCounts
     groups: tuple[AdjustmentGroup, ...]
     correlations: tuple[RatingCorrelation, ...]
 
@@ -95,9 +100,8 @@ class TrackRecord:
         base_rate_alone: The base rates of every logged explanation, samples included,
             because code computed them. All horizons together first, then each.
         adjustment: The record of the news adjustments.
-        outlook_counts: How many outlooks of AI models are logged, scored and waiting, and how
-            many do not count because they are late: all horizons together first, then each.
-        base_rate_counts: The same for the base rates.
+        base_rate_counts: How many base rates are logged, scored and waiting: all horizons
+            together first, then each.
         min_cases: The number of cases from which figures are enough to judge by.
     """
 
@@ -105,9 +109,13 @@ class TrackRecord:
     models: tuple[ModelRecord, ...]
     base_rate_alone: tuple[HorizonFigures, ...]
     adjustment: AdjustmentRecord
-    outlook_counts: tuple[OutlookCounts, ...]
     base_rate_counts: tuple[OutlookCounts, ...]
     min_cases: int
+
+    @property
+    def outlook_counts(self) -> tuple[OutlookCounts, ...]:
+        """The counts of all AI models together."""
+        return self.all_models.counts
 
 
 def track_record(
@@ -128,22 +136,30 @@ def track_record(
     returns = known_returns(stored.values())
     rules = settings.track_record
     outlooks, rated = model_outlooks(entries, rules, calendar), base_rate_outlooks(entries)
-    late = [outlook_horizon(entry) for entry in late_outlooks(entries, rules, calendar)]
+    late = late_outlooks(entries, rules, calendar)
     horizons = settings.backtest.horizons
-    outlook_keys = [_key(entry, outlook_horizon(entry)) for entry in outlooks]
     rates = {
         _key(entry, rate.horizon): rate for entry in rated for rate in entry.explanation.base_rates
     }
-    by_model = {
-        name: [entry for entry in outlooks if model_of(entry) == name]
-        for name in sorted({model_of(entry) for entry in outlooks})
-    }
+
+    def record_of(name: tuple[str, str] | None) -> ModelRecord:
+        own, own_late = (
+            [entry for entry in group if name in (None, model_of(entry))]
+            for group in (outlooks, late)
+        )
+        counts = count_outlooks(
+            [_key(entry, outlook_horizon(entry)) for entry in own],
+            stored,
+            horizons,
+            calendar,
+            [outlook_horizon(entry) for entry in own_late],
+        )
+        provider, model = name or (None, None)
+        return ModelRecord(provider, model, tuple(counts), _comparisons(own, returns, settings))
+
     return TrackRecord(
-        all_models=ModelRecord(None, None, _comparisons(outlooks, returns, settings)),
-        models=tuple(
-            ModelRecord(*name, _comparisons(own, returns, settings))
-            for name, own in by_model.items()
-        ),
+        all_models=record_of(None),
+        models=tuple(record_of(name) for name in sorted({model_of(entry) for entry in outlooks})),
         base_rate_alone=tuple(
             HorizonFigures(
                 horizon,
@@ -158,8 +174,7 @@ def track_record(
             )
             for horizon in (None, *horizons)
         ),
-        adjustment=_adjustments(outlooks, returns, settings),
-        outlook_counts=tuple(count_outlooks(outlook_keys, stored, horizons, calendar, late)),
+        adjustment=_adjustments(outlooks, stored, returns, settings, calendar),
         base_rate_counts=tuple(count_outlooks(list(rates), stored, horizons, calendar)),
         min_cases=settings.track_record.min_cases,
     )
@@ -198,9 +213,16 @@ def _comparisons(
 
 
 def _adjustments(
-    outlooks: Sequence[LogEntry], returns: dict[OutcomeKey, float], settings: Settings
+    outlooks: Sequence[LogEntry],
+    stored: dict[OutcomeKey, Outcome],
+    returns: dict[OutcomeKey, float],
+    settings: Settings,
+    calendar: MarketCalendar,
 ) -> AdjustmentRecord:
     horizon = settings.backtest.default_horizon
+    _, counts = count_outlooks(
+        [_key(entry, horizon) for entry in outlooks], stored, [horizon], calendar
+    )
     cases = [
         AdjustedCase(
             entry.adjustment,
@@ -212,6 +234,7 @@ def _adjustments(
     ]
     return AdjustmentRecord(
         horizon,
+        counts,
         adjustment_groups(cases, settings.track_record),
         rating_correlations(cases, [str(v) for v in TimingVariant], settings.track_record),
     )

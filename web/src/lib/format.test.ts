@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   formatAdjustment,
+  formatBrierScore,
   formatChange,
   formatCorrelation,
   formatCount,
@@ -22,6 +23,11 @@ afterEach(() => {
 })
 
 describe("format", () => {
+  it("writes Brier scores with three decimals", () => {
+    expect(formatBrierScore(0.2425)).toBe("0.243")
+    expect(formatBrierScore(0)).toBe("0.000")
+  })
+
   it("writes counts and scores", () => {
     expect(formatCount(1320)).toBe("1,320")
     expect(formatScore(55.5)).toBe("56")

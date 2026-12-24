@@ -66,6 +66,9 @@ uv run python -m stock_scanner.cli explain status                # who writes th
 
 Every `scan run` also logs what the app said about its top stocks, and fills in what the price
 did 5, 20 and 60 sessions later. Entries are never changed or deleted.
+The page "Track record" of the app shows how good the outlooks were, beside the base rates
+alone; the section "History" in the details of a stock shows what was logged about it. The first
+results appear five sessions after the first logged scan.
 
 ```
 uv run python -m stock_scanner.cli history show --tickers "AAPL" # what was said, and what happened
