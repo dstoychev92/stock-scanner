@@ -84,6 +84,8 @@ from stock_scanner.explain.selection import (
 from stock_scanner.explain.texts import (
     ADJUSTMENT_NAME,
     BASE_RATE_NAME,
+    COMPANY_QUALITY_TITLE,
+    EXPECTATION_TITLE,
     NO_BACKTEST_TEXT,
     OUTLOOK_TITLE,
     RISKS_TITLE,
@@ -1248,8 +1250,8 @@ def _print_explanation_texts(explanation: Explanation) -> None:
     if adjustment.source is not None:
         _print_source(adjustment.source)
     _print_section(WHY_TITLE, explanation.why_now)
-    _print_section("Company quality", explanation.company_quality)
-    _print_section("What to expect", explanation.what_to_expect)
+    _print_section(COMPANY_QUALITY_TITLE, explanation.company_quality)
+    _print_section(EXPECTATION_TITLE, explanation.what_to_expect)
     outlook = explanation.outlook
     _print_section(OUTLOOK_TITLE, outlook_text(outlook))
     print(f"  {BASE_RATE_NAME}: {base_rate_text(outlook)}")

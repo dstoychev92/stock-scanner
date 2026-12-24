@@ -224,6 +224,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stocks/{ticker}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Newest Check
+         * @description Return the newest stored check of a stock, or that there is none. Downloads nothing.
+         */
+        get: operations["newest_check"];
+        put?: never;
+        /**
+         * Run Check
+         * @description Check a stock now, or return its stored check if that is recent.
+         */
+        post: operations["run_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stocks/{ticker}/history": {
         parameters: {
             query?: never;
@@ -551,11 +575,234 @@ export interface components {
             levels: components["schemas"]["LevelsOut"];
         };
         /**
+         * CheckInfo
+         * @description The fixed texts of a check on demand.
+         *
+         *     `prices`, `market` and `statistics` name what a date of the check is about; `news_count` to
+         *     `difference` are columns of the reaction figures. `quote_note` belongs to the latest price
+         *     and `notes` to every display of the reaction figures.
+         */
+        CheckInfo: {
+            /** Name */
+            name: string;
+            /** What Happened */
+            what_happened: string;
+            /** Price Reaction */
+            price_reaction: string;
+            /** What To Watch */
+            what_to_watch: string;
+            /** Prices */
+            prices: string;
+            /** Market */
+            market: string;
+            /** Statistics */
+            statistics: string;
+            /** News Count */
+            news_count: string;
+            /** First Day */
+            first_day: string;
+            /** Stock */
+            stock: string;
+            /** Difference */
+            difference: string;
+            /** Quote Note */
+            quote_note: string;
+            /** No News */
+            no_news: string;
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * CheckNewsOut
+         * @description A news item of a check. `session` is the first session that closed after it.
+         */
+        CheckNewsOut: {
+            /** Id */
+            id: string;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * Session
+             * Format: date
+             */
+            session: string;
+            /** Headline */
+            headline: string;
+            /** Source */
+            source: string;
+            /** Link */
+            link: string | null;
+        };
+        /**
+         * CheckOrigin
+         * @description Where a result comes from.
+         *
+         *     `new`: made now. `cached`: a recent check, nothing was downloaded. `unchanged`: the data is
+         *     new, but says the same as at the time of the stored answer, which was kept.
+         * @enum {string}
+         */
+        CheckOrigin: "new" | "cached" | "unchanged";
+        /**
          * CheckOutcome
          * @description What all measures together say about a rating.
          * @enum {string}
          */
         CheckOutcome: "confirmed" | "not_confirmed" | "unknown";
+        /**
+         * CheckQualityOut
+         * @description The quality rating; null with too few figures. `fetched_at` is when they were downloaded.
+         */
+        CheckQualityOut: {
+            /** Rating */
+            rating: number | null;
+            /** Color */
+            color: string | null;
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+        };
+        /**
+         * CheckRatingOut
+         * @description A buy rating without a news adjustment, and its timing part. `color` belongs to `buy`.
+         */
+        CheckRatingOut: {
+            /** Timing */
+            timing: number;
+            /** Buy */
+            buy: number;
+            /** Color */
+            color: string;
+            /** Timing Only */
+            timing_only: boolean;
+        };
+        /**
+         * CheckRatingsOut
+         * @description Both ratings of a checked stock, by the id of the variant.
+         */
+        CheckRatingsOut: {
+            all_groups: components["schemas"]["CheckRatingOut"];
+            best_entry: components["schemas"]["CheckRatingOut"];
+        };
+        /**
+         * CheckRequest
+         * @description How to check a stock. `refresh` downloads again although there is a recent check.
+         */
+        CheckRequest: {
+            /**
+             * Refresh
+             * @default false
+             */
+            refresh: boolean;
+        };
+        /**
+         * CheckResponse
+         * @description What was found out about a stock on demand, and what is written about it.
+         *
+         *     `written` is set if `state` is `written`. Otherwise `message` says why there is none.
+         *     `origin_text` says whether the check is new. All figures are as of `as_of`, the last finished
+         *     session, and its `close`; the market conditions are of `market_date` and the statistics of
+         *     `backtest_date`. `news_text` says when the news was downloaded and `news_left_out` how many
+         *     items were not used, null if all were. `following_name` and `volume_name` are columns of the
+         *     reaction figures, whose newest session comes first. `rated` is null for a stock without a
+         *     rating, for the reasons in `not_rated`.
+         */
+        CheckResponse: {
+            /** Ticker */
+            ticker: string;
+            /** Name */
+            name: string;
+            /** Sector */
+            sector: string;
+            state: components["schemas"]["CheckState"];
+            /** Message */
+            message: string | null;
+            origin: components["schemas"]["CheckOrigin"];
+            /** Origin Text */
+            origin_text: string;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Close */
+            close: number;
+            /**
+             * Market Date
+             * Format: date
+             */
+            market_date: string;
+            /**
+             * Backtest Date
+             * Format: date
+             */
+            backtest_date: string;
+            /** News Text */
+            news_text: string;
+            latest_price: components["schemas"]["LatestPriceOut"] | null;
+            /** Notices */
+            notices: string[];
+            /** News */
+            news: components["schemas"]["CheckNewsOut"][];
+            /** News Left Out */
+            news_left_out: string | null;
+            /** Benchmark */
+            benchmark: string;
+            /** Following Name */
+            following_name: string;
+            /** Volume Name */
+            volume_name: string;
+            /** Reactions */
+            reactions: components["schemas"]["ReactionOut"][];
+            rated: components["schemas"]["CheckedStockOut"] | null;
+            /** Not Rated */
+            not_rated: string[];
+            written: components["schemas"]["WrittenCheckOut"] | null;
+        };
+        /**
+         * CheckState
+         * @description How far a check came. Code computed its part in every state.
+         *
+         *     `unrated`: the stock has no rating, so no model was asked. `not_written`: the cost limit is
+         *     reached, or there is no model. `failed`: the model gave no usable answer.
+         * @enum {string}
+         */
+        CheckState: "written" | "unrated" | "not_written" | "failed";
+        /**
+         * CheckTopicOut
+         * @description What happened in one matter, with the news items that say so.
+         */
+        CheckTopicOut: {
+            /** Title */
+            title: string;
+            /** Text */
+            text: string;
+            /** Sources */
+            sources: components["schemas"]["NewsSourceOut"][];
+        };
+        /**
+         * CheckedStockOut
+         * @description The rating of a checked stock and what belongs to it, as in `ScanRowOut`.
+         */
+        CheckedStockOut: {
+            ratings: components["schemas"]["CheckRatingsOut"];
+            /** Signals */
+            signals: string[];
+            invalidation: components["schemas"]["InvalidationLevelOut"] | null;
+            quality: components["schemas"]["CheckQualityOut"] | null;
+            /** Timing Only Reason */
+            timing_only_reason: string | null;
+            earnings: components["schemas"]["EarningsOut"];
+        };
         /**
          * CompanyFigureInfo
          * @description A company figure of the quality rating.
@@ -726,6 +973,10 @@ export interface components {
             outlook: string;
             /** Risks */
             risks: string;
+            /** Company Quality */
+            company_quality: string;
+            /** What To Expect */
+            what_to_expect: string;
             base_rate: components["schemas"]["DescribedName"];
             news_adjustment: components["schemas"]["DescribedName"];
             /** No Adjustment */
@@ -941,6 +1192,7 @@ export interface components {
             logged_at: string;
             /** Group */
             group: string;
+            source: components["schemas"]["LogSourceOut"];
             /** Close */
             close: number | null;
             ratings: components["schemas"]["LoggedRatingsOut"] | null;
@@ -1025,6 +1277,24 @@ export interface components {
          */
         JobState: "idle" | "running" | "succeeded" | "failed";
         /**
+         * LatestPriceOut
+         * @description The latest price, for display only.
+         *
+         *     `change` is the move since the close of the check as a fraction; null if the price is not
+         *     from a later session.
+         */
+        LatestPriceOut: {
+            /** Price */
+            price: number;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            /** Change */
+            change: number | null;
+        };
+        /**
          * LevelsOut
          * @description The price levels known on the last bar.
          */
@@ -1035,6 +1305,23 @@ export interface components {
             swing_low: number | null;
             /** Swing High */
             swing_high: number | null;
+        };
+        /**
+         * LogSource
+         * @description What made the app assess the stock.
+         * @enum {string}
+         */
+        LogSource: "daily_run" | "check_on_demand";
+        /**
+         * LogSourceOut
+         * @description What made the app log a stock. `mark` is a short mark; null for a daily run.
+         */
+        LogSourceOut: {
+            id: components["schemas"]["LogSource"];
+            /** Name */
+            name: string;
+            /** Mark */
+            mark: string | null;
         };
         /**
          * LoggedOutlookOut
@@ -1062,6 +1349,7 @@ export interface components {
             ticker: string;
             /** Name */
             name: string;
+            source: components["schemas"]["LogSourceOut"];
             /** Model */
             model: string | null;
             /** Is Sample */
@@ -1164,6 +1452,7 @@ export interface components {
             earnings_flag: components["schemas"]["FlagInfo"];
             invalidation: components["schemas"]["InvalidationInfo"];
             explanation: components["schemas"]["ExplanationInfo"];
+            check: components["schemas"]["CheckInfo"];
             /** News */
             news: string;
             /** News Shown */
@@ -1492,6 +1781,66 @@ export interface components {
             best_entry: components["schemas"]["RatingOut"];
         };
         /**
+         * ReactionMoveOut
+         * @description Returns between the closes of two sessions, as fractions.
+         *
+         *     `difference` is that of the stock minus that of the benchmark. `missing` says why one of
+         *     them is null.
+         */
+        ReactionMoveOut: {
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * End
+             * Format: date
+             */
+            end: string;
+            /** Stock */
+            stock: number | null;
+            /** Benchmark */
+            benchmark: number | null;
+            /** Difference */
+            difference: number | null;
+            /** Missing */
+            missing: string | null;
+        };
+        /**
+         * ReactionOut
+         * @description How the price reacted to the news of one session.
+         *
+         *     `news_count` counts all items of the session, also those that the check does not use.
+         *     `volume_ratio` is its volume divided by the mean of the sessions before; `volume_missing`
+         *     says why it is null.
+         */
+        ReactionOut: {
+            /**
+             * Session
+             * Format: date
+             */
+            session: string;
+            /** News Count */
+            news_count: number;
+            first_day: components["schemas"]["ReactionMoveOut"];
+            following: components["schemas"]["ReactionMoveOut"];
+            /** Volume Ratio */
+            volume_ratio: number | null;
+            /** Volume Missing */
+            volume_missing: string | null;
+        };
+        /**
+         * ReactionStatementOut
+         * @description What is written about the price reaction to the news of some sessions.
+         */
+        ReactionStatementOut: {
+            /** Text */
+            text: string;
+            /** Sessions */
+            sessions: string[];
+        };
+        /**
          * Regime
          * @description Which days count, by the market conditions number of the day.
          * @enum {string}
@@ -1739,6 +2088,17 @@ export interface components {
             empty: string | null;
         };
         /**
+         * StoredCheckResponse
+         * @description The newest stored check of a stock. Without one, `empty` says so.
+         */
+        StoredCheckResponse: {
+            /** Ticker */
+            ticker: string;
+            check: components["schemas"]["CheckResponse"] | null;
+            /** Empty */
+            empty: string | null;
+        };
+        /**
          * SubjectInfo
          * @description Something the backtest has statistics for.
          *
@@ -1864,6 +2224,27 @@ export interface components {
          * @enum {string}
          */
         Verdict: "better" | "worse" | "unclear" | "unknown";
+        /**
+         * WrittenCheckOut
+         * @description The written part of a check: an explanation and three more parts.
+         *
+         *     As in an explanation, the texts of a sample come without their marker: whoever shows any of
+         *     them must show the `sample_notice` of the explanation.
+         */
+        WrittenCheckOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            explanation: components["schemas"]["ExplanationOut"];
+            /** What Happened */
+            what_happened: components["schemas"]["CheckTopicOut"][];
+            /** Price Reaction */
+            price_reaction: components["schemas"]["ReactionStatementOut"][];
+            /** What To Watch */
+            what_to_watch: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -2192,6 +2573,90 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    newest_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoredCheckResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
