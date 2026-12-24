@@ -1,4 +1,3 @@
-import { LoaderCircle } from "lucide-react"
 import type { ReactNode } from "react"
 import { Link, useParams } from "react-router"
 
@@ -15,8 +14,10 @@ import type { Check } from "@/api/types"
 import { SCANNER } from "@/app/sections"
 import { LoadState } from "@/components/LoadState"
 import { Button } from "@/components/ui/button"
+import { CompanySection } from "@/features/scanner/CompanySection"
 import { formatLocalTime } from "@/lib/format"
 
+import { CheckProgress } from "./CheckProgress"
 import { CheckResult } from "./CheckResult"
 
 /**
@@ -80,15 +81,7 @@ export function CheckPage() {
         {/* One line in every state, so that nothing moves when the result arrives. */}
         <p role="status">
           {isRunning ? (
-            <>
-              <LoaderCircle
-                aria-hidden
-                className="mr-1.5 inline size-3.5 animate-spin align-[-2px]"
-              />
-              Checking {ticker}: downloading prices and news, rating the stock,
-              writing the check. This takes about ten seconds, longer with an AI
-              model.
-            </>
+            <CheckProgress ticker={ticker} />
           ) : check ? (
             <Origin check={check} />
           ) : checkError ? null : (
@@ -104,6 +97,10 @@ export function CheckPage() {
           <div className="pt-1">{button("Check now", false)}</div>
         )}
       </header>
+      {/* Not for a ticker that does not exist. */}
+      {!isNotFound(checkError) && (
+        <CompanySection ticker={ticker} meta={meta.data} isWide />
+      )}
       {check && <CheckResult check={check} meta={meta.data} />}
     </article>
   )
@@ -128,7 +125,8 @@ function ScannerLink({ ticker }: { ticker: string }) {
     rows.some((row) => row.ticker === ticker)
   let search: Record<string, string>
   if (scan && has(scan.rows)) search = { stock: ticker }
-  else if (scan && has(scan.excluded)) search = { view: "excluded", q: ticker }
+  else if (scan && has(scan.excluded))
+    search = { view: "excluded", stock: ticker }
   else return null
   return (
     <Link
