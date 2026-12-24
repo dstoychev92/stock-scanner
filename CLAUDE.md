@@ -56,8 +56,8 @@ step; read it at the start of a session and update it at the end of every stage.
 - `web/`: ESLint, Prettier and the type check without warnings; Vitest tests
   replace the network with `src/test/fakeApi.tsx`.
 - No AI model in the scan, enrich or backtest steps. Signals and statistics are
-  computed in code so they are exact and repeatable. The explanation step is the
-  only one with a model, and it comes last.
+  computed in code so they are exact and repeatable. The explanation step, which comes
+  last in a run, and the check on demand are the only ones with a model.
 - Tests do not call the network. External services are faked behind their
   interfaces.
 
@@ -139,7 +139,13 @@ uv run python -m stock_scanner.cli explain run        # write the missing explan
     --tickers "AAPL,JPM"        # instead of the top stocks
 uv run python -m stock_scanner.cli explain show       # stored explanations of the latest scan
     --tickers "AAPL,JPM"        # required
-uv run python -m stock_scanner.cli explain status     # provider, model, prices, cost today and per day
+uv run python -m stock_scanner.cli explain status     # provider, model, prices, cost of explanations and checks today and per day
+
+uv run python -m stock_scanner.cli check run          # check any stock: prices, news, price reaction, assessment; needs a stored scan
+    --tickers "AAPL,JPM"        # required; a check younger than [check] cache_hours is shown again
+    --refresh                   # download again; the text is written again only if something changed
+uv run python -m stock_scanner.cli check show         # the newest stored check, no download
+    --tickers "AAPL"            # required
 
 uv run python -m stock_scanner.cli history log        # log the latest stored scan and fill in due outcomes, no scan
 uv run python -m stock_scanner.cli history show       # what was logged about a stock and what happened afterwards
@@ -184,6 +190,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   log, an address or an error message.
 - `stock_scanner/market_calendar.py`: trading sessions; the only user of
   `exchange_calendars`.
+- `stock_scanner/locks.py`: file locks. A check on demand is refused while the pipeline runs,
+  and there is one check at a time.
 - `stock_scanner/universe.py`: presets, member lists, canonical ticker form
   (`BRK.B`). The lists are in `stock_scanner/resources/universes/`.
 - `stock_scanner/universe_refresh.py`: downloads and checks the member lists.
@@ -220,8 +228,9 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   data types and its kinds of errors.
 - `stock_scanner/company/finnhub_provider.py`: the only code that talks to Finnhub.
   Its calendar is cut off at 1,500 entries, the earliest dates first, and lists a
-  company under one share class; both are handled here. `rate_limit.py` spreads
-  the calls.
+  company under one share class; both are handled here. A news answer holds about 250 items at
+  most, the newest ones: the older days are asked for again, and what is still missing is
+  reported as a `NewsGap`. `rate_limit.py` spreads the calls.
 - `stock_scanner/company/figures.py`: the registry of company figures and how each is
   computed from the provider's fundamentals.
 - `stock_scanner/company/refresh.py`: decides which figures are old, downloads and
@@ -242,9 +251,10 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   names of its components and figures.
 - `stock_scanner/invalidation.py`: the invalidation level, the nearest support below the close.
   It uses the lowest low since the swing low, not the swing low, which can be broken already.
-- `stock_scanner/explain/`: the written explanations, the only step with an AI
-  model. `provider.py` the model interface and its errors, `schema.py` the answer of a model,
-  `explanation.py` the checked explanation as stored, `base_rate.py`, `inputs.py` the input
+- `stock_scanner/explain/`: the written explanations. They and the check on demand are the only
+  steps with an AI model, and both call it through this package. `provider.py` the model interface and its errors, `schema.py` the answer of a model,
+  `explanation.py` the checked explanation as stored, `base_rate.py`, `ask.py` asks a model
+  and again after an unusable answer, `inputs.py` the input
   document and its fingerprint, `prompt.py` the instructions (raise `PROMPT_VERSION` with every
   change; a test pins the text), `checks.py` refuses answers that break a rule, `sample.py` the
   stand-in without AI, `anthropic_model.py` the only user of the `anthropic` SDK,
@@ -286,6 +296,20 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/storage/company_store.py`: company snapshots, failed downloads,
   earnings dates and news, in the same file and with the same migration list.
   Append-only: the provider has no history of its figures, so this is the record.
+- `stock_scanner/check/`: the check of one stock on demand. `reaction.py` how the price reacted
+  to the news of a session, as pure functions, `schema.py` the answer of a model (that of an
+  explanation and three more parts), `inputs.py` the choice of news and the input document (that
+  of an explanation and the reactions; never the latest price or the time), `prompt.py` the
+  instructions (made of sections of `explain/prompt.py`: a change there needs a new
+  `PROMPT_VERSION` and a new `CHECK_PROMPT_VERSION`), `answers.py` refuses answers that break a
+  rule, `sample.py` the stand-in without AI, `result.py` a check as stored, `run.py` the steps
+  and when a stored check is used again, `texts.py`. The rating comes from the functions of the
+  scan (`analyse_stock`, `rate_stocks`), what needs the whole market from the newest stored
+  scan and backtest.
+- `stock_scanner/storage/check_store.py`: checks and failed tries with their cost, in the same
+  file and with the same migration list. Append-only, the database refuses changes.
+- `stock_scanner/storage/model_costs.py`: cost per day of explanations and checks. Each has
+  its own limit.
 - `stock_scanner/storage/explanation_store.py`: explanations and failed tries with their cost, in
   the same file and with the same migration list. Append-only.
 - `stock_scanner/history/`: the history log. `entry.py` the snapshot of one assessed
@@ -296,6 +320,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   outcome decided later), `timeline.py` what was logged about one stock and what followed
   (shared by `history show` and the web API), `status.py`, `texts.py`.
 - `stock_scanner/storage/history_store.py`: log entries and outcomes, in `data/app.sqlite`.
+  In an entry of a check on demand (`source`), `explanation_id` is the id of the check.
   The database itself refuses every change and deletion (triggers). What becomes known
   later goes into the outcomes, never into the log.
 - `stock_scanner/track_record/`: how good the outlooks were, as pure functions on
