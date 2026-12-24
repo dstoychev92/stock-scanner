@@ -56,6 +56,14 @@ const abbreviated = numberFormat(
   { notation: "compact", maximumFractionDigits: 1 },
   "en-US"
 )
+const inWords = numberFormat(
+  {
+    notation: "compact",
+    compactDisplay: "long",
+    maximumFractionDigits: 1,
+  },
+  "en-US"
+)
 // A session date has no time zone; UTC keeps it on the same day everywhere.
 const sessionDate = new Intl.DateTimeFormat(LOCALE, {
   weekday: "short",
@@ -147,6 +155,11 @@ export function formatRatio(value: number): string {
 /** 1234567 as "1.2M". */
 export function formatVolume(value: number | null): string {
   return value === null ? DASH : abbreviated(value)
+}
+
+/** An amount of money in words: 3401234567890 as "3.4 trillion USD". */
+export function formatUsd(value: number): string {
+  return `${inWords(value)} USD`
 }
 
 /** A value behind the signals. */

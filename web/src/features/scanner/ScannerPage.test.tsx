@@ -499,12 +499,12 @@ describe("the excluded stocks", () => {
     expect(
       screen.getByRole("region", { name: "Reasons for exclusion" })
     ).toHaveTextContent(/No price data\d+Price too low\d+/)
-    const list = screen.getByRole("table", { name: "Excluded stocks" })
+    const list = screen.getByRole("grid", { name: "Excluded stocks" })
     const [, first, second] = within(list).getAllByRole("row")
     expect(first).toHaveTextContent(
-      "XXXXenoEnergy4.00Price too low, No price data"
+      "XXXXenoEnergy4.00Price too low, No price dataMore"
     )
-    expect(second).toHaveTextContent("YYYYonderIndustrials–No price data")
+    expect(second).toHaveTextContent("YYYYonderIndustrials–No price dataMore")
     expect(within(list).queryByText("All groups")).toBeNull()
     expect(screen.queryByRole("radiogroup", { name: "Rank by" })).toBeNull()
     expect(count()).toBe("2 of 2")
@@ -549,8 +549,10 @@ describe("the details", () => {
         .getAllByRole("region")
         .map((region) => region.getAttribute("aria-label"))
     ).toEqual([
+      "Company",
+      "Why this rating",
+      "Outlook",
       "Ratings",
-      "Explanation",
       "Price chart",
       "Timing breakdown",
       "Company quality",

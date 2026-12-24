@@ -97,7 +97,10 @@ function Assessment({ written, rated, meta }: AssessmentProps) {
   const texts = meta.explanation
   return (
     <section aria-label={texts.name} className="flex flex-col gap-4">
-      <OutlookText explanation={explanation} meta={meta} />
+      <div className="flex flex-col gap-1">
+        <h3 className="font-semibold">{texts.outlook}</h3>
+        <OutlookText explanation={explanation} meta={meta} />
+      </div>
       <div className="flex flex-col gap-1.5">
         <h3 className="font-semibold">{texts.why}</h3>
         <p>{explanation.why_now}</p>
@@ -112,7 +115,9 @@ function Assessment({ written, rated, meta }: AssessmentProps) {
         <h3 className="font-semibold">{texts.what_to_expect}</h3>
         <p>{explanation.what_to_expect}</p>
       </div>
-      <WrittenBy explanation={explanation} createdAt={written.created_at} />
+      <p className="text-xs text-muted-foreground">
+        <WrittenBy explanation={explanation} createdAt={written.created_at} />
+      </p>
     </section>
   )
 }

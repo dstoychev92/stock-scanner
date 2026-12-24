@@ -20,7 +20,7 @@ import {
 import type { ExcludedStock, ScanRow } from "@/api/types"
 import { cn } from "@/lib/utils"
 
-import { SelectedRowContext } from "./selectedRow"
+import { HasSelectionContext, SelectedRowContext } from "./selectedRow"
 import { features } from "./tableFeatures"
 
 const ROW_HEIGHT = 36
@@ -35,14 +35,13 @@ interface StockTableProps<T extends ScanRow | ExcludedStock> {
   sorting: SortingState
   /** The id of the column whose header shows the direction. */
   onSort?: (columnId: string) => void
-  /** Without it, rows cannot be selected. */
-  onSelect?: (ticker: string) => void
-  selected?: string | null
+  onSelect: (ticker: string) => void
+  selected: string | null
   /** Where Enter and the arrow keys start when nothing is selected. */
-  lastSelected?: string | null
+  lastSelected: string | null
   /** The table goes back to its top when this changes. */
   scrollKey: string
-  tableRef?: RefObject<HTMLTableElement | null>
+  tableRef: RefObject<HTMLTableElement | null>
   /** Shown instead of rows when there are none. */
   empty: ReactNode
 }
@@ -55,8 +54,8 @@ export function StockTable<T extends ScanRow | ExcludedStock>({
   sorting,
   onSort,
   onSelect,
-  selected = null,
-  lastSelected = null,
+  selected,
+  lastSelected,
   scrollKey,
   tableRef,
   empty,
@@ -99,14 +98,14 @@ export function StockTable<T extends ScanRow | ExcludedStock>({
 
   const select = (index: number) => {
     const row = sorted.at(index)
-    if (!row || !onSelect) return
+    if (!row) return
     onSelect(row.id)
     virtualizer.scrollToIndex(index)
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
-    // Not for keys pressed on the buttons in the header.
-    if (event.target !== event.currentTarget || !onSelect) return
+    // Not for keys pressed on the buttons in the header and in the rows.
+    if (event.target !== event.currentTarget) return
     const step = { ArrowDown: 1, ArrowUp: -1, Enter: 0 }[event.key]
     if (step === undefined || sorted.length === 0) return
     event.preventDefault()
@@ -133,7 +132,7 @@ export function StockTable<T extends ScanRow | ExcludedStock>({
         ref={tableRef}
         // Rows outside the view do not exist, so the focus stays on the table.
         tabIndex={0}
-        role={onSelect ? "grid" : undefined}
+        role="grid"
         aria-label={label}
         aria-rowcount={sorted.length + 1}
         aria-activedescendant={
@@ -212,22 +211,24 @@ export function StockTable<T extends ScanRow | ExcludedStock>({
           ))}
         </thead>
         <tbody>
-          <Spacer height={before} />
-          {items.map(({ index, key }) => {
-            const row = sorted[index]
-            if (!row) return null
-            return (
-              <StockRow
-                key={key}
-                id={rowId(row.id)}
-                row={row}
-                index={index}
-                isSelected={row.id === selected}
-                onSelect={onSelect}
-              />
-            )
-          })}
-          <Spacer height={after} />
+          <HasSelectionContext value={selectedIndex !== -1}>
+            <Spacer height={before} />
+            {items.map(({ index, key }) => {
+              const row = sorted[index]
+              if (!row) return null
+              return (
+                <StockRow
+                  key={key}
+                  id={rowId(row.id)}
+                  row={row}
+                  index={index}
+                  isSelected={row.id === selected}
+                  onSelect={onSelect}
+                />
+              )
+            })}
+            <Spacer height={after} />
+          </HasSelectionContext>
         </tbody>
       </table>
       {sorted.length === 0 && empty}
@@ -241,7 +242,7 @@ interface StockRowProps<T extends ScanRow | ExcludedStock> {
   /** Its position in the whole table. */
   index: number
   isSelected: boolean
-  onSelect?: (ticker: string) => void
+  onSelect: (ticker: string) => void
 }
 
 function StockRowContent<T extends ScanRow | ExcludedStock>({
@@ -255,11 +256,13 @@ function StockRowContent<T extends ScanRow | ExcludedStock>({
     <tr
       id={id}
       aria-rowindex={index + 2}
-      aria-selected={onSelect ? isSelected : undefined}
+      aria-selected={isSelected}
       style={{ height: ROW_HEIGHT }}
-      onClick={() => onSelect?.(row.id)}
+      onClick={() => {
+        onSelect(row.id)
+      }}
       className={cn(
-        onSelect && "cursor-pointer hover:bg-muted/60",
+        "cursor-pointer hover:bg-muted/60",
         isSelected && "bg-selected hover:bg-selected"
       )}
     >

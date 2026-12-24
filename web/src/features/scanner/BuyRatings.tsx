@@ -12,14 +12,21 @@ interface BuyRatingsProps {
   meta: Meta
   /** The sessions that the changes are over. */
   sessions: number
+  /** Whether to show the level at which the setup fails. */
+  withInvalidation: boolean
 }
 
-/** Both buy ratings of a stock with their parts, and the level at which its setup fails. */
-export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
+/** Both buy ratings of a stock with their parts. */
+export function BuyRatings({
+  row,
+  meta,
+  sessions,
+  withInvalidation,
+}: BuyRatingsProps) {
   const { buy_rating: buy, variants } = meta
   return (
     <section aria-label="Ratings" className="flex flex-col gap-1.5">
-      <h3 className="sr-only">Ratings</h3>
+      <h3 className="font-semibold">Ratings</h3>
       {/* The chips in the panel are tab stops, like those of the selected row. */}
       <SelectedRowContext value>
         {variants.map(({ id, name, description }) => (
@@ -52,7 +59,9 @@ export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
         <Hint text={buy.description}>{buy.name}</Hint> with its{" "}
         <Hint text={buy.change}>change</Hint> over {sessions} sessions.
       </p>
-      <InvalidationLevel level={row.invalidation} meta={meta} />
+      {withInvalidation && (
+        <InvalidationLevel level={row.invalidation} meta={meta} />
+      )}
     </section>
   )
 }

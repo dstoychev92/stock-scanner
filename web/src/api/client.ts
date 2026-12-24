@@ -8,6 +8,7 @@ import type {
   Chart,
   ChartRange,
   Check,
+  Company,
   CompanyStatus,
   ExplanationAnswer,
   LoggedOutlooks,
@@ -68,6 +69,14 @@ export const api = {
     answer(
       client.GET("/api/stocks/{ticker}/chart", {
         params: { path: { ticker }, query: { range } },
+        signal,
+      })
+    ),
+
+  company: (ticker: string, signal?: AbortSignal): Promise<Company> =>
+    answer(
+      client.GET("/api/stocks/{ticker}/company", {
+        params: { path: { ticker } },
         signal,
       })
     ),

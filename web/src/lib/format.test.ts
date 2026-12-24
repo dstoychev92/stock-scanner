@@ -15,6 +15,7 @@ import {
   formatScore,
   formatSessionDate,
   formatShare,
+  formatUsd,
   formatVolume,
 } from "./format"
 
@@ -43,6 +44,14 @@ describe("format", () => {
     expect(formatFigure(false, "flag")).toBe("no")
     expect(formatFigure(null, "level")).toBe("unknown")
     expect(formatFigure(undefined, "level")).toBe("unknown")
+  })
+
+  it("writes amounts of money in words", () => {
+    expect(formatUsd(3_401_234_567_890)).toBe("3.4 trillion USD")
+    expect(formatUsd(3_450_000_000_000)).toBe("3.5 trillion USD")
+    expect(formatUsd(1_650_000_000)).toBe("1.7 billion USD")
+    expect(formatUsd(999_960_000)).toBe("1 billion USD")
+    expect(formatUsd(48_000_000)).toBe("48 million USD")
   })
 
   it("writes ratings, changes and prices", () => {

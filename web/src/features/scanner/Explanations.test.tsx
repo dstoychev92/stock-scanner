@@ -55,7 +55,8 @@ async function open(
   return fetchMock
 }
 
-const section = (name = "Explanation") => screen.getByRole("region", { name })
+const section = (name = "Why this rating") =>
+  screen.getByRole("region", { name })
 const loaded = (text: string | RegExp) => within(section()).findByText(text)
 const table = () => screen.getByRole("grid", { name: "Rated stocks" })
 const tickers = () =>
@@ -85,7 +86,6 @@ describe("an explanation by the AI model", () => {
     expect(lines).toEqual([
       "All groups: base 78, news -10, final68",
       "Best entry: base 58, news -10, final48",
-      ...BY_THE_MODEL.risks,
     ])
     expect(
       within(section()).getByRole("img", {
@@ -106,28 +106,32 @@ describe("an explanation by the AI model", () => {
   it("shows the invalidation, the outlook beside its base rate, and the writer", async () => {
     await open("?stock=AAA")
     await loaded(BY_THE_MODEL.why_now)
-    expect(
-      within(section())
-        .getAllByRole("heading")
-        .map((heading) => heading.textContent)
-    ).toEqual(["Why this rating", "Risks", "Outlook"])
+    expect(section()).toHaveTextContent(
+      "Invalidation level: 1,201.46 (20-day average)" +
+        BY_THE_MODEL.invalidation.text
+    )
+    // The level is said once, not also below the ratings.
+    expect(screen.getAllByText("Invalidation level")).toHaveLength(1)
+    const outlook = section("Outlook")
     for (const text of [
-      BY_THE_MODEL.invalidation.sentence ?? "",
-      BY_THE_MODEL.invalidation.text,
       BY_THE_MODEL.outlook.sentence,
       BY_THE_MODEL.outlook.difference_from_base_rate,
     ]) {
-      expect(within(section()).getByText(text)).toBeVisible()
+      expect(within(outlook).getByText(text)).toBeVisible()
     }
-    expect(section()).toHaveTextContent(
+    expect(outlook).toHaveTextContent(
       "Base rate: 54.3% of 300 cases, from days with Trend + Pullback."
     )
     expect(section()).toHaveTextContent(
-      /Written by Claude Sonnet 5.6 on 23 Dec 2026/
+      /Data: close of 21 Dec 2026 · Written by Claude Sonnet 5.6 on 23 Dec 2026, [\d:]+ \(your time\)/
     )
+    // Once for both sections.
+    expect(outlook).not.toHaveTextContent("Data: close of")
+    expect(screen.queryByRole("button", { name: "CHECK" })).toBeNull()
+    expect(screen.queryByText(/This text is from a check/)).toBeNull()
     expect(screen.queryByText(/Only a sample/)).toBeNull()
     act(() => {
-      within(section()).getByRole("button", { name: "Base rate" }).focus()
+      within(outlook).getByRole("button", { name: "Base rate" }).focus()
     })
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "How it is measured."
@@ -139,6 +143,10 @@ describe("an explanation by the AI model", () => {
     await loaded(BY_THE_MODEL.why_now)
     expect(section("Company quality")).toHaveTextContent(
       /figures availableExplanationSales grow faster/
+    )
+    const risks = screen.getByRole("heading", { name: "Risks" }).parentElement
+    expect(risks?.parentElement).toHaveTextContent(
+      "ExplanationRisksThe market is weak.The report is near."
     )
     expect(section("After similar past cases")).toHaveTextContent(
       /casesExplanationCases like this did slightly worse/
@@ -179,7 +187,7 @@ describe("an explanation by the AI model", () => {
       news: { relevant: false, summary: "No relevant news.", claims: [] },
     })
     await loaded("No support.")
-    expect(section()).toHaveTextContent("Base rate: unknown.")
+    expect(section("Outlook")).toHaveTextContent("Base rate: unknown.")
     expect(section()).not.toHaveTextContent("The setup fails")
     expect(section("News")).toHaveTextContent("No relevant news.")
     expect(within(section("News")).queryByRole("list")).toBeNull()
@@ -224,7 +232,7 @@ describe("without an explanation", () => {
   const isAlone = () => {
     for (const name of ["Company quality", "After similar past cases", "News"])
       expect(section(name)).not.toHaveTextContent("Explanation")
-    expect(within(section()).queryByRole("heading")).toBeNull()
+    expect(screen.queryByRole("heading", { name: "Risks" })).toBeNull()
   }
 
   it("tells why it failed and when", async () => {
@@ -246,7 +254,7 @@ describe("without an explanation", () => {
     const waiting = new Promise<Answer>((resolve) => (answer = resolve))
     await open("?stock=AAA", { [OF_AAA]: () => waiting })
     expect(section()).toHaveAttribute("aria-busy", "true")
-    expect(section().className).toContain("min-h-")
+    expect(section().className).toContain("min-h-63")
     isAlone()
     act(() => {
       answer(ok(written("AAA", BY_THE_MODEL)))
@@ -259,23 +267,23 @@ describe("without an explanation", () => {
   it("tells when it cannot be loaded", async () => {
     await open("?stock=AAA", { [OF_AAA]: httpError(500, "Broken.") })
     expect(await within(section()).findByRole("alert")).toHaveTextContent(
-      "The explanation could not be loaded. Broken."
+      "The assessment could not be loaded. Broken."
     )
   })
 })
 
 describe("the invalidation level", () => {
-  it("is below the ratings of every stock", async () => {
+  it("is among the reasons of every stock", async () => {
     await open("?stock=BRK.B")
-    expect(section("Ratings")).toHaveTextContent(
+    expect(section()).toHaveTextContent(
       "Invalidation level: 450.00 (Swing low)"
     )
     await user.click(within(table()).getByText("BBB"))
-    expect(section("Ratings")).toHaveTextContent(
+    expect(section()).toHaveTextContent(
       "Invalidation level: There is no level."
     )
     act(() => {
-      within(section("Ratings"))
+      within(section())
         .getByRole("button", { name: "Invalidation level" })
         .focus()
     })

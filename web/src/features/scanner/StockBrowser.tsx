@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { useMediaQuery, WIDE_WINDOW } from "@/lib/useMediaQuery"
 
 import { DetailsPanel } from "./DetailsPanel"
+import { ExcludedDetails } from "./ExcludedDetails"
 import { ExcludedTable } from "./ExcludedTable"
 import { ExclusionCounts } from "./ExclusionCounts"
 import { filterExcluded, filterRated } from "./filterStocks"
@@ -73,10 +74,14 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
     </div>
   )
 
-  // Also shown while a filter hides its row; not for tickers without a rating.
-  const selectedRow = view.showExcluded
-    ? undefined
-    : scan.rows.find(({ ticker }) => ticker === view.selected)
+  // Also shown while a filter hides its row; only for a ticker in the shown list.
+  const isSelected = ({ ticker }: { ticker: string }) =>
+    ticker === view.selected
+  const ratedStock = view.showExcluded ? undefined : scan.rows.find(isSelected)
+  const excludedStock = view.showExcluded
+    ? scan.excluded.find(isSelected)
+    : undefined
+  const selected = ratedStock ?? excludedStock
 
   return (
     <div className="flex h-full min-h-80 flex-col gap-2">
@@ -100,7 +105,10 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
             <ExcludedTable
               meta={meta}
               rows={excluded}
-              scrollKey={`${view.search}|${view.sector ?? ""}`}
+              view={view}
+              onChange={onChange}
+              lastSelected={lastSelected}
+              tableRef={tableRef}
               empty={empty}
             />
           ) : (
@@ -116,20 +124,30 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
             />
           )}
         </div>
-        {selectedRow && (
+        {selected && (
           <DetailsPanel
-            title={`Details of ${selectedRow.ticker}`}
+            title={`Details of ${selected.ticker}`}
             coversTable={!hasRoom}
             onClose={close}
             onClosed={focusTable}
           >
-            <StockDetails
-              row={selectedRow}
-              scan={scan}
-              meta={meta}
-              onClose={close}
-              coversTable={!hasRoom}
-            />
+            {ratedStock && (
+              <StockDetails
+                row={ratedStock}
+                scan={scan}
+                meta={meta}
+                onClose={close}
+                coversTable={!hasRoom}
+              />
+            )}
+            {excludedStock && (
+              <ExcludedDetails
+                stock={excludedStock}
+                meta={meta}
+                onClose={close}
+                coversTable={!hasRoom}
+              />
+            )}
           </DetailsPanel>
         )}
       </div>

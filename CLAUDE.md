@@ -370,22 +370,28 @@ In `web/src/`:
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
   selection) and the form of it in the URL, `filterStocks.ts` applies the filters. `StockBrowser.tsx` puts the page
   together: `Toolbar.tsx`, `ExclusionCounts.tsx`, `StockTable.tsx` (the virtualised table under
-  `RatedTable.tsx` and `ExcludedTable.tsx`), `DetailsPanel.tsx` (the frame) and
-  `StockDetails.tsx` (its content), with `SimilarCases.tsx` for the backtest of the
+  `RatedTable.tsx` and `ExcludedTable.tsx`, whose rows end with `MoreButton.tsx`; its click
+  reaches the row, which opens the details), `DetailsPanel.tsx` (the frame),
+  `DetailsLayout.tsx` (the header and the scrolling part) and its content, `StockDetails.tsx` for a
+  rated stock and `ExcludedDetails.tsx` for one without a rating. Three short sections come first:
+  `CompanySection.tsx`, then why it is rated so and the outlook, both in `AssessmentSections.tsx`.
+  Below them are `SimilarCases.tsx` for the backtest of the
   stock's groups, rating bands and signals, `BuyRatings.tsx`, `CompanyQuality.tsx`,
   `EarningsSection.tsx` and `NewsSection.tsx`. `RowHint.tsx` is a hint in a table row.
-  The written explanation of a stock is loaded once, in `StockDetails.tsx`:
-  `ExplanationSection.tsx` shows why it is rated so and the outlook, or why there is no
-  explanation; `ExplainedText.tsx` marks its other texts, which stand beside the data they are
-  about. `NewsSourceLine.tsx` and `NewsLink.tsx` are the sources of a statement,
+  The newest written text of a stock is loaded once, in `StockDetails.tsx`.
+  `AssessmentSections.tsx` shows it with its dates, or why there is none; opening the details never
+  writes one, only its button "Write assessment" does, and the page stays. `isOfAnotherDay.ts` tells
+  a text of a check that is newer than the scan. `ExplainedText.tsx` marks the other texts, which
+  stand beside the data they are about. `NewsSourceLine.tsx` and `NewsLink.tsx` are the sources of a statement,
   `ExplanationTag.tsx` the mark in the table. `HistorySection.tsx` is what was logged about
-  the stock. `ExplanationParts.tsx`, `InvalidationLevel.tsx` and `NewsItemLines.tsx` are shared
-  with the page of a check.
+  the stock. `CompanySection.tsx`, `ExplanationParts.tsx`, `InvalidationLevel.tsx` and
+  `NewsItemLines.tsx` are shared with the page of a check.
 - `features/check/`: the page of a check on demand, `/check/:ticker`. `useStartCheck.ts` is what
   the check buttons outside the page do: the click sends the request, then the page opens, which
   only reads. So a reload or the back button never starts a check. `CheckPage.tsx` is the head
   and the states without a result, `CheckResult.tsx` puts the result together: `CheckData.tsx`
   (dates, latest price, notices), `WhatHappened.tsx`, `ReactionTable.tsx`, `CheckedRatings.tsx`.
+  `CheckProgress.tsx` says what a running check does, here and in the details of a stock.
 - `features/backtest/`: the Backtest page. `view.ts` is its state and the form of it
   in the URL, `statistics.ts` finds and orders the figures, `columns.ts` names and
   formats them. `BacktestTables.tsx` puts the page together: `StatisticsTable.tsx`
@@ -405,5 +411,5 @@ In `web/src/`:
 - `lib/`: `format.ts` is how numbers, dates and times are written, with the same
   rounding as `rounded` in `stock_scanner/numeric.py`; `useUrlView.ts` keeps the state of a page and the URL
   in step; small hooks.
-- `test/`: the fake API, and the stocks, the explanations, the backtest, the track record and the
-  checks of the tests.
+- `test/`: the fake API, and the stocks, the explanations, the backtest, the track record, the
+  checks and the company profiles of the tests.
