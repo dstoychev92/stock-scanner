@@ -1,6 +1,7 @@
 """What the user is told about the company data: what is missing, and why a download failed."""
 
 import math
+from collections.abc import Iterable
 
 from stock_scanner.company.enrich import EnrichReport
 from stock_scanner.company.finnhub_provider import CALLS_PER_STOCK
@@ -12,6 +13,7 @@ from stock_scanner.config import CompanySettings
 _HOUR = 60
 # Durations are estimates, so they are given in steps of this many minutes.
 _STEP = 5
+_CUT_OFF = "the source cuts off its answer for a day with a lot of news"
 
 
 def figures_notice(
@@ -76,18 +78,33 @@ def enrich_notice(report: EnrichReport) -> str | None:
             f"Earnings dates or news could not be downloaded for {len(report.failed)} of the "
             f"{len(report.tickers)} top stocks."
         )
-    if report.news_gaps:
-        names = ", ".join(sorted(report.news_gaps))
-        parts.append(f"The older news of these top stocks is missing or incomplete: {names}.")
+    busy = [ticker for ticker, gap in report.news_gaps.items() if gap.incomplete_days]
+    if busy:
+        parts.append(
+            f"Some news of these top stocks may be missing, because {_CUT_OFF}: {_listed(busy)}."
+        )
+    cut_short = [
+        ticker for ticker, gap in report.news_gaps.items() if gap.complete_from is not None
+    ]
+    if cut_short:
+        parts.append(
+            f"The older news of these top stocks is missing or incomplete: {_listed(cut_short)}."
+        )
     return " ".join(parts) or None
 
 
 def news_gap_text(gap: NewsGap) -> str:
-    """Return from when on the news of a stock is complete, and why not before."""
-    return (
-        f"News before {gap.complete_from:%Y-%m-%d %H:%M} UTC is missing or incomplete: "
-        f"{gap.reason}."
-    )
+    """Return what may be missing in the news of a stock and why, a sentence for each case."""
+    parts = []
+    if gap.incomplete_days:
+        days = _listed(map(str, gap.incomplete_days))
+        parts.append(f"Some news of {days} may be missing: {_CUT_OFF}.")
+    if gap.complete_from is not None:
+        parts.append(
+            f"News before {gap.complete_from:%Y-%m-%d %H:%M} UTC is missing or incomplete: "
+            f"{gap.reason}."
+        )
+    return " ".join(parts)
 
 
 def refresh_notice(report: RefreshReport) -> str | None:
@@ -103,6 +120,12 @@ def refresh_notice(report: RefreshReport) -> str | None:
     if report.unsuccessful:
         return f"No company figures could be downloaded for any of the {report.requested:,} stocks."
     return None
+
+
+def _listed(names: Iterable[str]) -> str:
+    """Return names in order as they stand in a sentence: `a, b and c`."""
+    *others, last = sorted(names)
+    return f"{', '.join(others)} and {last}" if others else last
 
 
 def _duration(stocks: int, settings: CompanySettings) -> str:

@@ -6,6 +6,12 @@ from stock_scanner.history.outcomes import Outcome, OutcomeState, UnavailableRea
 from stock_scanner.numeric import rounded
 from stock_scanner.scan import EXCLUSION_TEXTS
 
+SOURCE_NAMES = {
+    LogSource.DAILY_RUN: "From a daily run",
+    LogSource.CHECK_ON_DEMAND: "From a check on demand",
+}
+# Marks the entries that do not come from a daily run.
+SOURCE_MARKS = {LogSource.CHECK_ON_DEMAND: "CHECK"}
 NOT_WRITTEN_TEXT = "No explanation was written."
 WAITING_TEXT = "not known yet"
 
@@ -36,7 +42,8 @@ def nothing_logged_text(settings: Settings) -> str:
     return (
         "Nothing is logged about this stock yet. A scan run logs the top "
         f"{settings.company.enrich.top} stocks of each rating, and goes on logging a stock for "
-        f"{settings.history.track_sessions} sessions after it was last one of them."
+        f"{settings.history.track_sessions} sessions after it was last one of them. A check on "
+        "demand is logged once it is written."
     )
 
 

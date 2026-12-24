@@ -1,10 +1,11 @@
 import { ArrowLeft, X } from "lucide-react"
 import { useState } from "react"
 
-import { useExplanation } from "@/api/queries"
+import { useExplanation, useRunningCheck } from "@/api/queries"
 import type { Meta, Scan, ScanRow } from "@/api/types"
 import { DefinitionRows } from "@/components/DefinitionRows"
 import { Button } from "@/components/ui/button"
+import { useStartCheck } from "@/features/check/useStartCheck"
 import { formatDetail, formatPrice, formatSessionDate } from "@/lib/format"
 
 import { BuyRatings } from "./BuyRatings"
@@ -40,6 +41,8 @@ export function StockDetails({
   })
   const { data: answer, error } = useExplanation(row.ticker, scan.scan_date)
   const explanation = answer?.explanation ?? null
+  const startCheck = useStartCheck()
+  const isChecking = useRunningCheck() !== null
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-start gap-3 border-b px-3 py-2">
@@ -61,6 +64,16 @@ export function StockDetails({
             </time>
           </p>
         </div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={isChecking}
+          onClick={() => {
+            startCheck(row.ticker)
+          }}
+        >
+          Check stock
+        </Button>
         {coversTable ? (
           <Button size="sm" variant="outline" onClick={onClose}>
             <ArrowLeft aria-hidden />

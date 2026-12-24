@@ -29,12 +29,12 @@ class EnrichReport:
             not asked for.
         calendar_error: Why it failed; None if it did not.
         tickers: The tickers asked for.
-        completed: Tickers whose earnings dates and news were both fetched, also if the older
-            news is incomplete.
+        completed: Tickers whose earnings dates and news were both fetched, also if some of
+            the news may be missing.
         new_items: News items that were not stored before.
         failed: Tickers of which a part failed, with the reason. The other part is stored.
-        news_gaps: Tickers whose older news could not be fetched in full. The newer part is
-            stored.
+        news_gaps: What may be missing in the news, for tickers where something may be. The rest
+            is stored.
         abort_reason: Why the run stopped early; None if it did not.
     """
 

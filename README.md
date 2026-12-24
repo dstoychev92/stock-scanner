@@ -75,3 +75,7 @@ uv run python -m stock_scanner.cli history show --tickers "AAPL" # what was said
 uv run python -m stock_scanner.cli history status                # how much is logged, what is awaited
 uv run python -m stock_scanner.cli track show                    # how good the outlooks were
 ```
+
+In the app, type any US ticker into the box in the header, or select a stock and click "Check
+stock". The page about it shows the recent news, how the price reacted, an outlook beside its
+base rate and what to watch. Only a click starts a check; opening the page shows the stored one.

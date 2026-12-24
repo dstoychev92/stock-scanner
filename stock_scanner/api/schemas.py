@@ -12,10 +12,12 @@ from pydantic import AwareDatetime, BaseModel
 from stock_scanner.backtest.result import BandMeasure, Regime
 from stock_scanner.backtest.subjects import SubjectKind
 from stock_scanner.backtest.validation import CheckOutcome, Verdict
+from stock_scanner.check.result import CheckOrigin, CheckState
 from stock_scanner.company.figures import FigureScope, FigureUnit
 from stock_scanner.config import ChartInterval, ChartRangeId
 from stock_scanner.explain.explanation import ExplanationState
 from stock_scanner.explain.schema import Direction
+from stock_scanner.history.entry import LogSource
 from stock_scanner.jobs import JobState
 from stock_scanner.market_conditions import FigureKind
 from stock_scanner.pipeline import JobPhase
@@ -151,9 +153,35 @@ class ExplanationInfo(BaseModel):
     why: str
     outlook: str
     risks: str
+    company_quality: str
+    what_to_expect: str
     base_rate: DescribedName
     news_adjustment: DescribedName
     no_adjustment: str
+
+
+class CheckInfo(BaseModel):
+    """The fixed texts of a check on demand.
+
+    `prices`, `market` and `statistics` name what a date of the check is about; `news_count` to
+    `difference` are columns of the reaction figures. `quote_note` belongs to the latest price
+    and `notes` to every display of the reaction figures.
+    """
+
+    name: str
+    what_happened: str
+    price_reaction: str
+    what_to_watch: str
+    prices: str
+    market: str
+    statistics: str
+    news_count: str
+    first_day: str
+    stock: str
+    difference: str
+    quote_note: str
+    no_news: str
+    notes: list[str]
 
 
 class DetailInfo(BaseModel):
@@ -184,6 +212,7 @@ class MetaResponse(BaseModel):
     earnings_flag: FlagInfo
     invalidation: InvalidationInfo
     explanation: ExplanationInfo
+    check: CheckInfo
     news: str
     news_shown: int
     signal_groups: list[SignalGroupInfo]
@@ -681,6 +710,179 @@ class ExplanationResponse(BaseModel):
     explanation: ExplanationOut | None
 
 
+# Checks on demand
+
+
+class CheckRequest(BaseModel):
+    """How to check a stock. `refresh` downloads again although there is a recent check."""
+
+    refresh: bool = False
+
+
+class LatestPriceOut(BaseModel):
+    """The latest price, for display only.
+
+    `change` is the move since the close of the check as a fraction; null if the price is not
+    from a later session.
+    """
+
+    price: float
+    time: AwareDatetime
+    change: float | None
+
+
+class CheckRatingOut(BaseModel):
+    """A buy rating without a news adjustment, and its timing part. `color` belongs to `buy`."""
+
+    timing: float
+    buy: float
+    color: str
+    timing_only: bool
+
+
+class CheckRatingsOut(BaseModel):
+    """Both ratings of a checked stock, by the id of the variant."""
+
+    all_groups: CheckRatingOut
+    best_entry: CheckRatingOut
+
+
+class CheckQualityOut(BaseModel):
+    """The quality rating; null with too few figures. `fetched_at` is when they were downloaded."""
+
+    rating: float | None
+    color: str | None
+    fetched_at: AwareDatetime
+
+
+class CheckedStockOut(BaseModel):
+    """The rating of a checked stock and what belongs to it, as in `ScanRowOut`."""
+
+    ratings: CheckRatingsOut
+    signals: list[str]
+    invalidation: InvalidationLevelOut | None
+    quality: CheckQualityOut | None
+    timing_only_reason: str | None
+    earnings: EarningsOut
+
+
+class CheckNewsOut(BaseModel):
+    """A news item of a check. `session` is the first session that closed after it."""
+
+    id: str
+    published_at: AwareDatetime
+    session: date
+    headline: str
+    source: str
+    link: str | None
+
+
+class ReactionMoveOut(BaseModel):
+    """Returns between the closes of two sessions, as fractions.
+
+    `difference` is that of the stock minus that of the benchmark. `missing` says why one of
+    them is null.
+    """
+
+    start: date
+    end: date
+    stock: float | None
+    benchmark: float | None
+    difference: float | None
+    missing: str | None
+
+
+class ReactionOut(BaseModel):
+    """How the price reacted to the news of one session.
+
+    `news_count` counts all items of the session, also those that the check does not use.
+    `volume_ratio` is its volume divided by the mean of the sessions before; `volume_missing`
+    says why it is null.
+    """
+
+    session: date
+    news_count: int
+    first_day: ReactionMoveOut
+    following: ReactionMoveOut
+    volume_ratio: float | None
+    volume_missing: str | None
+
+
+class CheckTopicOut(BaseModel):
+    """What happened in one matter, with the news items that say so."""
+
+    title: str
+    text: str
+    sources: list[NewsSourceOut]
+
+
+class ReactionStatementOut(BaseModel):
+    """What is written about the price reaction to the news of some sessions."""
+
+    text: str
+    sessions: list[date]
+
+
+class WrittenCheckOut(BaseModel):
+    """The written part of a check: an explanation and three more parts.
+
+    As in an explanation, the texts of a sample come without their marker: whoever shows any of
+    them must show the `sample_notice` of the explanation.
+    """
+
+    created_at: AwareDatetime
+    explanation: ExplanationOut
+    what_happened: list[CheckTopicOut]
+    price_reaction: list[ReactionStatementOut]
+    what_to_watch: list[str]
+
+
+class CheckResponse(BaseModel):
+    """What was found out about a stock on demand, and what is written about it.
+
+    `written` is set if `state` is `written`. Otherwise `message` says why there is none.
+    `origin_text` says whether the check is new. All figures are as of `as_of`, the last finished
+    session, and its `close`; the market conditions are of `market_date` and the statistics of
+    `backtest_date`. `news_text` says when the news was downloaded and `news_left_out` how many
+    items were not used, null if all were. `following_name` and `volume_name` are columns of the
+    reaction figures, whose newest session comes first. `rated` is null for a stock without a
+    rating, for the reasons in `not_rated`.
+    """
+
+    ticker: str
+    name: str
+    sector: str
+    state: CheckState
+    message: str | None
+    origin: CheckOrigin
+    origin_text: str
+    checked_at: AwareDatetime
+    as_of: date
+    close: float
+    market_date: date
+    backtest_date: date
+    news_text: str
+    latest_price: LatestPriceOut | None
+    notices: list[str]
+    news: list[CheckNewsOut]
+    news_left_out: str | None
+    benchmark: str
+    following_name: str
+    volume_name: str
+    reactions: list[ReactionOut]
+    rated: CheckedStockOut | None
+    not_rated: list[str]
+    written: WrittenCheckOut | None
+
+
+class StoredCheckResponse(BaseModel):
+    """The newest stored check of a stock. Without one, `empty` says so."""
+
+    ticker: str
+    check: CheckResponse | None
+    empty: str | None
+
+
 # History log and track record
 
 
@@ -852,6 +1054,14 @@ class NotCountedOut(BaseModel):
     text: str
 
 
+class LogSourceOut(BaseModel):
+    """What made the app log a stock. `mark` is a short mark; null for a daily run."""
+
+    id: LogSource
+    name: str
+    mark: str | None
+
+
 class LoggedOutlookOut(BaseModel):
     """An outlook as it was logged, and how it ended.
 
@@ -866,6 +1076,7 @@ class LoggedOutlookOut(BaseModel):
     logged_at: AwareDatetime
     ticker: str
     name: str
+    source: LogSourceOut
     model: str | None
     is_sample: bool
     outlook: OutlookOut
@@ -925,6 +1136,7 @@ class HistoryEntryOut(BaseModel):
     scan_date: date
     logged_at: AwareDatetime
     group: str
+    source: LogSourceOut
     close: float | None
     ratings: LoggedRatingsOut | None
     timing_only: bool

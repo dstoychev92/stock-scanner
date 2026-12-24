@@ -109,15 +109,19 @@ class NewsItem:
 
 @dataclass(frozen=True)
 class NewsGap:
-    """The older part of a requested period, whose news could not be fetched in full.
+    """What may be missing in the news of a requested period.
 
     Attributes:
-        complete_from: The news from this moment on was fetched in full.
-        reason: Why the older part was not.
+        incomplete_days: Days (UTC) with so much news that some of their older items may be
+            missing, the earliest first.
+        complete_from: Set if the older part of the period could not be fetched: the news before
+            this moment is missing or incomplete.
+        reason: Why it could not; None if `complete_from` is None.
     """
 
-    complete_from: datetime
-    reason: str
+    incomplete_days: tuple[date, ...] = ()
+    complete_from: datetime | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +159,6 @@ class CompanyDataProvider(Protocol):
     def fetch_news(self, ticker: str, start: date, end: date) -> CompanyNews:
         """Fetch the news of one company from `start` to `end`, both inclusive, newest first.
 
-        If only the newer part of the period can be fetched, the result says so.
+        If only a part of it can be fetched, the result says what may be missing.
         """
         ...

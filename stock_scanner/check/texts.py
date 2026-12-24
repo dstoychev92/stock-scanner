@@ -11,9 +11,16 @@ from stock_scanner.numeric import rounded
 
 CHECK_NAME = "Stock check"
 WHAT_HAPPENED_TITLE = "What happened"
-FIRST_DAY_NAME = "News session"
 PRICE_REACTION_TITLE = "How the price reacted"
 WHAT_TO_WATCH_TITLE = "What to watch"
+PRICES_NAME = "Prices and signals"
+MARKET_NAME = "Market conditions"
+STATISTICS_NAME = "Statistics of past cases"
+# The columns of the reaction figures. The benchmark goes by its ticker.
+NEWS_COUNT_NAME = "News"
+FIRST_DAY_NAME = "News session"
+STOCK_NAME = "Stock"
+DIFFERENCE_NAME = "Difference"
 
 MISSING_TEXTS = {
     MissingFigure.NOT_FINISHED: "not known yet",
@@ -25,6 +32,16 @@ QUOTE_NOTE = "The latest price can be delayed. It is shown only and is not part 
 REACTION_NOTE = (
     "A move and the news of the same session only coincided. Several items in one session, or a "
     "move of the whole market, make the cause uncertain."
+)
+# What an origin means, where the times stand beside it.
+ORIGIN_NOTES = {
+    CheckOrigin.NEW: "This is a new check.",
+    CheckOrigin.CACHED: "This is a stored check. Nothing was downloaded now.",
+    CheckOrigin.UNCHANGED: ("Nothing has changed since the text was written, so it still holds."),
+}
+UNRATED_TEXT = (
+    "This stock has no rating, so there is no base rate for it either, and no assessment was "
+    "written."
 )
 NO_NEWS_TEXT = "There is no stored news from this time."
 UNKNOWN_SECTOR = "Unknown"
@@ -51,6 +68,19 @@ def following_name(sessions: int) -> str:
 def volume_name(sessions: int) -> str:
     """Return what the volume ratio is called."""
     return f"Volume / {sessions}-day mean"
+
+
+def not_stored_text(ticker: str) -> str:
+    """Return that a stock was not checked yet."""
+    return f"No check of {ticker} is stored."
+
+
+def left_out_text(count: int) -> str | None:
+    """Return how many news items of the sessions a check does not use; None if it uses all."""
+    if count == 0:
+        return None
+    items = "1 further item" if count == 1 else f"{count:,} further items"
+    return f"These are the newest of each session. {items} of the same sessions were not used."
 
 
 def unknown_ticker_text(ticker: str, reason: str) -> str:
@@ -144,17 +174,19 @@ def origin_text(result: CheckResult) -> str:
             return f"Checked on {checked}."
 
 
+def news_origin_text(check: StockCheck) -> str:
+    """Return whether the news and the earnings date are new."""
+    if check.news_downloaded:
+        return "News and the next earnings date were downloaded for this check."
+    return "News and the next earnings date are those stored by earlier runs."
+
+
 def data_time_texts(check: StockCheck) -> list[str]:
     """Return from when each part of the data is, one sentence each."""
-    news = (
-        "News and the next earnings date were downloaded for this check."
-        if check.news_downloaded
-        else "News and the next earnings date are those stored by earlier runs."
-    )
     return [
-        f"Prices and signals: close of {check.as_of}, {rounded(check.close, 2):,.2f}.",
-        f"Market conditions: {check.scan_date}. Statistics of past cases: {check.backtest_as_of}.",
-        news,
+        f"{PRICES_NAME}: close of {check.as_of}, {rounded(check.close, 2):,.2f}.",
+        f"{MARKET_NAME}: {check.scan_date}. {STATISTICS_NAME}: {check.backtest_as_of}.",
+        news_origin_text(check),
     ]
 
 

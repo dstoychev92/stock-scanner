@@ -7,6 +7,7 @@ import type {
   Backtest,
   Chart,
   ChartRange,
+  Check,
   CompanyStatus,
   ExplanationAnswer,
   LoggedOutlooks,
@@ -15,6 +16,7 @@ import type {
   Scan,
   ScanStatus,
   StockHistory,
+  StoredCheck,
   TrackRecord,
 } from "./types"
 
@@ -95,6 +97,22 @@ export const api = {
       client.GET("/api/stocks/{ticker}/history", {
         params: { path: { ticker } },
         signal,
+      })
+    ),
+
+  storedCheck: (ticker: string, signal?: AbortSignal): Promise<StoredCheck> =>
+    answer(
+      client.GET("/api/stocks/{ticker}/check", {
+        params: { path: { ticker } },
+        signal,
+      })
+    ),
+
+  runCheck: (ticker: string, refresh: boolean): Promise<Check> =>
+    answer(
+      client.POST("/api/stocks/{ticker}/check", {
+        params: { path: { ticker } },
+        body: { refresh },
       })
     ),
 

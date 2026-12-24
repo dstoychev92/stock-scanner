@@ -11,7 +11,7 @@ export function NewsSourceLine({ source }: { source: NewsSource }) {
         <NewsLink headline={source.headline} link={source.link} />
       </span>{" "}
       {source.source} ·{" "}
-      <time dateTime={source.date} className="tabular-nums">
+      <time dateTime={source.date} className="whitespace-nowrap tabular-nums">
         {formatDate(source.date)}
       </time>
     </span>

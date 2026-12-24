@@ -1,8 +1,9 @@
 import type { Meta, Rating, ScanRow } from "@/api/types"
 import { Hint } from "@/components/Hint"
 import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
-import { formatPoints, formatPrice, formatWeight } from "@/lib/format"
+import { formatPoints, formatWeight } from "@/lib/format"
 
+import { InvalidationLevel } from "./InvalidationLevel"
 import { RatingWithChange } from "./RatingWithChange"
 import { SelectedRowContext } from "./selectedRow"
 
@@ -15,8 +16,7 @@ interface BuyRatingsProps {
 
 /** Both buy ratings of a stock with their parts, and the level at which its setup fails. */
 export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
-  const { buy_rating: buy, variants, invalidation: term } = meta
-  const level = row.invalidation
+  const { buy_rating: buy, variants } = meta
   return (
     <section aria-label="Ratings" className="flex flex-col gap-1.5">
       <h3 className="sr-only">Ratings</h3>
@@ -52,19 +52,7 @@ export function BuyRatings({ row, meta, sessions }: BuyRatingsProps) {
         <Hint text={buy.description}>{buy.name}</Hint> with its{" "}
         <Hint text={buy.change}>change</Hint> over {sessions} sessions.
       </p>
-      <p>
-        <Hint text={term.description}>{term.name}</Hint>:{" "}
-        {level ? (
-          <>
-            <span className="font-medium tabular-nums">
-              {formatPrice(level.price)}
-            </span>{" "}
-            ({level.name})
-          </>
-        ) : (
-          <span className="text-muted-foreground">{term.none}</span>
-        )}
-      </p>
+      <InvalidationLevel level={row.invalidation} meta={meta} />
     </section>
   )
 }

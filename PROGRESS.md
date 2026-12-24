@@ -14,12 +14,11 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
-| 7 | On-demand stock check | In progress (started 2026-12-24) |
+| 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, waiting for the user's approval. Checks are written by the sample writer; the real Claude API has not been called |
 | 8 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 7 in two pull requests: 7a the reaction figures and the check
-itself (engine, storage, history log, commands), 7b the API and the screen. Real
-calls of the model stay off (rule below): checks are written by the sample model.
+Next step: wait for the user's approval of stage 7, then stage 8 (the details
+panel with the "More" button). Its on-demand AI step is the check of stage 7.
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -694,6 +693,69 @@ Not verified:
 - Outlooks of a real model, timely or late; tracked stocks; the unavailable
   state; the extra price download against Yahoo: tests only.
 
+## Stage 7: the stock check on demand (done, sample texts only)
+
+Pull requests 17 (engine) and 18 (API and screen).
+
+What exists:
+
+- `stock_scanner/check/`: the check of one stock. `reaction.py` measures per news
+  session of the last 14 days the move from the close before the session to its
+  close and the move over the 3 sessions after it, for the stock and SPY with
+  the difference, and the volume against the mean of the 20 sessions before.
+  `run.py` downloads prices (stock and SPY), news, earnings date and old
+  figures, fetches the latest price, rates the stock as of its last closed
+  session with the functions of the scan, and asks the writer.
+- The answer is an explanation plus what happened (topics citing news by id),
+  how the price reacted (statements naming their sessions) and what to watch.
+  Own instructions (`CHECK_PROMPT_VERSION` "1", pinned by a hash), checks on the
+  answer and a sample writer.
+- Any ticker the price source knows. A stock that fails the filters, or whose
+  prices are more than 5 sessions old, gets the news and the figures with the
+  reasons; no model is called and nothing is logged.
+- Table `checks` (database version 10), append-only. Reuse for 4 hours while the
+  last closed session is the same; refresh keeps the stored answer when the
+  input is identical. Own cost limit per day (1 USD).
+- Every newly written check is a row of the history log with the source "check
+  on demand", with its three parts and the reaction figures.
+- `locks.py`: one check at a time; a check that must download is refused while
+  the pipeline runs.
+- Finnhub news is fetched in pieces: an answer is cut off at about 250 items (249
+  and 247 were seen), so an answer of 200 or more counts as full and the older
+  days are asked for again, also past a single day that fills an answer. What may
+  be missing is reported (`NewsGap`) in the check, to the model and in the daily
+  run's notice.
+- Commands `check run` and `check show`. API `GET` and `POST
+  /api/stocks/{ticker}/check`; only the POST starts a check and it needs a JSON
+  body. Screen: a ticker box with "Check stock" in the header of every page, the
+  page `/check/TICKER`, a "Check stock" button in the details of a stock, and a
+  "CHECK" mark in the two history lists.
+
+Verified:
+
+- 1,127 Python tests and 197 web tests pass; ruff, ESLint, Prettier, the type
+  check and the build are clean.
+- The brief's check (reaction figures against a hand calculation): LTC on
+  2026-12-18 and EAT on 2026-12-16 by the implementing agent from the raw rows
+  of the price cache, AAPL on 2026-12-18 by the lead independently. All match.
+- 40 random stocks rated alone match the stored scan exactly.
+- On the real database with real Yahoo and Finnhub downloads (lead): AAPL, ASML
+  (outside the preset) and NVDA checked in 7 to 10 seconds; reuse, refresh
+  without change, unknown ticker, the history row. AAPL covers 11 sessions with
+  693 items, NVDA 11 sessions with a notice about two days that may be
+  incomplete.
+- In the browser (lead, 1600 and 1280 px): a check of NVDA from the header box,
+  the stored check of AAPL after a reload (only a GET in the network log), the
+  CHECK marks on the Track record page; no console errors. The implementing agent
+  also saw LTC, EAT, an excluded stock, an unknown ticker, light and dark.
+
+Not verified:
+
+- The real Claude API with the check's schema, and real text.
+- The latest price while the market is open (fakes only).
+- The refusal while a real pipeline runs, and the states "not written" and
+  "failed", in the browser (tests only).
+
 ## Added by the user after the brief
 
 ### Alerts for held stocks (requested 2026-12-23; build as stage 9b, right after Portfolio)
@@ -793,3 +855,21 @@ Planned shape (to confirm with the user when the stage starts):
   at 1280 px its rows take two lines.
 - Below 1400 px the header hides the progress bar of a running scan (its words
   stay) to make room for the third navigation item.
+- Stock check (stage 7): the rating takes about 5 seconds of a check because the
+  bars of the whole preset are loaded to rank relative strength.
+- In a history-log row of a check, `explanation_id` holds the id of the check.
+- The file locks use `fcntl` (macOS and Linux). A check is refused for the whole
+  pipeline run, also during the long first download of company figures.
+- A day of news with 200 to 249 items that is in fact complete is reported as
+  possibly incomplete. Which reaction rows are affected is not marked on the
+  screen, only named in the notice (UTC days).
+- With many full days the 30-day enrichment of a top stock ends after 20
+  requests with a gap and keeps about the newest 20 days.
+- A stock outside every member list has its ticker as name and no sector, so its
+  quality is ranked against the whole preset. Sector names differ between the
+  S&P lists and the Nasdaq list ("Information Technology" and "Technology").
+- The sentence about an unknown ticker ends with the price source's raw text.
+- A "not written" check is not stored: after a reload the older check or none is
+  shown. Reloading during a check loses the loading state.
+- While a scan runs, the header hides "Scanned ..." below 1400 px; at 1280 px
+  about 11 px are left, so a longer phase name would overflow.

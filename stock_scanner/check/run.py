@@ -106,6 +106,10 @@ class CheckError(Exception):
     """A check cannot be made. The message is for the user."""
 
 
+class UnknownTickerError(CheckError):
+    """There are no prices for the ticker."""
+
+
 class ScanRunningError(CheckError):
     """A check was refused because the pipeline is running."""
 
@@ -149,12 +153,12 @@ def check_stock(
         directory: Folder with the member lists.
 
     Raises:
-        CheckError: If there can be no check: for an unknown ticker, without a stored scan and
-            backtest, or while the pipeline runs (`ScanRunningError`).
+        CheckError: If there can be no check: for an unknown ticker (`UnknownTickerError`),
+            without a stored scan and backtest, or while the pipeline runs (`ScanRunningError`).
     """
     name = canonical_ticker(ticker)
     if not name:
-        raise CheckError(NO_TICKER_TEXT)
+        raise UnknownTickerError(NO_TICKER_TEXT)
     with file_lock(settings.storage.lock_dir / CHECK_LOCK):
         return _Check(name, settings, sources, now, directory).run(refresh=refresh)
 
@@ -336,7 +340,7 @@ class _Check:
             "the download was stopped" if self._ticker in report.not_attempted else None
         )
         if bars.empty:
-            raise CheckError(unknown_ticker_text(self._ticker, reason or "none were found"))
+            raise UnknownTickerError(unknown_ticker_text(self._ticker, reason or "none were found"))
         if reason is not None:
             self._notices.append(prices_failed_text(self._ticker, reason))
         if bars.index[-1] not in benchmark.index:
@@ -346,7 +350,7 @@ class _Check:
     def _download_company_data(self) -> tuple[bool, NewsGap | None]:
         """Download earnings date, news and old figures.
 
-        Returns whether the first two are new, and which older news is missing in them.
+        Returns whether the first two are new, and what may be missing in the news.
         """
         if self._sources.company is None:
             return False, None

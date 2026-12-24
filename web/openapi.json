@@ -427,6 +427,114 @@
         }
       }
     },
+    "/api/stocks/{ticker}/check": {
+      "get": {
+        "summary": "Newest Check",
+        "description": "Return the newest stored check of a stock, or that there is none. Downloads nothing.",
+        "operationId": "newest_check",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredCheckResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Run Check",
+        "description": "Check a stock now, or return its stored check if that is recent.",
+        "operationId": "run_check",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/stocks/{ticker}/history": {
       "get": {
         "summary": "History Of Stock",
@@ -1157,6 +1265,146 @@
         "title": "ChartResponse",
         "description": "A price chart. A weekly bar has the date of the last session of its week."
       },
+      "CheckInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "what_happened": {
+            "type": "string",
+            "title": "What Happened"
+          },
+          "price_reaction": {
+            "type": "string",
+            "title": "Price Reaction"
+          },
+          "what_to_watch": {
+            "type": "string",
+            "title": "What To Watch"
+          },
+          "prices": {
+            "type": "string",
+            "title": "Prices"
+          },
+          "market": {
+            "type": "string",
+            "title": "Market"
+          },
+          "statistics": {
+            "type": "string",
+            "title": "Statistics"
+          },
+          "news_count": {
+            "type": "string",
+            "title": "News Count"
+          },
+          "first_day": {
+            "type": "string",
+            "title": "First Day"
+          },
+          "stock": {
+            "type": "string",
+            "title": "Stock"
+          },
+          "difference": {
+            "type": "string",
+            "title": "Difference"
+          },
+          "quote_note": {
+            "type": "string",
+            "title": "Quote Note"
+          },
+          "no_news": {
+            "type": "string",
+            "title": "No News"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "what_happened",
+          "price_reaction",
+          "what_to_watch",
+          "prices",
+          "market",
+          "statistics",
+          "news_count",
+          "first_day",
+          "stock",
+          "difference",
+          "quote_note",
+          "no_news",
+          "notes"
+        ],
+        "title": "CheckInfo",
+        "description": "The fixed texts of a check on demand.\n\n`prices`, `market` and `statistics` name what a date of the check is about; `news_count` to\n`difference` are columns of the reaction figures. `quote_note` belongs to the latest price\nand `notes` to every display of the reaction figures."
+      },
+      "CheckNewsOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Published At"
+          },
+          "session": {
+            "type": "string",
+            "format": "date",
+            "title": "Session"
+          },
+          "headline": {
+            "type": "string",
+            "title": "Headline"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "published_at",
+          "session",
+          "headline",
+          "source",
+          "link"
+        ],
+        "title": "CheckNewsOut",
+        "description": "A news item of a check. `session` is the first session that closed after it."
+      },
+      "CheckOrigin": {
+        "type": "string",
+        "enum": [
+          "new",
+          "cached",
+          "unchanged"
+        ],
+        "title": "CheckOrigin",
+        "description": "Where a result comes from.\n\n`new`: made now. `cached`: a recent check, nothing was downloaded. `unchanged`: the data is\nnew, but says the same as at the time of the stored answer, which was kept."
+      },
       "CheckOutcome": {
         "type": "string",
         "enum": [
@@ -1166,6 +1414,375 @@
         ],
         "title": "CheckOutcome",
         "description": "What all measures together say about a rating."
+      },
+      "CheckQualityOut": {
+        "properties": {
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fetched At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rating",
+          "color",
+          "fetched_at"
+        ],
+        "title": "CheckQualityOut",
+        "description": "The quality rating; null with too few figures. `fetched_at` is when they were downloaded."
+      },
+      "CheckRatingOut": {
+        "properties": {
+          "timing": {
+            "type": "number",
+            "title": "Timing"
+          },
+          "buy": {
+            "type": "number",
+            "title": "Buy"
+          },
+          "color": {
+            "type": "string",
+            "title": "Color"
+          },
+          "timing_only": {
+            "type": "boolean",
+            "title": "Timing Only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timing",
+          "buy",
+          "color",
+          "timing_only"
+        ],
+        "title": "CheckRatingOut",
+        "description": "A buy rating without a news adjustment, and its timing part. `color` belongs to `buy`."
+      },
+      "CheckRatingsOut": {
+        "properties": {
+          "all_groups": {
+            "$ref": "#/components/schemas/CheckRatingOut"
+          },
+          "best_entry": {
+            "$ref": "#/components/schemas/CheckRatingOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "all_groups",
+          "best_entry"
+        ],
+        "title": "CheckRatingsOut",
+        "description": "Both ratings of a checked stock, by the id of the variant."
+      },
+      "CheckRequest": {
+        "properties": {
+          "refresh": {
+            "type": "boolean",
+            "title": "Refresh",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "CheckRequest",
+        "description": "How to check a stock. `refresh` downloads again although there is a recent check."
+      },
+      "CheckResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "sector": {
+            "type": "string",
+            "title": "Sector"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CheckState"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/CheckOrigin"
+          },
+          "origin_text": {
+            "type": "string",
+            "title": "Origin Text"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "close": {
+            "type": "number",
+            "title": "Close"
+          },
+          "market_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Market Date"
+          },
+          "backtest_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Backtest Date"
+          },
+          "news_text": {
+            "type": "string",
+            "title": "News Text"
+          },
+          "latest_price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestPriceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notices"
+          },
+          "news": {
+            "items": {
+              "$ref": "#/components/schemas/CheckNewsOut"
+            },
+            "type": "array",
+            "title": "News"
+          },
+          "news_left_out": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "News Left Out"
+          },
+          "benchmark": {
+            "type": "string",
+            "title": "Benchmark"
+          },
+          "following_name": {
+            "type": "string",
+            "title": "Following Name"
+          },
+          "volume_name": {
+            "type": "string",
+            "title": "Volume Name"
+          },
+          "reactions": {
+            "items": {
+              "$ref": "#/components/schemas/ReactionOut"
+            },
+            "type": "array",
+            "title": "Reactions"
+          },
+          "rated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckedStockOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "not_rated": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Rated"
+          },
+          "written": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WrittenCheckOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "name",
+          "sector",
+          "state",
+          "message",
+          "origin",
+          "origin_text",
+          "checked_at",
+          "as_of",
+          "close",
+          "market_date",
+          "backtest_date",
+          "news_text",
+          "latest_price",
+          "notices",
+          "news",
+          "news_left_out",
+          "benchmark",
+          "following_name",
+          "volume_name",
+          "reactions",
+          "rated",
+          "not_rated",
+          "written"
+        ],
+        "title": "CheckResponse",
+        "description": "What was found out about a stock on demand, and what is written about it.\n\n`written` is set if `state` is `written`. Otherwise `message` says why there is none.\n`origin_text` says whether the check is new. All figures are as of `as_of`, the last finished\nsession, and its `close`; the market conditions are of `market_date` and the statistics of\n`backtest_date`. `news_text` says when the news was downloaded and `news_left_out` how many\nitems were not used, null if all were. `following_name` and `volume_name` are columns of the\nreaction figures, whose newest session comes first. `rated` is null for a stock without a\nrating, for the reasons in `not_rated`."
+      },
+      "CheckState": {
+        "type": "string",
+        "enum": [
+          "written",
+          "unrated",
+          "not_written",
+          "failed"
+        ],
+        "title": "CheckState",
+        "description": "How far a check came. Code computed its part in every state.\n\n`unrated`: the stock has no rating, so no model was asked. `not_written`: the cost limit is\nreached, or there is no model. `failed`: the model gave no usable answer."
+      },
+      "CheckTopicOut": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/NewsSourceOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "text",
+          "sources"
+        ],
+        "title": "CheckTopicOut",
+        "description": "What happened in one matter, with the news items that say so."
+      },
+      "CheckedStockOut": {
+        "properties": {
+          "ratings": {
+            "$ref": "#/components/schemas/CheckRatingsOut"
+          },
+          "signals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "invalidation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvalidationLevelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckQualityOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing_only_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timing Only Reason"
+          },
+          "earnings": {
+            "$ref": "#/components/schemas/EarningsOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ratings",
+          "signals",
+          "invalidation",
+          "quality",
+          "timing_only_reason",
+          "earnings"
+        ],
+        "title": "CheckedStockOut",
+        "description": "The rating of a checked stock and what belongs to it, as in `ScanRowOut`."
       },
       "CompanyFigureInfo": {
         "properties": {
@@ -1548,6 +2165,14 @@
             "type": "string",
             "title": "Risks"
           },
+          "company_quality": {
+            "type": "string",
+            "title": "Company Quality"
+          },
+          "what_to_expect": {
+            "type": "string",
+            "title": "What To Expect"
+          },
           "base_rate": {
             "$ref": "#/components/schemas/DescribedName"
           },
@@ -1568,6 +2193,8 @@
           "why",
           "outlook",
           "risks",
+          "company_quality",
+          "what_to_expect",
           "base_rate",
           "news_adjustment",
           "no_adjustment"
@@ -2057,6 +2684,9 @@
             "type": "string",
             "title": "Group"
           },
+          "source": {
+            "$ref": "#/components/schemas/LogSourceOut"
+          },
           "close": {
             "anyOf": [
               {
@@ -2142,6 +2772,7 @@
           "scan_date",
           "logged_at",
           "group",
+          "source",
           "close",
           "ratings",
           "timing_only",
@@ -2300,6 +2931,38 @@
         "title": "JobState",
         "description": "Where a job stands."
       },
+      "LatestPriceOut": {
+        "properties": {
+          "price": {
+            "type": "number",
+            "title": "Price"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Time"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "price",
+          "time",
+          "change"
+        ],
+        "title": "LatestPriceOut",
+        "description": "The latest price, for display only.\n\n`change` is the move since the close of the check as a fraction; null if the price is not\nfrom a later session."
+      },
       "LevelsOut": {
         "properties": {
           "breakout_level": {
@@ -2345,6 +3008,45 @@
         "title": "LevelsOut",
         "description": "The price levels known on the last bar."
       },
+      "LogSource": {
+        "type": "string",
+        "enum": [
+          "daily_run",
+          "check_on_demand"
+        ],
+        "title": "LogSource",
+        "description": "What made the app assess the stock."
+      },
+      "LogSourceOut": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/LogSource"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "mark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mark"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "mark"
+        ],
+        "title": "LogSourceOut",
+        "description": "What made the app log a stock. `mark` is a short mark; null for a daily run."
+      },
       "LoggedOutlookOut": {
         "properties": {
           "id": {
@@ -2368,6 +3070,9 @@
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "source": {
+            "$ref": "#/components/schemas/LogSourceOut"
           },
           "model": {
             "anyOf": [
@@ -2428,6 +3133,7 @@
           "logged_at",
           "ticker",
           "name",
+          "source",
           "model",
           "is_sample",
           "outlook",
@@ -2661,6 +3367,9 @@
           "explanation": {
             "$ref": "#/components/schemas/ExplanationInfo"
           },
+          "check": {
+            "$ref": "#/components/schemas/CheckInfo"
+          },
           "news": {
             "type": "string",
             "title": "News"
@@ -2734,6 +3443,7 @@
           "earnings_flag",
           "invalidation",
           "explanation",
+          "check",
           "news",
           "news_shown",
           "signal_groups",
@@ -3530,6 +4240,150 @@
         "title": "RatingsOut",
         "description": "Both ratings of a stock, by the id of the variant."
       },
+      "ReactionMoveOut": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "stock": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock"
+          },
+          "benchmark": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "stock",
+          "benchmark",
+          "difference",
+          "missing"
+        ],
+        "title": "ReactionMoveOut",
+        "description": "Returns between the closes of two sessions, as fractions.\n\n`difference` is that of the stock minus that of the benchmark. `missing` says why one of\nthem is null."
+      },
+      "ReactionOut": {
+        "properties": {
+          "session": {
+            "type": "string",
+            "format": "date",
+            "title": "Session"
+          },
+          "news_count": {
+            "type": "integer",
+            "title": "News Count"
+          },
+          "first_day": {
+            "$ref": "#/components/schemas/ReactionMoveOut"
+          },
+          "following": {
+            "$ref": "#/components/schemas/ReactionMoveOut"
+          },
+          "volume_ratio": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Ratio"
+          },
+          "volume_missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session",
+          "news_count",
+          "first_day",
+          "following",
+          "volume_ratio",
+          "volume_missing"
+        ],
+        "title": "ReactionOut",
+        "description": "How the price reacted to the news of one session.\n\n`news_count` counts all items of the session, also those that the check does not use.\n`volume_ratio` is its volume divided by the mean of the sessions before; `volume_missing`\nsays why it is null."
+      },
+      "ReactionStatementOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "sessions": {
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "type": "array",
+            "title": "Sessions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "sessions"
+        ],
+        "title": "ReactionStatementOut",
+        "description": "What is written about the price reaction to the news of some sessions."
+      },
       "Regime": {
         "type": "string",
         "enum": [
@@ -4256,6 +5110,43 @@
         "title": "StockHistoryResponse",
         "description": "The newest log entries of a stock and how many there are. `empty` says why none."
       },
+      "StoredCheckResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "empty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "check",
+          "empty"
+        ],
+        "title": "StoredCheckResponse",
+        "description": "The newest stored check of a stock. Without one, `empty` says so."
+      },
       "SubjectInfo": {
         "properties": {
           "kind": {
@@ -4589,6 +5480,49 @@
         ],
         "title": "Verdict",
         "description": "What the rank correlation of the rating bands with one measure says."
+      },
+      "WrittenCheckOut": {
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "explanation": {
+            "$ref": "#/components/schemas/ExplanationOut"
+          },
+          "what_happened": {
+            "items": {
+              "$ref": "#/components/schemas/CheckTopicOut"
+            },
+            "type": "array",
+            "title": "What Happened"
+          },
+          "price_reaction": {
+            "items": {
+              "$ref": "#/components/schemas/ReactionStatementOut"
+            },
+            "type": "array",
+            "title": "Price Reaction"
+          },
+          "what_to_watch": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "What To Watch"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created_at",
+          "explanation",
+          "what_happened",
+          "price_reaction",
+          "what_to_watch"
+        ],
+        "title": "WrittenCheckOut",
+        "description": "The written part of a check: an explanation and three more parts.\n\nAs in an explanation, the texts of a sample come without their marker: whoever shows any of\nthem must show the `sample_notice` of the explanation."
       }
     }
   }

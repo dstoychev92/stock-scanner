@@ -139,6 +139,11 @@ export function formatPrice(value: number | null): string {
   return value === null ? DASH : twoDecimals(value)
 }
 
+/** How many times one number is another: "0.53", "3.31". */
+export function formatRatio(value: number): string {
+  return twoDecimals(value)
+}
+
 /** 1234567 as "1.2M". */
 export function formatVolume(value: number | null): string {
   return value === null ? DASH : abbreviated(value)

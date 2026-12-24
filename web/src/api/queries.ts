@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-query"
 
 import { api } from "./client"
-import type { ChartRange, ScanStatus } from "./types"
+import type { ChartRange, ScanStatus, StoredCheck } from "./types"
 
 const STATUS_POLL_MS = 1000
 
@@ -26,6 +26,8 @@ const keys = {
   loggedOutlooks: ["logged-outlooks"],
   companyStatus: ["company-status"],
   runScan: ["run-scan"],
+  checks: ["check"],
+  runCheck: ["run-check"],
 }
 
 export function createQueryClient(): QueryClient {
@@ -179,6 +181,73 @@ export function useRunScan() {
 export function useRunScanError(): Error | null {
   const errors = useMutationState({
     filters: { mutationKey: keys.runScan },
+    select: (mutation) => mutation.state.error,
+  })
+  return errors.at(-1) ?? null
+}
+
+/** The newest stored check of a stock. It never starts one. */
+export function useStoredCheck(ticker: string) {
+  return useQuery({
+    queryKey: [...keys.checks, ticker],
+    queryFn: ({ signal }) => api.storedCheck(ticker, signal),
+  })
+}
+
+export interface CheckOrder {
+  ticker: string
+  /** Whether to download again although there is a recent check. */
+  refresh: boolean
+}
+
+/** Checks a stock. It goes on when the user leaves the page, and may cost money. */
+export function useRunCheck() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: keys.runCheck,
+    mutationFn: ({ ticker, refresh }: CheckOrder) =>
+      api.runCheck(ticker, refresh),
+    onSuccess: async (check, { ticker }) => {
+      const queryKey = [...keys.checks, ticker]
+      // An older answer that is still on its way must not replace this one.
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData<StoredCheck>(queryKey, {
+        ticker: check.ticker,
+        check,
+        empty: null,
+      })
+      if (check.origin === "cached") return
+      // It downloaded news and may have added to the history log.
+      for (const outdated of [
+        keys.news,
+        keys.stockHistory,
+        keys.trackRecord,
+        keys.loggedOutlooks,
+      ]) {
+        void queryClient.invalidateQueries({ queryKey: outdated })
+      }
+    },
+  })
+}
+
+/** The ticker that is being checked, from whichever button; null if none is. */
+export function useRunningCheck(): string | null {
+  const running = useMutationState({
+    filters: { mutationKey: keys.runCheck, status: "pending" },
+    select: (mutation) => (mutation.state.variables as CheckOrder).ticker,
+  })
+  return running.at(-1) ?? null
+}
+
+/** Why the last check failed, of one stock or of any; null if it did not. */
+export function useCheckError(ticker?: string): Error | null {
+  const errors = useMutationState({
+    filters: {
+      mutationKey: keys.runCheck,
+      predicate: ({ state }) =>
+        ticker === undefined ||
+        (state.variables as CheckOrder).ticker === ticker,
+    },
     select: (mutation) => mutation.state.error,
   })
   return errors.at(-1) ?? null

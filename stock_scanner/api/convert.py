@@ -15,6 +15,7 @@ from stock_scanner.api.schemas import (
     BuyRatingInfo,
     ChartRangeInfo,
     ChartResponse,
+    CheckInfo,
     CompanyFigureInfo,
     CompanyStatusResponse,
     DescribedName,
@@ -91,6 +92,22 @@ from stock_scanner.backtest.texts import (
 )
 from stock_scanner.backtest.validation import RatingCheck, check_rating
 from stock_scanner.charts import PriceChart
+from stock_scanner.check.texts import (
+    CHECK_NAME,
+    DIFFERENCE_NAME,
+    FIRST_DAY_NAME,
+    MARKET_NAME,
+    NEWS_COUNT_NAME,
+    NO_NEWS_TEXT,
+    PRICE_REACTION_TITLE,
+    PRICES_NAME,
+    QUOTE_NOTE,
+    REACTION_NOTE,
+    STATISTICS_NAME,
+    STOCK_NAME,
+    WHAT_HAPPENED_TITLE,
+    WHAT_TO_WATCH_TITLE,
+)
 from stock_scanner.company.figures import FIGURES, SCOPE_NAMES
 from stock_scanner.company.overview import FiguresCoverage
 from stock_scanner.company.provider import NewsItem
@@ -108,6 +125,8 @@ from stock_scanner.explain.texts import (
     ADJUSTMENT_NAME,
     BASE_RATE_NAME,
     BASE_RATE_NOTE,
+    COMPANY_QUALITY_TITLE,
+    EXPECTATION_TITLE,
     EXPLANATION_FLAG,
     EXPLANATION_NAME,
     NO_ADJUSTMENT_TEXT,
@@ -187,6 +206,7 @@ def meta_response(settings: Settings) -> MetaResponse:
             name=INVALIDATION_NAME, description=INVALIDATION_TEXT, none=NO_LEVEL_TEXT
         ),
         explanation=_explanation_info(settings),
+        check=_check_info(),
         news=news_text(settings),
         news_shown=settings.app.news.shown,
         signal_groups=[SignalGroupInfo(id=group, name=name) for group, name in GROUP_NAMES.items()],
@@ -226,11 +246,32 @@ def _explanation_info(settings: Settings) -> ExplanationInfo:
         why=WHY_TITLE,
         outlook=OUTLOOK_TITLE,
         risks=RISKS_TITLE,
+        company_quality=COMPANY_QUALITY_TITLE,
+        what_to_expect=EXPECTATION_TITLE,
         base_rate=DescribedName(name=BASE_RATE_NAME, description=BASE_RATE_NOTE),
         news_adjustment=DescribedName(
             name=ADJUSTMENT_NAME, description=adjustment_description(settings)
         ),
         no_adjustment=NO_ADJUSTMENT_TEXT,
+    )
+
+
+def _check_info() -> CheckInfo:
+    return CheckInfo(
+        name=CHECK_NAME,
+        what_happened=WHAT_HAPPENED_TITLE,
+        price_reaction=PRICE_REACTION_TITLE,
+        what_to_watch=WHAT_TO_WATCH_TITLE,
+        prices=PRICES_NAME,
+        market=MARKET_NAME,
+        statistics=STATISTICS_NAME,
+        news_count=NEWS_COUNT_NAME,
+        first_day=FIRST_DAY_NAME,
+        stock=STOCK_NAME,
+        difference=DIFFERENCE_NAME,
+        quote_note=QUOTE_NOTE,
+        no_news=NO_NEWS_TEXT,
+        notes=[REACTION_NOTE],
     )
 
 
@@ -318,12 +359,13 @@ def _row(
         if row.timing_only
         else None,
         earnings=None if row.earnings is None else EarningsOut(**asdict(row.earnings)),
-        invalidation=None if level is None else _level(level.price, level.name),
+        invalidation=None if level is None else level_response(level.price, level.name),
         explanation=None if explanation is None else _explanation_summary(explanation),
     )
 
 
-def _level(price: float, name: str) -> InvalidationLevelOut:
+def level_response(price: float, name: str) -> InvalidationLevelOut:
+    """Return an invalidation level."""
     return InvalidationLevelOut(price=price, name=name)
 
 
@@ -499,21 +541,35 @@ def explanation_response(
         created_at=None if record is None else record.created_at,
         explanation=None
         if record is None or explanation is None
-        else _explanation(record, explanation, settings),
+        else written_explanation(
+            explanation, record.key.provider, record.key.model, record.answered_by, settings
+        ),
     )
 
 
-def _explanation(
-    record: ExplanationRecord, explanation: Explanation, settings: Settings
+def written_explanation(
+    explanation: Explanation,
+    provider: str,
+    model_id: str,
+    answered_by: str | None,
+    settings: Settings,
 ) -> ExplanationOut:
-    key = record.key
-    is_sample = key.provider == SAMPLE_PROVIDER
+    """Return an explanation and who wrote it; a sample without the marker in each text.
+
+    Args:
+        explanation: The explanation as it is stored.
+        provider: Who was asked.
+        model_id: The model that was asked for.
+        answered_by: Id of the model that answered.
+        settings: Application settings.
+    """
+    is_sample = provider == SAMPLE_PROVIDER
     model = None
     if is_sample:
         explanation = without_markers(explanation)
     else:
-        known = settings.explain.models.get(key.model)
-        model = key.model if known is None else known.name
+        known = settings.explain.models.get(model_id)
+        model = model_id if known is None else known.name
     level, news, adjustment = (
         explanation.invalidation,
         explanation.news,
@@ -521,9 +577,9 @@ def _explanation(
     )
     has_level = level.price is not None and level.name is not None
     return ExplanationOut(
-        provider=key.provider,
+        provider=provider,
         model=model,
-        answered_by=record.answered_by,
+        answered_by=answered_by,
         written_by=written_by_text(model),
         is_sample=is_sample,
         sample_notice=SAMPLE_MARKER if is_sample else None,
@@ -535,20 +591,22 @@ def _explanation(
         invalidation=ExplainedInvalidationOut(
             text=level.text,
             sentence=invalidation_text(level.price, level.name) if has_level else None,
-            level=_level(level.price, level.name) if has_level else None,
+            level=level_response(level.price, level.name) if has_level else None,
         ),
         news=ExplainedNewsOut(
             relevant=news.relevant,
             summary=news.summary,
             claims=[
-                NewsClaimOut(text=claim.text, sources=[_source(item) for item in claim.sources])
+                NewsClaimOut(
+                    text=claim.text, sources=[source_response(item) for item in claim.sources]
+                )
                 for claim in news.claims
             ],
         ),
         news_adjustment=NewsAdjustmentOut(
             points=adjustment.points,
             reason=adjustment.reason,
-            source=None if adjustment.source is None else _source(adjustment.source),
+            source=None if adjustment.source is None else source_response(adjustment.source),
         ),
         ratings=AdjustedRatingsOut(
             **{
@@ -582,7 +640,8 @@ def outlook_response(outlook: Outlook, sentence: str) -> OutlookOut:
     )
 
 
-def _source(item: NewsSource) -> NewsSourceOut:
+def source_response(item: NewsSource) -> NewsSourceOut:
+    """Return a news item that a statement relies on."""
     return NewsSourceOut(headline=item.headline, source=item.source, date=item.date, link=item.link)
 
 

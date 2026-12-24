@@ -110,9 +110,10 @@ def build_check_input(
         settings: Application settings.
         history: Earlier log entries of the stock, the newest first.
         market_date: The date of the market conditions.
-        news_gap: The older news that is missing or incomplete; None if there is none.
+        news_gap: What may be missing in the news; None if nothing is.
     """
     reactions = list(reactions)
+    gap = news_gap or NewsGap()
     more = {
         CHECK: {
             "as_of": scan.scan_date.isoformat(),
@@ -122,7 +123,10 @@ def build_check_input(
             else row.quality.fetched_at.date().isoformat(),
             "news_days": settings.check.news_days,
             "news_items_left_out": news.left_out,
-            "news_complete_from": None if news_gap is None else news_gap.complete_from.isoformat(),
+            "news_incomplete_days": [day.isoformat() for day in gap.incomplete_days],
+            "news_complete_from": None
+            if gap.complete_from is None
+            else gap.complete_from.isoformat(),
         },
         REACTIONS: {
             "benchmark": settings.universe.benchmark,

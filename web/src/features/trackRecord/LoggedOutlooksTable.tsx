@@ -4,6 +4,7 @@ import { Link } from "react-router"
 import { useLatestScan, useLoggedOutlooks } from "@/api/queries"
 import type { LoggedOutlook } from "@/api/types"
 import { SCANNER } from "@/app/sections"
+import { LogSourceTag } from "@/components/LogSourceTag"
 import { NotCountedTag } from "@/components/NotCountedTag"
 import { OutlookBaseRate } from "@/components/OutlookBaseRate"
 import {
@@ -120,6 +121,7 @@ function Row({ item, isInScan }: { item: LoggedOutlook; isInScan: boolean }) {
       <td className={CELL}>
         <span className="flex items-center gap-x-1.5 max-[1500px]:flex-wrap min-[1500px]:whitespace-nowrap">
           {item.model}
+          <LogSourceTag source={item.source} />
           {notCounted && <NotCountedTag notCounted={notCounted} />}
         </span>
       </td>

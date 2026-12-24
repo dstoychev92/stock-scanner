@@ -1,5 +1,6 @@
 """The endpoints. Each request opens the database it needs in its own thread."""
 
+from collections.abc import Callable
 from contextlib import closing
 from datetime import date
 from pathlib import Path
@@ -8,10 +9,12 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from stock_scanner.about import app_version
-from stock_scanner.api import convert, convert_history
+from stock_scanner.api import convert, convert_check, convert_history
 from stock_scanner.api.schemas import (
     BacktestResponse,
     ChartResponse,
+    CheckRequest,
+    CheckResponse,
     CompanyStatusResponse,
     ErrorResponse,
     ExplanationResponse,
@@ -24,9 +27,17 @@ from stock_scanner.api.schemas import (
     ScanRunRequest,
     ScanStatusResponse,
     StockHistoryResponse,
+    StoredCheckResponse,
     TrackRecordResponse,
 )
 from stock_scanner.charts import price_chart
+from stock_scanner.check.run import (
+    CheckError,
+    CheckSources,
+    UnknownTickerError,
+    check_stock,
+    stored_check,
+)
 from stock_scanner.company.overview import figures_coverage
 from stock_scanner.company.refresh import utc_now
 from stock_scanner.config import ChartRangeId, Settings
@@ -49,13 +60,19 @@ _NOT_FOUND = {404: {"model": ErrorResponse}}
 _NO_SCAN = "No scan is stored yet."
 
 
-def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIRouter:
+def api_router(
+    settings: Settings,
+    job: PipelineJob,
+    universe_dir: Path,
+    check_sources: Callable[[], CheckSources],
+) -> APIRouter:
     """Return the endpoints under `/api`.
 
     Args:
         settings: Application settings.
         job: The runner of the daily pipeline.
         universe_dir: Folder with the member lists.
+        check_sources: Creates what a check on demand gets its data and texts from.
     """
     router = APIRouter(prefix="/api")
     calendar = MarketCalendar(settings.market)
@@ -168,6 +185,32 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
             )
         return convert.explanation_response(name, run.scan_date, record, settings)
 
+    @router.get("/stocks/{ticker}/check")
+    def newest_check(ticker: str) -> StoredCheckResponse:
+        """Return the newest stored check of a stock, or that there is none. Downloads nothing."""
+        name = canonical_ticker(ticker)
+        return convert_check.stored_check_response(name, stored_check(name, settings), settings)
+
+    # The body is required: a page of another origin cannot send JSON here without being asked
+    # for permission first, so it cannot start a check, which may cost money.
+    @router.post("/stocks/{ticker}/check", responses={**_NOT_FOUND, 409: {"model": ErrorResponse}})
+    def run_check(ticker: str, request: CheckRequest) -> CheckResponse:
+        """Check a stock now, or return its stored check if that is recent."""
+        try:
+            result = check_stock(
+                ticker,
+                settings,
+                check_sources(),
+                refresh=request.refresh,
+                now=utc_now,
+                directory=universe_dir,
+            )
+        except UnknownTickerError as error:
+            raise HTTPException(404, str(error)) from error
+        except CheckError as error:
+            raise HTTPException(409, str(error)) from error
+        return convert_check.check_response(result, settings)
+
     @router.get("/stocks/{ticker}/history", responses=_NOT_FOUND)
     def history_of_stock(
         ticker: str, limit: Annotated[int, Query(ge=1, le=shown.max_items)] = shown.entries
@@ -176,7 +219,8 @@ def api_router(settings: Settings, job: PipelineJob, universe_dir: Path) -> APIR
         name = canonical_ticker(ticker)
         with closing(HistoryStore(settings.storage.app_db)) as store:
             history = stock_history(store.entries(name), store.outcomes(name), settings, calendar)
-        if not history and not in_latest_scan(name):
+        is_known = history or in_latest_scan(name) or stored_check(name, settings) is not None
+        if not is_known:
             raise HTTPException(404, f"{name} is neither in the latest scan nor in the log.")
         return convert_history.stock_history_response(name, history, limit, settings)
 

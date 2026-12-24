@@ -11,7 +11,12 @@ import {
   ok,
   renderWithApi,
 } from "@/test/fakeApi"
-import { ENTRY, fakeHistory, SAMPLE_OUTLOOK } from "@/test/fakeTrackRecord"
+import {
+  ENTRY,
+  fakeHistory,
+  FROM_A_CHECK,
+  SAMPLE_OUTLOOK,
+} from "@/test/fakeTrackRecord"
 
 import { HistorySection } from "./HistorySection"
 
@@ -59,6 +64,14 @@ it("marks a sample, and leaves out an adjustment of zero", async () => {
     within(entry as HTMLElement).getByRole("button", { name: "SAMPLE" })
   ).toBeVisible()
   expect(entry).not.toHaveTextContent("news")
+})
+
+it("marks what a check on demand logged, and nothing else", async () => {
+  const [checked, scanned] = await open(
+    fakeHistory("AAA", [{ ...ENTRY, id: 2, source: FROM_A_CHECK }, ENTRY])
+  )
+  expect(checked).toHaveTextContent("CHECK")
+  expect(scanned).not.toHaveTextContent("CHECK")
 })
 
 it("shows entries without an outlook or a rating, and how many there are", async () => {

@@ -134,15 +134,25 @@ class FinnhubProvider:
         one answer covers less than a week. An answer of at least `news_full_answer` items counts
         as cut off. That is less than the most that Finnhub sends, because cut-off answers were
         seen with slightly fewer. After such an answer the older days are asked for, beginning
-        with the day of the oldest item, because that day can be incomplete. What was received is
-        kept if that fails or comes to its limit: more items on one day than an answer holds, or
+        with the day of the oldest item, because that day can be incomplete. If one day alone
+        fills an answer, its older items cannot be had; it is reported and the walk goes on with
+        the day before. What was received is kept if a later request fails or after
         `news_max_calls` answers.
         """
         full_answer = self._settings.news_full_answer
         items: dict[int, NewsItem] = {}
+        full_days: list[date] = []
         reason = None
         last_day = end
-        for _ in range(self._settings.news_max_calls):
+        calls = 0
+        while last_day >= start:
+            if calls == self._settings.news_max_calls:
+                reason = (
+                    "the source cuts long answers off, and there is more news than "
+                    f"{calls} answers hold"
+                )
+                break
+            calls += 1
             try:
                 answer = self._news(ticker, start, last_day)
             except CompanyDataError as error:
@@ -154,25 +164,19 @@ class FinnhubProvider:
             if len(answer) < full_answer:
                 break
             oldest_day = min(item.published_at for item in answer).date()
-            if oldest_day < start:
-                break
             if oldest_day >= last_day:
-                reason = (
-                    "the source cuts long answers off, and one day alone has more news than an "
-                    "answer holds"
-                )
-                break
+                full_days.append(last_day)
+                oldest_day = last_day - timedelta(days=1)
             last_day = oldest_day
-        else:
-            reason = (
-                "the source cuts long answers off, and there is more news than "
-                f"{self._settings.news_max_calls} answers hold"
-            )
         newest_first = sorted(items.values(), key=lambda item: item.published_at, reverse=True)
-        if reason is None:
+        if reason is None and not full_days:
             return CompanyNews(newest_first)
-        gap = NewsGap(newest_first[-1].published_at, reason)
-        logger.warning("%s: no complete news before %s, %s", ticker, gap.complete_from, reason)
+        gap = NewsGap(
+            incomplete_days=tuple(sorted(full_days)),
+            complete_from=None if reason is None else newest_first[-1].published_at,
+            reason=reason,
+        )
+        logger.warning("%s: the news is incomplete, %s", ticker, gap)
         return CompanyNews(newest_first, gap)
 
     def _news(self, ticker: str, start: date, end: date) -> list[NewsItem]:
