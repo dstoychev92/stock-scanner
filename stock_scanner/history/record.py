@@ -1,10 +1,12 @@
 """Writes the history log: an entry for every top stock of a scan and every tracked stock."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 
 from stock_scanner.company.enrich import select_top_stocks
+from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.refresh import Clock, utc_now
 from stock_scanner.config import Settings
 from stock_scanner.explain.base_rate import BaseRate
@@ -144,57 +146,43 @@ class _EntryBuilder:
             # Only a stock that is in the log is tracked, so there is an entry.
             last = self._store.entries(ticker)[0]
             stock = ExcludedStock(ticker, last.name, last.sector, None, [NOT_IN_SCAN])
-        return self._entry(
-            stock, top_group, exclusion_reasons=tuple(stock.reasons), headlines=(), explanation=None
+        return LogEntry(
+            ticker=stock.ticker,
+            name=stock.name,
+            sector=stock.sector,
+            close=stock.close,
+            ratings={},
+            quality=None,
+            adjustment=None,
+            group_scores={},
+            signals=(),
+            exclusion_reasons=tuple(stock.reasons),
+            invalidation=None,
+            headlines=(),
+            explanation=None,
+            **self._about_the_run(top_group),
         )
 
     def _rated(self, row: ScanRow, top_group: bool) -> LogEntry:
         written = self._explanation(row)
-        points = None if written is None else written.explanation.news_adjustment.points
-        level = invalidation_level(row.close, row.signals, row.details, self._settings.signals)
-        return self._entry(
+        return rated_entry(
             row,
-            top_group,
-            ratings={
-                variant: LoggedRating(
-                    timing=rating.timing, base=rating.buy, final=_final(rating.buy, points)
-                )
-                for variant, rating in row.ratings.items()
-            },
-            quality=None if row.quality is None else row.quality.quality.rating,
-            adjustment=points,
-            group_scores=row.group_scores,
-            signals=tuple(row.signals),
-            invalidation=None if level is None else LoggedLevel(level.price, level.source),
-            headlines=self._headlines(row.ticker, written) if top_group or written else (),
+            self._settings,
             explanation=None if written is None else _logged_explanation(written),
+            headlines=self._headlines(row.ticker, written) if top_group or written else (),
+            **self._about_the_run(top_group),
         )
 
-    def _entry(self, stock: ScanRow | ExcludedStock, top_group: bool, **values: object) -> LogEntry:
-        """Return an entry with what every entry has, and the given values."""
-        return LogEntry(
-            **{
-                "logged_at": self._moment,
-                "scan_date": self._scan.scan_date,
-                "ticker": stock.ticker,
-                "source": self._source,
-                "track": self._track,
-                "run_id": self._run_id,
-                "top_group": top_group,
-                "name": stock.name,
-                "sector": stock.sector,
-                "close": stock.close,
-                "ratings": {},
-                "quality": None,
-                "adjustment": None,
-                "group_scores": {},
-                "signals": (),
-                "exclusion_reasons": (),
-                "invalidation": None,
-                "market_score": self._scan.market.score,
-                **values,
-            }
-        )
+    def _about_the_run(self, top_group: bool) -> dict[str, object]:
+        return {
+            "logged_at": self._moment,
+            "scan_date": self._scan.scan_date,
+            "source": self._source,
+            "track": self._track,
+            "run_id": self._run_id,
+            "top_group": top_group,
+            "market_score": self._scan.market.score,
+        }
 
     def _explanation(self, row: ScanRow) -> ExplanationRecord | None:
         """Return the stored explanation of this assessment; None if there is none.
@@ -216,10 +204,57 @@ class _EntryBuilder:
         """Return the news items under the ids that the explanation knows them by."""
         known_by = self._moment if written is None else written.created_at
         news = self._companies.news(ticker, self._settings.explain.max_news, known_by)
-        return tuple(
-            Headline(item_id, item.published_at, item.headline, item.source, item.link)
-            for item_id, item in numbered_news(news, self._scan.scan_date, self._settings).items()
-        )
+        return logged_headlines(numbered_news(news, self._scan.scan_date, self._settings))
+
+
+def rated_entry(
+    row: ScanRow,
+    settings: Settings,
+    *,
+    explanation: LoggedExplanation | None,
+    headlines: tuple[Headline, ...],
+    **values: object,
+) -> LogEntry:
+    """Return the entry of a rated stock.
+
+    Args:
+        row: The stock as it was rated.
+        settings: Application settings.
+        explanation: What was written about it; None if nothing was.
+        headlines: The news items that were there.
+        values: The other fields of `LogEntry`, those about the run and not about the stock.
+    """
+    points = None if explanation is None else explanation.content.news_adjustment.points
+    level = invalidation_level(row.close, row.signals, row.details, settings.signals)
+    return LogEntry(
+        ticker=row.ticker,
+        name=row.name,
+        sector=row.sector,
+        close=row.close,
+        ratings={
+            variant: LoggedRating(
+                timing=rating.timing, base=rating.buy, final=_final(rating.buy, points)
+            )
+            for variant, rating in row.ratings.items()
+        },
+        quality=None if row.quality is None else row.quality.quality.rating,
+        adjustment=points,
+        group_scores=row.group_scores,
+        signals=tuple(row.signals),
+        exclusion_reasons=(),
+        invalidation=None if level is None else LoggedLevel(level.price, level.source),
+        headlines=headlines,
+        explanation=explanation,
+        **values,
+    )
+
+
+def logged_headlines(items: Mapping[str, NewsItem]) -> tuple[Headline, ...]:
+    """Return news items by id as an entry holds them."""
+    return tuple(
+        Headline(item_id, item.published_at, item.headline, item.source, item.link)
+        for item_id, item in items.items()
+    )
 
 
 def _final(base: float, points: int | None) -> float:

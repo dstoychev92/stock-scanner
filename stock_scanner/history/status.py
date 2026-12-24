@@ -35,7 +35,7 @@ class HistoryStatus:
 
     Attributes:
         entries: Number of entries.
-        scan_date: The newest scan date in it; None if it is empty.
+        scan_date: The newest scan date that a daily run logged; None if there is none.
         top: Top stocks on that date.
         tracked: Other stocks that are tracked on that date.
         late_outlooks: Outlooks of AI models that do not count because they were logged late.
@@ -54,7 +54,7 @@ def history_status(
     store: HistoryStore, settings: Settings, calendar: MarketCalendar
 ) -> HistoryStatus:
     """Return the state of the log of the main track."""
-    day = store.latest_scan_date()
+    day = store.latest_scan_date(LogSource.DAILY_RUN)
     top, tracked = 0, 0
     if day is not None:
         newest = store.newest_entries(day, LogSource.DAILY_RUN, Track.MAIN)

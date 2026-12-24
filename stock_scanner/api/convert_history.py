@@ -268,7 +268,7 @@ def _entry(past: PastAssessment, settings: Settings) -> HistoryEntryOut:
         id=entry.id,
         scan_date=entry.scan_date,
         logged_at=entry.logged_at,
-        group=group_text(top_group=entry.top_group),
+        group=group_text(entry),
         close=entry.close,
         ratings=LoggedRatingsOut(**ratings) if ratings else None,
         timing_only=entry.timing_only,

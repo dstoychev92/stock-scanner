@@ -173,8 +173,10 @@ def test_commands_with_samples(scanned: Settings, capsys: pytest.CaptureFixture[
     output = capsys.readouterr().out
     assert "Provider:      sample" in output
     assert "2.00 USD in and 10.00 USD out per million tokens" in output
-    assert "Cost today:    0.0000 USD of at most 2.0000 USD" in output
+    assert "explanations 0.0000 USD of at most 2.0000 USD" in output
+    assert "checks       0.0000 USD of at most 1.0000 USD" in output
     assert "written    3, failed   0" in output
+    assert "Checks per day: none stored" in output
 
 
 def test_show_a_claude_explanation_and_a_later_failure(

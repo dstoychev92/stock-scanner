@@ -2,7 +2,8 @@
 
 Unlike the price cache, this file cannot be rebuilt by downloading again. `AppStore` holds
 the scans and backtests; in the same file, the company data belongs to `CompanyStore`, the
-written explanations to `ExplanationStore` and the history log to `HistoryStore`.
+written explanations to `ExplanationStore`, the checks on demand to `CheckStore` and the history
+log to `HistoryStore`.
 """
 
 import json
@@ -304,6 +305,52 @@ WHEN EXISTS (
         OR (ticker = NEW.ticker AND scan_date = NEW.scan_date AND horizon = NEW.horizon)
 )
 BEGIN SELECT RAISE(ABORT, 'outcomes are append-only'); END;
+""",
+    # Checks on demand (`CheckStore`), and their entries in the history log. `result` is what code
+    # found out, `answer` what was written about it. No model is asked about a stock without a
+    # rating: such a row has only a result. In a log entry of a check, `explanation_id` is the
+    # number of a row in `checks`: the column cannot stay empty beside an explanation, and
+    # changing that would mean writing every old row of the log again.
+    """
+CREATE TABLE checks (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    as_of TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    result TEXT NOT NULL,
+    provider TEXT,
+    model TEXT,
+    effort TEXT,
+    answered_by TEXT,
+    prompt_version TEXT,
+    fingerprint TEXT,
+    input TEXT,
+    answer TEXT,
+    failure TEXT,
+    attempts INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL NOT NULL,
+    CHECK (answer IS NULL OR failure IS NULL),
+    CHECK ((provider IS NULL) = (answer IS NULL AND failure IS NULL)),
+    CHECK ((provider IS NULL) = (fingerprint IS NULL)),
+    CHECK ((provider IS NULL) = (input IS NULL))
+);
+
+CREATE INDEX checks_by_stock ON checks (ticker, id);
+
+CREATE TRIGGER checks_no_update BEFORE UPDATE ON checks
+BEGIN SELECT RAISE(ABORT, 'checks are append-only'); END;
+
+CREATE TRIGGER checks_no_delete BEFORE DELETE ON checks
+BEGIN SELECT RAISE(ABORT, 'checks are append-only'); END;
+
+CREATE TRIGGER checks_no_replace BEFORE INSERT ON checks
+WHEN EXISTS (SELECT 1 FROM checks WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'checks are append-only'); END;
+
+ALTER TABLE history_log ADD COLUMN check_parts TEXT;
+ALTER TABLE history_log ADD COLUMN check_reactions TEXT;
 """,
 ]
 

@@ -294,6 +294,20 @@ name = "Claude Opus 5.6"
 input_price = 4.00
 output_price = 20.00
 
+# The check of any one stock on demand. Who writes it is set in [explain].
+[check]
+news_days = 14               # calendar days that the news goes back
+max_news = 40                # news items that the model is given; every news day keeps its newest ones
+reaction_sessions = 3        # the price reaction after the news session: over this many sessions
+volume_sessions = 20         # the volume is compared with the mean of this many sessions before
+cache_hours = 4              # a check is shown again for this long, until the next session closes
+max_cost_per_day_usd = 1.0   # no new check once those of a day (UTC) have cost this much
+max_sessions_behind = 5      # a stock whose newest price is older than this gets no rating
+price_attempts = 2           # tries of a price download; [prices.retry] would let the user wait long
+# Bars per stock that are read to rank the relative strength: more than the universe filters
+# need, because a stock can have missing sessions.
+peer_history_sessions = 500
+
 # The history log: every day's top stocks, what the app said about them, and what the price
 # did afterwards, after each of the [backtest] horizons.
 [history]
@@ -313,7 +327,8 @@ late_after_sessions = 1
 
 [storage]
 price_db = "data/prices.sqlite"   # can be rebuilt by downloading again
-app_db = "data/app.sqlite"        # scans, backtests, company data, explanations, history log; cannot be rebuilt, only ever added to
+app_db = "data/app.sqlite"        # scans, backtests, company data, explanations, checks, history log; cannot be rebuilt, only ever added to
+lock_dir = "data/locks"           # empty files that keep a scan and a check apart
 
 [logging]
 level = "INFO"
