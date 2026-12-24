@@ -38,8 +38,8 @@ Python 3.11+ with pandas and numpy for all calculation, SQLite for the local
 cache and the app's records, and a thin local FastAPI layer. The screens are a
 React + TypeScript app in `web/` (Vite, Tailwind, shadcn/ui). pytest and ruff
 on the Python side, Vitest, ESLint and Prettier on the web side. Daily prices
-from yfinance; news, earnings dates and fundamentals from Finnhub; explanations
-from the Anthropic API. API keys go in a local `.env` file that is never
+and company profiles from yfinance; news, earnings dates and fundamentals from
+Finnhub; explanations from the Anthropic API. API keys go in a local `.env` file that is never
 committed.
 
 ## Running the app
