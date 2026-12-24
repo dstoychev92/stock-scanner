@@ -3,6 +3,7 @@
 Failures are kept too, because a request without a usable answer also costs money.
 """
 
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -75,11 +76,13 @@ class ExplanationSummary:
         state: `written` if there is any explanation, else `failed`.
         provider: Who wrote it, or was asked for it.
         points: The news adjustment; None after a failure.
+        created_at: When it was asked for.
     """
 
     state: ExplanationState
     provider: str
     points: int | None
+    created_at: datetime
 
 
 class ExplanationStore:
@@ -145,20 +148,12 @@ class ExplanationStore:
         stock without any. One query, which does not load the documents.
         """
         rows = self._connection.execute(
-            "SELECT ticker, provider, failure IS NOT NULL AS failed,"
+            "SELECT ticker, provider, created_at, failure IS NOT NULL AS failed,"
             " json_extract(explanation, '$.news_adjustment.points') AS points"
             " FROM explanations WHERE scan_date = ? ORDER BY failed DESC, id",
             (scan_date.isoformat(),),
         )
-        # Of several rows of a stock, the last one stays.
-        return {
-            row["ticker"]: ExplanationSummary(
-                ExplanationState.FAILED if row["failed"] else ExplanationState.WRITTEN,
-                row["provider"],
-                row["points"],
-            )
-            for row in rows
-        }
+        return to_summaries(rows)
 
     def cost_of_day(self, day: date) -> float:
         """Return what all requests of a day (UTC) cost in USD."""
@@ -173,6 +168,19 @@ class ExplanationStore:
             f"SELECT * FROM explanations WHERE {condition} ORDER BY id DESC LIMIT 1", values
         ).fetchone()
         return None if row is None else _to_record(row)
+
+
+def to_summaries(rows: Iterable[Row]) -> dict[str, ExplanationSummary]:
+    """Return the summary by ticker; of several rows of a stock, the last one stays."""
+    return {
+        row["ticker"]: ExplanationSummary(
+            ExplanationState.FAILED if row["failed"] else ExplanationState.WRITTEN,
+            row["provider"],
+            row["points"],
+            datetime.fromisoformat(row["created_at"]),
+        )
+        for row in rows
+    }
 
 
 def _to_record(row: Row) -> ExplanationRecord:

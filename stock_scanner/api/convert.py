@@ -16,7 +16,9 @@ from stock_scanner.api.schemas import (
     ChartRangeInfo,
     ChartResponse,
     CheckInfo,
+    CompanyFactOut,
     CompanyFigureInfo,
+    CompanyResponse,
     CompanyStatusResponse,
     DescribedName,
     DetailInfo,
@@ -35,6 +37,7 @@ from stock_scanner.api.schemas import (
     InvalidationInfo,
     InvalidationLevelOut,
     LevelsOut,
+    LogSourceOut,
     MarketOut,
     MeasureInfo,
     MetaResponse,
@@ -64,6 +67,7 @@ from stock_scanner.api.schemas import (
     ValidationOut,
     VariantInfo,
 )
+from stock_scanner.assessment import Assessment
 from stock_scanner.backtest.regimes import regime_of_day
 from stock_scanner.backtest.result import (
     BacktestDefinition,
@@ -111,7 +115,15 @@ from stock_scanner.check.texts import (
 from stock_scanner.company.figures import FIGURES, SCOPE_NAMES
 from stock_scanner.company.overview import FiguresCoverage
 from stock_scanner.company.provider import NewsItem
-from stock_scanner.company.texts import figures_notice
+from stock_scanner.company.summary import company_facts, summary_text
+from stock_scanner.company.texts import (
+    COMPANY_TITLE,
+    NO_DESCRIPTION_TEXT,
+    PROFILE_SOURCE_TEXT,
+    UNKNOWN_FACT_TEXT,
+    figures_notice,
+    no_profile_text,
+)
 from stock_scanner.config import ChartRangeId, RatingColorSettings, Settings
 from stock_scanner.explain.explanation import (
     Explanation,
@@ -142,6 +154,8 @@ from stock_scanner.explain.texts import (
     outlook_text,
     written_by_text,
 )
+from stock_scanner.history.entry import LogSource
+from stock_scanner.history.texts import SOURCE_MARKS, SOURCE_NAMES
 from stock_scanner.invalidation import invalidation_level
 from stock_scanner.jobs import JobStatus
 from stock_scanner.market_conditions import COMPONENT_NAMES, MarketDay, figure_descriptions
@@ -170,7 +184,9 @@ from stock_scanner.scan import (
 from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
 from stock_scanner.signals.engine import detail_descriptions
 from stock_scanner.storage.app_store import ScanRun
-from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationSummary
+from stock_scanner.storage.download_log import FetchFailure
+from stock_scanner.storage.explanation_store import ExplanationSummary
+from stock_scanner.storage.profile_store import StoredProfile
 from stock_scanner.texts import (
     ALL_TIMING_ONLY_TEXT,
     BUY_RATING_NAME,
@@ -205,6 +221,7 @@ def meta_response(settings: Settings) -> MetaResponse:
         invalidation=InvalidationInfo(
             name=INVALIDATION_NAME, description=INVALIDATION_TEXT, none=NO_LEVEL_TEXT
         ),
+        company=COMPANY_TITLE,
         explanation=_explanation_info(settings),
         check=_check_info(),
         news=news_text(settings),
@@ -286,7 +303,7 @@ def scan_response(
 
     Args:
         scan: The scan.
-        explanations: The state of the explanations for its date, by ticker.
+        explanations: The state of the newest assessments for its date, by ticker.
         settings: Application settings.
     """
     ranks = {str(variant): rating_ranks(scan.rows, variant) for variant in TimingVariant}
@@ -512,25 +529,33 @@ def news_response(ticker: str, items: list[NewsItem], total: int) -> NewsRespons
     )
 
 
+def log_source_response(source: LogSource) -> LogSourceOut:
+    """Return what made the app assess a stock."""
+    return LogSourceOut(id=source, name=SOURCE_NAMES[source], mark=SOURCE_MARKS.get(source))
+
+
 def explanation_response(
     ticker: str,
     scan_date: date,
-    record: ExplanationRecord | None,
+    assessment: Assessment | None,
     settings: Settings,
+    *,
+    can_write: bool,
 ) -> ExplanationResponse:
-    """Return the explanation of a stock, or why there is none.
+    """Return the newest assessment of a stock, or why there is none.
 
     Args:
         ticker: Canonical ticker.
-        scan_date: Date of the scan that is explained.
-        record: The newest one with an explanation, else the newest failure; None without any.
+        scan_date: Date of the scan that is shown.
+        assessment: The one to show, or the newest failure; None without any.
         settings: Application settings.
+        can_write: Whether a check of the stock can write one.
     """
-    explanation = None if record is None else record.explanation
-    if record is None:
+    explanation = None if assessment is None else assessment.explanation
+    if assessment is None:
         state, message = ExplanationState.NONE, not_written_text(settings)
     elif explanation is None:
-        state, message = ExplanationState.FAILED, failed_text(record.failure or "")
+        state, message = ExplanationState.FAILED, failed_text(assessment.failure or "")
     else:
         state, message = ExplanationState.WRITTEN, None
     return ExplanationResponse(
@@ -538,11 +563,18 @@ def explanation_response(
         scan_date=scan_date,
         state=state,
         message=message,
-        created_at=None if record is None else record.created_at,
+        source=None if assessment is None else log_source_response(assessment.source),
+        as_of=None if assessment is None else assessment.as_of,
+        created_at=None if assessment is None else assessment.created_at,
+        can_write=can_write,
         explanation=None
-        if record is None or explanation is None
+        if assessment is None or explanation is None
         else written_explanation(
-            explanation, record.key.provider, record.key.model, record.answered_by, settings
+            explanation,
+            assessment.provider,
+            assessment.model,
+            assessment.answered_by,
+            settings,
         ),
     )
 
@@ -643,6 +675,43 @@ def outlook_response(outlook: Outlook, sentence: str) -> OutlookOut:
 def source_response(item: NewsSource) -> NewsSourceOut:
     """Return a news item that a statement relies on."""
     return NewsSourceOut(headline=item.headline, source=item.source, date=item.date, link=item.link)
+
+
+def company_response(
+    ticker: str, stored: StoredProfile | None, failure: FetchFailure | None, settings: Settings
+) -> CompanyResponse:
+    """Return the summary of a company and the facts about it, or that nothing is stored.
+
+    Args:
+        ticker: Canonical ticker.
+        stored: The newest stored profile; None if there is none.
+        failure: The last download, if it failed.
+        settings: Application settings.
+    """
+    rules = settings.company.profile
+    profile = None if stored is None else stored.profile
+    summary = None if profile is None else summary_text(profile.description, rules)
+    message = None
+    if profile is None:
+        message = no_profile_text(None if failure is None else failure.reason)
+    elif summary is None:
+        message = NO_DESCRIPTION_TEXT
+    return CompanyResponse(
+        ticker=ticker,
+        is_stored=profile is not None,
+        name=None if profile is None else profile.name,
+        summary=summary,
+        message=message,
+        facts=[]
+        if profile is None
+        else [
+            CompanyFactOut(**asdict(fact), missing=None if fact.is_known else UNKNOWN_FACT_TEXT)
+            for fact in company_facts(profile, rules)
+        ],
+        website=None if profile is None else profile.link,
+        source=PROFILE_SOURCE_TEXT,
+        fetched_at=None if stored is None else stored.fetched_at,
+    )
 
 
 def company_status_response(

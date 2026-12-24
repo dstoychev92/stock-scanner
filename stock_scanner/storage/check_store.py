@@ -11,7 +11,7 @@ from sqlite3 import Row
 from stock_scanner.check.result import StockCheck, WrittenCheck
 from stock_scanner.explain.provider import NO_USAGE, Usage
 from stock_scanner.storage.app_store import open_app_database
-from stock_scanner.storage.explanation_store import ExplanationKey
+from stock_scanner.storage.explanation_store import ExplanationKey, ExplanationSummary, to_summaries
 from stock_scanner.storage.model_costs import DayTotal, cost_of_day, day_totals
 from stock_scanner.storage.sqlite import insert_rows, moment_text
 
@@ -100,6 +100,35 @@ class CheckStore:
     def newest_record(self, ticker: str) -> CheckRecord | None:
         """Return the newest check of a stock, a failed one included."""
         return self._newest("ticker = :ticker", {"ticker": ticker})
+
+    def newest_written(self, ticker: str, since: date) -> CheckRecord | None:
+        """Return the check of a stock written last, as of a day or later; None if there is none."""
+        return self._newest(
+            "ticker = :ticker AND as_of >= :day AND answer IS NOT NULL",
+            {"ticker": ticker, "day": since.isoformat()},
+        )
+
+    def newest_failure(self, ticker: str, since: date) -> CheckRecord | None:
+        """Return the newest failed try for a stock, as of a day or later; None without any."""
+        return self._newest(
+            "ticker = :ticker AND as_of >= :day AND failure IS NOT NULL",
+            {"ticker": ticker, "day": since.isoformat()},
+        )
+
+    def summaries(self, since: date) -> dict[str, ExplanationSummary]:
+        """Return the summary of the texts of all checks as of a day or later, by ticker.
+
+        Per stock that of the check written last, or of the newest failure if none was written.
+        Checks without a rating asked for no text and are left out. One query, which does not
+        load the documents.
+        """
+        rows = self._connection.execute(
+            "SELECT ticker, provider, created_at, failure IS NOT NULL AS failed,"
+            " json_extract(answer, '$.explanation.news_adjustment.points') AS points"
+            " FROM checks WHERE as_of >= ? AND provider IS NOT NULL ORDER BY failed DESC, id",
+            (since.isoformat(),),
+        )
+        return to_summaries(rows)
 
     def cost_of_day(self, day: date) -> float:
         """Return what all requests of a day (UTC) cost in USD."""

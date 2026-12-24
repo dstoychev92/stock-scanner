@@ -18,7 +18,14 @@ from stock_scanner.backtest.subjects import band_subjects, stock_subjects
 from stock_scanner.backtest.texts import BACKTEST_NOTES, CHECK_SCOPE_NOTE
 from stock_scanner.company.figures import FIGURES as COMPANY_FIGURES
 from stock_scanner.company.finnhub_provider import KEY_NAME
+from stock_scanner.company.profile_provider import CompanyProfile
 from stock_scanner.company.refresh import refresh_figures
+from stock_scanner.company.texts import (
+    NO_DESCRIPTION_TEXT,
+    PROFILE_SOURCE_TEXT,
+    UNKNOWN_FACT_TEXT,
+    no_profile_text,
+)
 from stock_scanner.config import REPO_ROOT, Settings, load_settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.market_conditions import COMPONENTS, FIGURES
@@ -30,8 +37,17 @@ from stock_scanner.signals.definitions import SIGNALS, SignalGroup
 from stock_scanner.signals.engine import DETAIL_COLUMNS
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.storage.profile_store import ProfileStore, StoredProfile
 from stock_scanner.texts import CHANGE_TEXT, NO_FIGURES_TEXT, TIMING_ONLY_TEXT
-from tests.company_helpers import SOUND, FakeCompanyProvider, earnings_on, news_item, with_metrics
+from tests.company_helpers import (
+    MAKER,
+    NOW,
+    SOUND,
+    FakeCompanyProvider,
+    earnings_on,
+    news_item,
+    with_metrics,
+)
 from tests.helpers import FakeProvider, bars_from_closes, scan_bars, tune, with_small_universe
 
 FRIDAY = date(2024, 6, 14)
@@ -476,6 +492,49 @@ def test_news(client: TestClient) -> None:
     assert client.get("/api/stocks/BBB/news").json() == {"ticker": "BBB", "total": 0, "items": []}
     for limit in (0, 501):
         assert client.get(f"/api/stocks/AAA/news?limit={limit}").status_code == 422
+
+
+def test_company_of_a_stock(client: TestClient, small: Settings) -> None:
+    address = "/api/stocks/brk-b/company"
+    nothing = client.get(address).json()
+    assert nothing == {
+        "ticker": "BRK.B",
+        "is_stored": False,
+        "name": None,
+        "summary": None,
+        "message": no_profile_text(None),
+        "facts": [],
+        "website": None,
+        "source": PROFILE_SOURCE_TEXT,
+        "fetched_at": None,
+    }
+    with closing(ProfileStore(small.storage.app_db)) as store:
+        store.add_failure("BRK.B", NOW, "down")
+        assert client.get(address).json()["message"].endswith("failed. Reason: down.")
+        store.add(StoredProfile("BRK.B", NOW, MAKER))
+    body = client.get(address).json()
+    assert (body["is_stored"], body["message"], body["name"]) == (True, None, MAKER.name)
+    assert body["summary"] == "Maker Corp. makes tools. It sells them in the U.S. and Canada."
+    assert (body["website"], body["fetched_at"]) == (MAKER.website, "2026-12-23T12:00:00Z")
+    facts = {fact["id"]: fact for fact in body["facts"]}
+    assert facts["size"] == {
+        "id": "size",
+        "name": "Size by market value",
+        "kind": "usd",
+        "text": "Medium-sized company",
+        "number": 3e9,
+        "missing": None,
+    }
+    assert (facts["employees"]["kind"], facts["employees"]["number"]) == ("count", 1200)
+
+
+def test_company_with_missing_parts(client: TestClient, small: Settings) -> None:
+    with closing(ProfileStore(small.storage.app_db)) as store:
+        store.add(StoredProfile("AAA", NOW, CompanyProfile(website="javascript:alert(1)")))
+    body = client.get("/api/stocks/AAA/company").json()
+    assert (body["is_stored"], body["name"], body["website"]) == (True, None, None)
+    assert (body["summary"], body["message"]) == (None, NO_DESCRIPTION_TEXT)
+    assert [fact["missing"] for fact in body["facts"]] == [UNKNOWN_FACT_TEXT] * 5
 
 
 def test_company_status_without_a_key(client: TestClient) -> None:

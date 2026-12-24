@@ -15,6 +15,7 @@ from stock_scanner.api.schemas import (
     ChartResponse,
     CheckRequest,
     CheckResponse,
+    CompanyResponse,
     CompanyStatusResponse,
     ErrorResponse,
     ExplanationResponse,
@@ -29,6 +30,11 @@ from stock_scanner.api.schemas import (
     StockHistoryResponse,
     StoredCheckResponse,
     TrackRecordResponse,
+)
+from stock_scanner.assessment import (
+    assessment_summaries,
+    can_be_written,
+    newest_assessment,
 )
 from stock_scanner.charts import price_chart
 from stock_scanner.check.run import (
@@ -49,9 +55,11 @@ from stock_scanner.pipeline import company_key_problem
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.check_store import CheckStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.storage.profile_store import ProfileStore
 from stock_scanner.track_record.outlooks import logged_outlooks
 from stock_scanner.track_record.record import track_record
 from stock_scanner.universe import canonical_ticker, preset_members
@@ -79,9 +87,12 @@ def api_router(
     shown = settings.app.history
 
     def scan_response(scan: ScanResult) -> ScanResponse:
-        with closing(ExplanationStore(settings.storage.app_db)) as store:
-            explanations = store.summaries(scan.scan_date)
-        return convert.scan_response(scan, explanations, settings)
+        with (
+            closing(ExplanationStore(settings.storage.app_db)) as explanations,
+            closing(CheckStore(settings.storage.app_db)) as checks,
+        ):
+            summaries = assessment_summaries(scan.scan_date, explanations, checks)
+        return convert.scan_response(scan, summaries, settings)
 
     def in_latest_scan(ticker: str) -> bool:
         with closing(AppStore(settings.storage.app_db)) as store:
@@ -157,6 +168,14 @@ def api_router(
             raise HTTPException(404, f"No prices are cached for {name}.")
         return convert.chart_response(name, chart_range, price_chart(bars, chart_range, settings))
 
+    @router.get("/stocks/{ticker}/company")
+    def stock_company(ticker: str) -> CompanyResponse:
+        """Return what a company does, from its stored profile, or that there is none."""
+        name = canonical_ticker(ticker)
+        with closing(ProfileStore(settings.storage.app_db)) as store:
+            stored, failure = store.newest(name), store.failures().get(name)
+        return convert.company_response(name, stored, failure, settings)
+
     @router.get("/stocks/{ticker}/news")
     def stock_news(
         ticker: str,
@@ -171,19 +190,30 @@ def api_router(
 
     @router.get("/stocks/{ticker}/explanation", responses=_NOT_FOUND)
     def stock_explanation(ticker: str, scan_date: date | None = None) -> ExplanationResponse:
-        """Return the explanation of a stock for a scan date, by default that of the latest scan."""
+        """Return the newest assessment of a stock for a scan date, by default of the latest scan.
+
+        The explanation of the daily run or that of a later check on demand. Writes nothing.
+        """
         name = canonical_ticker(ticker)
         with closing(AppStore(settings.storage.app_db)) as scans:
             run = scans.find_run(scan_date)
             if run is None:
                 raise HTTPException(404, _no_scan_of(scan_date) if scan_date else _NO_SCAN)
-            if not scans.has_stock(run.id, name):
-                raise HTTPException(404, f"{name} is not in the scan of {run.scan_date}.")
-        with closing(ExplanationStore(settings.storage.app_db)) as store:
-            record = store.newest_explanation(name, run.scan_date) or store.newest_record(
-                name, run.scan_date
-            )
-        return convert.explanation_response(name, run.scan_date, record, settings)
+            is_rated = scans.is_rated(run.id, name)
+        if is_rated is None:
+            raise HTTPException(404, f"{name} is not in the scan of {run.scan_date}.")
+        with (
+            closing(ExplanationStore(settings.storage.app_db)) as explanations,
+            closing(CheckStore(settings.storage.app_db)) as checks,
+        ):
+            assessment = newest_assessment(name, run.scan_date, explanations, checks)
+        return convert.explanation_response(
+            name,
+            run.scan_date,
+            assessment,
+            settings,
+            can_write=can_be_written(settings, is_rated=is_rated),
+        )
 
     @router.get("/stocks/{ticker}/check")
     def newest_check(ticker: str) -> StoredCheckResponse:

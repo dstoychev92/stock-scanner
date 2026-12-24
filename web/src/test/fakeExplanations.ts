@@ -106,7 +106,10 @@ export function written(
     scan_date: "2026-12-21",
     state: "written",
     message: null,
+    source: { id: "daily_run", name: "From a daily run", mark: null },
+    as_of: "2026-12-21",
     created_at: "2026-12-23T14:50:00Z",
+    can_write: true,
     explanation,
   }
 }
@@ -117,11 +120,14 @@ function answerFor({ ticker, explanation }: ScanRow): ExplanationAnswer {
     return written(ticker, explanation.is_sample ? SAMPLE : BY_THE_MODEL)
   }
   const isFailed = explanation !== null
+  const answer = written(ticker, SAMPLE)
   return {
-    ...written(ticker, SAMPLE),
+    ...answer,
     state: isFailed ? "failed" : "none",
     message: isFailed ? "It could not be written: declined." : "Only the top.",
-    created_at: isFailed ? "2026-12-23T14:50:00Z" : null,
+    source: isFailed ? answer.source : null,
+    as_of: isFailed ? answer.as_of : null,
+    created_at: isFailed ? answer.created_at : null,
     explanation: null,
   }
 }
