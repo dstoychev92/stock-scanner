@@ -3,10 +3,10 @@ import { useState } from "react"
 import { useNews } from "@/api/queries"
 import type { Explanation, Meta, News } from "@/api/types"
 import { Button } from "@/components/ui/button"
-import { formatCount, formatLocalTime } from "@/lib/format"
+import { formatCount } from "@/lib/format"
 
 import { ExplainedText } from "./ExplainedText"
-import { NewsLink } from "./NewsLink"
+import { NewsItemLines } from "./NewsItemLines"
 import { NewsSourceLine } from "./NewsSourceLine"
 
 interface NewsSectionProps {
@@ -96,19 +96,7 @@ function Items({ news, meta, onMore }: ItemsProps) {
             key={`${item.published_at} ${item.link ?? item.headline}`}
             className="py-1"
           >
-            <p>
-              <NewsLink
-                headline={item.headline}
-                link={item.link}
-                title={item.summary}
-              />
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {item.source} ·{" "}
-              <time dateTime={item.published_at} className="tabular-nums">
-                {formatLocalTime(item.published_at)}
-              </time>
-            </p>
+            <NewsItemLines item={item} title={item.summary} />
           </li>
         ))}
       </ul>
