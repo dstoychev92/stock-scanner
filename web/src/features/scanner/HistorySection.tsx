@@ -1,5 +1,6 @@
 import { useStockHistory } from "@/api/queries"
 import type { HistoryEntry, Meta } from "@/api/types"
+import { LogSourceTag } from "@/components/LogSourceTag"
 import { NotCountedTag } from "@/components/NotCountedTag"
 import { OutlookBaseRate } from "@/components/OutlookBaseRate"
 import { RatingChip } from "@/components/RatingChip"
@@ -70,6 +71,7 @@ function Entry({ entry, meta }: { entry: HistoryEntry; meta: Meta }) {
             {formatLocalTime(entry.logged_at)}
           </time>
         </span>
+        <LogSourceTag source={entry.source} />
       </p>
       {entry.not_rated.map((reason) => (
         <p key={reason}>Not rated: {reason}</p>

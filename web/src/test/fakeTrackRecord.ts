@@ -5,6 +5,7 @@ import type {
   HistoryEntry,
   LoggedOutlook,
   LoggedOutlooks,
+  LogSource,
   MissingFigures,
   OutlookCounts,
   StockHistory,
@@ -189,6 +190,13 @@ export const SCORED: TrackRecord = {
   },
 }
 
+const FROM_A_RUN: LogSource = { id: "daily_run", name: "A run", mark: null }
+export const FROM_A_CHECK: LogSource = {
+  id: "check_on_demand",
+  name: "From a check on demand",
+  mark: "CHECK",
+}
+
 /** An outlook of an AI model that is not decided yet. */
 export const OUTLOOK: LoggedOutlook = {
   id: 1,
@@ -196,6 +204,7 @@ export const OUTLOOK: LoggedOutlook = {
   logged_at: "2026-12-21T22:00:00Z",
   ticker: "AAA",
   name: "Alpha Works",
+  source: FROM_A_RUN,
   model: "Model A",
   is_sample: false,
   outlook: {
@@ -239,6 +248,7 @@ export const ENTRY: HistoryEntry = {
   scan_date: "2026-12-14",
   logged_at: "2026-12-14T22:00:00Z",
   group: "top stock",
+  source: FROM_A_RUN,
   close: 44.02,
   ratings: {
     all_groups: { base: 66.8, final: 56.8, color: "rgb(1, 2, 3)" },

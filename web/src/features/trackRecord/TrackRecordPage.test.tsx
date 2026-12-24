@@ -15,6 +15,7 @@ import {
 import { STOCKS } from "@/test/fakeStocks"
 import {
   fakeOutlooks,
+  FROM_A_CHECK,
   NOTHING_SCORED,
   OUTLOOK,
   SAMPLE_OUTLOOK,
@@ -273,6 +274,15 @@ describe("the logged outlooks", () => {
       ["Model A", "will stay unknown, the prices end"],
     ])
     expect(screen.getByText("The newest 4 of 120 outlooks.")).toBeVisible()
+  })
+
+  it("are marked if they come from a check on demand", async () => {
+    const items = [{ ...OUTLOOK, id: 2, source: FROM_A_CHECK }, OUTLOOK]
+    await open(NOTHING_SCORED, "", items)
+    expect((await cells()).map((row) => row[2])).toEqual([
+      "Model ACHECK",
+      "Model A",
+    ])
   })
 
   it("lead to the stock if it is in the latest scan", async () => {
