@@ -5,6 +5,10 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+# How long a write waits for that of another connection before it fails. Every write is short, but
+# a check on demand and the download of company profiles write side by side.
+_BUSY_TIMEOUT_SECONDS = 5.0
+
 
 class DatabaseVersionError(Exception):
     """The database was written by a newer version of the application."""
@@ -23,7 +27,7 @@ def open_database(path: Path, migrations: Sequence[str]) -> sqlite3.Connection:
         DatabaseVersionError: If the file is newer than the last step.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+    connection = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_SECONDS)
     connection.row_factory = sqlite3.Row
     try:
         _migrate(connection, path, migrations)

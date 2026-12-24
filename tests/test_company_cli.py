@@ -6,13 +6,15 @@ import requests
 
 from stock_scanner import api_keys, cli
 from stock_scanner.company import finnhub_provider
-from stock_scanner.company.provider import KeyRefusedError
+from stock_scanner.company.profile_provider import CompanyProfile
+from stock_scanner.company.provider import KeyRefusedError, TemporaryCompanyDataError
 from stock_scanner.company.refresh import refresh_figures, utc_now
 from stock_scanner.config import REPO_ROOT, Settings, load_settings
 from stock_scanner.storage.company_store import CompanyStore
 from tests.company_helpers import (
     SOUND,
     FakeCompanyProvider,
+    FakeProfileProvider,
     earnings_on,
     news_item,
     with_metrics,
@@ -241,3 +243,60 @@ def test_scan_run_downloads_company_data_and_show_prints_it(
     assert cli.main(["scan", "run", "--no-update", "--no-company"]) == 0
     assert "(--no-company)" in capsys.readouterr().out
     assert len(provider.requests) == requests
+
+
+def test_profiles_need_no_key(
+    capsys: pytest.CaptureFixture[str], yahoo_profiles: FakeProfileProvider
+) -> None:
+    yahoo_profiles.fail("DDD", TemporaryCompanyDataError("down"))
+    assert cli.main(["company", "update"]) == 1
+    output = capsys.readouterr().out
+    assert "Not downloaded. FINNHUB_API_KEY is not set" in output
+    profiles = output.split("Company profiles\n")[1]
+    assert "  4/4 tickers\n" in profiles
+    assert "  fetched:         3\n  failed:          1\n" in profiles
+    assert "Failed: DDD, down" in profiles
+    assert [ticker for ticker, _ in yahoo_profiles.requests] == ["AAA", "BBB", "CCC", "DDD"]
+
+    assert cli.main(["company", "status"]) == 0
+    status = capsys.readouterr().out.split("Company profiles:\n")[1]
+    assert "  with a profile:  3\n  description:     3\n  due for update:  1 (missing" in status
+    assert "last one failed: 1\n  DDD          failed 1 times" in status
+
+
+def test_show_prints_the_profile(
+    capsys: pytest.CaptureFixture[str], yahoo_profiles: FakeProfileProvider
+) -> None:
+    yahoo_profiles.profiles = {"FUND": CompanyProfile(name="Fund", sector="Funds")}
+    cli.main(["company", "update", "--tickers", "AAA,FUND"])
+    capsys.readouterr()
+    assert cli.main(["company", "show", "--tickers", "AAA,FUND,BBB"]) == 0
+    first, rest = capsys.readouterr().out.split("FUND: ")
+    fund, last = rest.split("BBB: ")
+    lines = [" ".join(line.split()) for line in first.splitlines()]
+    assert lines[:3] == [
+        "AAA: Alpha (Tech)",
+        "Maker Corp. makes tools. It sells them in the U.S. and Canada.",
+        "Sector Tech",
+    ]
+    assert "Size by market value Medium-sized company, 3,000,000,000 USD" in lines
+    assert "Employees 1,200" in lines
+    assert "Website https://maker.example" in lines
+    assert "The company profile has no description of the business." in fund
+    assert fund.count("Not known") == 5
+    assert "Funds\n" in fund
+    assert "No company profile is stored. Run 'company update'." in last
+
+
+def test_scan_run_downloads_profiles_unless_told_not_to(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    yahoo_profiles: FakeProfileProvider,
+) -> None:
+    monkeypatch.setattr(cli, "make_price_provider", lambda settings: FakeProvider(scan_bars()))
+    assert cli.main(["scan", "run", "--no-company"]) == 0
+    assert yahoo_profiles.requests == []
+    capsys.readouterr()
+    assert cli.main(["scan", "run", "--no-update"]) == 0
+    assert "Downloading company profiles ...\n  2/4 tickers\n" in capsys.readouterr().out
+    assert len(yahoo_profiles.requests) == 4

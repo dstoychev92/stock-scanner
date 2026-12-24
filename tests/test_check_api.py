@@ -44,6 +44,7 @@ class CheckClient:
             make_provider=lambda _: world.prices,
             make_company=lambda settings: world.sources().company(settings),
             make_explanations=model or sources.model,
+            make_profiles=lambda _: world.profiles,
             universe_dir=world.folder,
             web_dist=world.folder / "dist",
         )
@@ -301,3 +302,49 @@ def test_meta(world: CheckWorld, client: CheckClient) -> None:
     # The screens show times in the user's time zone, so no sentence may have one of its own.
     assert not any(re.search(r"\d|UTC", note) for note in ORIGIN_NOTES.values())
     assert world.model.requests == []
+
+
+# The assessment of a stock, which a check can write too
+
+
+def assessment(client: CheckClient, ticker: str = "AAA") -> dict[str, Any]:
+    response = client.http.get(f"/api/stocks/{ticker}/explanation")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_check_replaces_the_daily_explanation(world: CheckWorld, client: CheckClient) -> None:
+    before = assessment(client)
+    assert (before["source"]["id"], before["as_of"]) == ("daily_run", "2024-06-14")
+    assert before["explanation"]["is_sample"] is True
+
+    client.now = MONDAY_EVENING
+    written = client.check()["written"]
+    after = assessment(client)
+    assert after["source"] == {
+        "id": "check_on_demand",
+        "name": "From a check on demand",
+        "mark": "CHECK",
+    }
+    assert (after["state"], after["message"], after["can_write"]) == ("written", None, True)
+    assert (after["scan_date"], after["as_of"]) == ("2024-06-14", "2024-06-17")
+    assert after["created_at"] == written["created_at"] == "2024-06-17T22:00:00Z"
+    assert after["explanation"] == written["explanation"]
+    rows = client.http.get("/api/scan/latest").json()["rows"]
+    summaries = {row["ticker"]: row["explanation"] for row in rows}
+    assert summaries["AAA"] == {"state": "written", "is_sample": False, "points": -10}
+    assert summaries["BBB"]["is_sample"] is True
+
+
+def test_the_assessment_of_an_excluded_stock(client: CheckClient) -> None:
+    client.check("DDD")
+    body = assessment(client, "DDD")
+    assert (body["state"], body["can_write"]) == ("none", False)
+    assert body["source"] is body["as_of"] is body["created_at"] is body["explanation"] is None
+
+
+def test_a_check_downloads_the_company_profile(client: CheckClient) -> None:
+    address = "/api/stocks/extra/company"
+    assert client.http.get(address).json()["is_stored"] is False
+    client.check("EXTRA")
+    assert client.http.get(address).json()["name"] == "Maker Corporation"

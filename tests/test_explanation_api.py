@@ -212,7 +212,10 @@ def test_a_failure(client_for: ClientFactory, small: Settings, tmp_path: Path) -
         "scan_date": "2024-06-14",
         "state": "failed",
         "message": "No explanation could be written: declined.",
+        "source": {"id": "daily_run", "name": "From a daily run", "mark": None},
+        "as_of": "2024-06-14",
         "created_at": "2026-12-23T08:00:00Z",
+        "can_write": True,
         "explanation": None,
     }
     write(small, tmp_path, FakeModel())
@@ -231,8 +234,12 @@ def test_no_explanation(client_for: ClientFactory, small: Settings) -> None:
         body = client.get(f"/api/stocks/{ticker}/explanation").json()
         assert (body["state"], body["created_at"], body["explanation"]) == ("none", None, None)
         assert "only for the top 20 stocks of each rating" in body["message"]
+        assert body["source"] is body["as_of"] is None
+        # A check asks no model about a stock without a rating.
+        assert body["can_write"] is (ticker == "AAA")
     off = client_for(tune(small, "explain", provider="off"))
-    assert off.get("/api/stocks/AAA/explanation").json()["message"] == SWITCHED_OFF_TEXT
+    body = off.get("/api/stocks/AAA/explanation").json()
+    assert (body["message"], body["can_write"]) == (SWITCHED_OFF_TEXT, False)
 
 
 def test_not_found(client_for: ClientFactory, small: Settings, tmp_path: Path) -> None:

@@ -21,6 +21,7 @@ from stock_scanner.company.provider import (
     SeriesPoint,
 )
 from stock_scanner.storage.app_store import open_app_database
+from stock_scanner.storage.download_log import DownloadLog, FetchFailure
 from stock_scanner.storage.sqlite import insert_rows, moment_text
 
 # The newest fetch that covers a day decides whether there are earnings on that day.
@@ -32,15 +33,6 @@ WHERE d.ticker = :ticker AND d.date >= :day AND d.fetch_id = (
         AND d.date BETWEEN f.start_date AND f.end_date
 )
 ORDER BY d.date, d.id LIMIT 1
-"""
-
-_FAILURES_SINCE_SUCCESS = """
-SELECT f.ticker, f.failed_at, f.reason, COUNT(*) OVER (PARTITION BY f.ticker) AS failures
-FROM company_fetch_failures f
-WHERE f.failed_at > COALESCE(
-    (SELECT MAX(s.fetched_at) FROM company_snapshots s WHERE s.ticker = f.ticker), ''
-)
-ORDER BY f.id
 """
 
 
@@ -63,16 +55,6 @@ class CompanySnapshot:
     fundamentals: Fundamentals
 
 
-@dataclass(frozen=True)
-class FetchFailure:
-    """The last failure of a ticker, and how often it has failed since its last snapshot."""
-
-    ticker: str
-    failed_at: datetime
-    reason: str
-    consecutive_failures: int
-
-
 class CompanyStore:
     """Adds and reads company figures, earnings dates and news."""
 
@@ -83,6 +65,9 @@ class CompanyStore:
             DatabaseVersionError: If the file is newer than this code.
         """
         self._connection = open_app_database(path)
+        self._downloads = DownloadLog(
+            self._connection, "company_snapshots", "company_fetch_failures"
+        )
 
     def close(self) -> None:
         """Close the database connection."""
@@ -131,29 +116,15 @@ class CompanyStore:
 
     def last_fetches(self) -> dict[str, datetime]:
         """Return when the figures of every ticker were last downloaded."""
-        rows = self._connection.execute(
-            "SELECT ticker, MAX(fetched_at) AS fetched_at FROM company_snapshots GROUP BY ticker"
-        )
-        return {row["ticker"]: datetime.fromisoformat(row["fetched_at"]) for row in rows}
+        return self._downloads.last_fetches()
 
     def add_failure(self, ticker: str, failed_at: datetime, reason: str) -> None:
         """Record that a download of a ticker's figures failed."""
-        row = {"ticker": ticker, "failed_at": moment_text(failed_at), "reason": reason}
-        with self._connection as connection:
-            insert_rows(connection, "company_fetch_failures", [row])
+        self._downloads.add_failure(ticker, failed_at, reason)
 
     def failures(self) -> dict[str, FetchFailure]:
         """Return the tickers whose last download failed."""
-        # Later rows replace earlier ones, so the last failure stays.
-        return {
-            row["ticker"]: FetchFailure(
-                row["ticker"],
-                datetime.fromisoformat(row["failed_at"]),
-                row["reason"],
-                row["failures"],
-            )
-            for row in self._connection.execute(_FAILURES_SINCE_SUCCESS)
-        }
+        return self._downloads.failures()
 
     # Earnings dates
 

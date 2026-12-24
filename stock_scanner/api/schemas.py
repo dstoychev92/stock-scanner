@@ -14,6 +14,7 @@ from stock_scanner.backtest.subjects import SubjectKind
 from stock_scanner.backtest.validation import CheckOutcome, Verdict
 from stock_scanner.check.result import CheckOrigin, CheckState
 from stock_scanner.company.figures import FigureScope, FigureUnit
+from stock_scanner.company.summary import FactKind
 from stock_scanner.config import ChartInterval, ChartRangeId
 from stock_scanner.explain.explanation import ExplanationState
 from stock_scanner.explain.schema import Direction
@@ -211,6 +212,7 @@ class MetaResponse(BaseModel):
     figure_scopes: list[NamedItem]
     earnings_flag: FlagInfo
     invalidation: InvalidationInfo
+    company: str
     explanation: ExplanationInfo
     check: CheckInfo
     news: str
@@ -445,9 +447,10 @@ class InvalidationLevelOut(BaseModel):
 
 
 class ExplanationSummaryOut(BaseModel):
-    """What the list says about the explanation of a stock, which has its own endpoint.
+    """What the list says about the newest assessment of a stock, which has its own endpoint.
 
-    `state` is never `none` here. `points` is the news adjustment; null after a failure.
+    It is chosen as in `ExplanationResponse`. `state` is never `none` here. `points` is the news
+    adjustment; null after a failure.
     """
 
     state: ExplanationState
@@ -695,18 +698,34 @@ class ExplanationOut(BaseModel):
     ratings: AdjustedRatingsOut
 
 
-class ExplanationResponse(BaseModel):
-    """The newest explanation of a stock for a scan date, if there is one.
+class LogSourceOut(BaseModel):
+    """What made the app assess a stock. `mark` is a short mark; null for a daily run."""
 
-    `explanation` is set if `state` is `written`. Otherwise `message` says why there is none.
-    `created_at` is when it was asked for; null if it never was.
+    id: LogSource
+    name: str
+    mark: str | None
+
+
+class ExplanationResponse(BaseModel):
+    """The newest written assessment of a stock for the scan of a date, if there is one.
+
+    It is the explanation of the daily run for `scan_date`, or that of a check on demand as of
+    that date or later, whichever was written last. `source` says which, and `as_of` is the date
+    of its prices. `explanation` is set if `state` is `written`. Otherwise `message` says why there
+    is none; after a failure, `source`, `as_of` and `created_at` belong to the newest try.
+    `created_at` is when it was asked for. The three are null if it never was. `can_write` tells
+    whether a check of the stock can write an assessment: not without a rating, and not while
+    writing is switched off.
     """
 
     ticker: str
     scan_date: date
     state: ExplanationState
     message: str | None
+    source: LogSourceOut | None
+    as_of: date | None
     created_at: AwareDatetime | None
+    can_write: bool
     explanation: ExplanationOut | None
 
 
@@ -1054,14 +1073,6 @@ class NotCountedOut(BaseModel):
     text: str
 
 
-class LogSourceOut(BaseModel):
-    """What made the app log a stock. `mark` is a short mark; null for a daily run."""
-
-    id: LogSource
-    name: str
-    mark: str | None
-
-
 class LoggedOutlookOut(BaseModel):
     """An outlook as it was logged, and how it ended.
 
@@ -1172,6 +1183,40 @@ class CompanyStatusResponse(BaseModel):
     newest: AwareDatetime | None
     key_configured: bool
     notice: str | None
+
+
+class CompanyFactOut(BaseModel):
+    """A fact about a company. `missing` stands in place of one that is not known.
+
+    `kind` says what `number` is: US dollars or a count. The size has both a `text`, the name of
+    its size class, and a `number`, the market value.
+    """
+
+    id: str
+    name: str
+    kind: FactKind
+    text: str | None
+    number: float | None
+    missing: str | None
+
+
+class CompanyResponse(BaseModel):
+    """What a company does and the facts about it, from its newest stored profile.
+
+    Without a profile, `is_stored` is false, `fetched_at` is null and there are no `facts`.
+    `message` stands in place of a missing `summary`. `name` and `website` can be null too; the
+    website is always an address that can be a link. `source` belongs to every display.
+    """
+
+    ticker: str
+    is_stored: bool
+    name: str | None
+    summary: str | None
+    message: str | None
+    facts: list[CompanyFactOut]
+    website: str | None
+    source: str
+    fetched_at: AwareDatetime | None
 
 
 # Charts

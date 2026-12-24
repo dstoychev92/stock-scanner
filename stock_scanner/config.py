@@ -339,8 +339,34 @@ class FinnhubSettings(_Section):
     retry: BackoffSettings
 
 
+class SizeClassSettings(_Section):
+    """The market value in USD from which a company belongs to a size class."""
+
+    mega: float = Field(gt=0)
+    large: float = Field(gt=0)
+    mid: float = Field(gt=0)
+    small: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _descending(self) -> "SizeClassSettings":
+        if not self.mega > self.large > self.mid > self.small:
+            raise ValueError("size classes must descend: mega, large, mid, small")
+        return self
+
+
+class ProfileSettings(_Section):
+    """Company profiles: their download and the summary that is made of them."""
+
+    max_age_days: int = Field(ge=1)
+    delay_seconds: float = Field(ge=0)
+    summary_sentences: int = Field(ge=1)
+    summary_max_chars: int = Field(ge=20)
+    size_classes: SizeClassSettings
+    retry: BackoffSettings
+
+
 class CompanySettings(_Section):
-    """Company figures, earnings dates and news."""
+    """Company figures, earnings dates, news and profiles."""
 
     refresh_after_days: int = Field(ge=1)
     max_age_days: int = Field(ge=1)
@@ -349,6 +375,7 @@ class CompanySettings(_Section):
     figures: FigureSettings
     enrich: EnrichSettings
     finnhub: FinnhubSettings
+    profile: ProfileSettings
 
     @model_validator(mode="after")
     def _refreshed_before_too_old(self) -> "CompanySettings":

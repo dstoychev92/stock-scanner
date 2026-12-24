@@ -69,9 +69,11 @@ from stock_scanner.company.figures import (
     FigureUnit,
 )
 from stock_scanner.company.overview import PresetQuality, figures_coverage, preset_quality
+from stock_scanner.company.profiles import profile_coverage, refresh_profiles
 from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.refresh import RefreshReport, refresh_figures, utc_now
-from stock_scanner.company.texts import news_gap_text
+from stock_scanner.company.summary import CompanyFact, FactKind, company_facts, summary_text
+from stock_scanner.company.texts import NO_DESCRIPTION_TEXT, UNKNOWN_FACT_TEXT, news_gap_text
 from stock_scanner.config import Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.explain.explanation import Explanation, NewsSource
@@ -124,6 +126,7 @@ from stock_scanner.pipeline import (
     fill_history,
     make_company_provider,
     make_price_provider,
+    make_profile_provider,
     preset_tickers,
     record_history,
     run_pipeline,
@@ -149,9 +152,11 @@ from stock_scanner.signals.engine import UniverseSignals, compute_universe_signa
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.check_store import CheckStore
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.storage.download_log import FetchFailure
 from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.model_costs import DayTotal
+from stock_scanner.storage.profile_store import ProfileStore, StoredProfile
 from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, BUY_RATING_NAME, EARNINGS_FLAG, QUALITY_NAME
 from stock_scanner.track_record.figures import ForecastFigures
 from stock_scanner.track_record.outlooks import NotCounted
@@ -176,7 +181,7 @@ from stock_scanner.track_record.texts import (
     late_text,
     model_name,
 )
-from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
+from stock_scanner.universe import UNIVERSE_DIR, find_member, preset_members, unique_tickers
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
 
@@ -229,7 +234,9 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     run.add_argument("--preset", choices=sorted(settings.universe.presets))
     run.add_argument("--no-update", action="store_true", help="use the cached prices as they are")
     run.add_argument(
-        "--no-company", action="store_true", help="download no company figures, dates or news"
+        "--no-company",
+        action="store_true",
+        help="download no company figures, profiles, dates or news",
     )
     run.add_argument("--no-explain", action="store_true", help="write no explanations")
     run.set_defaults(command=_scan_run)
@@ -279,19 +286,27 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     weights.add_argument("--preset", choices=sorted(settings.universe.presets))
     weights.set_defaults(command=_backtest_weights)
 
-    company = groups.add_parser("company", help="company figures, earnings dates and news")
+    company = groups.add_parser(
+        "company", help="company figures, profiles, earnings dates and news"
+    )
     companies = company.add_subparsers(required=True)
-    refresh_company = companies.add_parser("update", help="download missing and old figures")
+    refresh_company = companies.add_parser(
+        "update", help="download missing and old figures and profiles"
+    )
     refresh_company.add_argument("--preset", choices=sorted(settings.universe.presets))
     refresh_company.add_argument("--limit", type=int, help="only the first N stocks of the preset")
     refresh_company.add_argument(
         "--tickers", help="exactly these tickers instead of a preset: A,B,C"
     )
     refresh_company.set_defaults(command=_company_update)
-    company_status = companies.add_parser("status", help="show how complete the figures are")
+    company_status = companies.add_parser(
+        "status", help="show how complete the figures and profiles are"
+    )
     company_status.add_argument("--preset", choices=sorted(settings.universe.presets))
     company_status.set_defaults(command=_company_status)
-    company_show = companies.add_parser("show", help="show the quality rating of some stocks")
+    company_show = companies.add_parser(
+        "show", help="show what some companies do, their quality rating and news"
+    )
     company_show.add_argument("--tickers", required=True, help="tickers to show: A,B,C")
     company_show.set_defaults(command=_company_show)
     enrich = companies.add_parser("enrich", help="fetch earnings dates and news")
@@ -499,6 +514,7 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
             settings,
             None if options.no_update else make_price_provider(settings),
             company=None if options.no_company else make_company_provider,
+            profiles=None if options.no_company else make_profile_provider,
             explain=None if options.no_explain else make_explanation_model,
             preset=options.preset,
             directory=UNIVERSE_DIR,
@@ -508,7 +524,9 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
         print(f"No scan: {error}. Run 'prices update' first.")
         return 1
     if options.no_company:
-        print("Company figures, earnings dates and news were not downloaded (--no-company).")
+        print(
+            "Company figures, profiles, earnings dates and news were not downloaded (--no-company)."
+        )
     if options.no_explain:
         print("No explanations were written (--no-explain).")
     elif outcome.explanations is not None:
@@ -530,7 +548,12 @@ class _PipelinePrinter(PipelineObserver):
 
     def phase_started(self, phase: JobPhase) -> None:
         print(f"{PHASE_NAMES[phase]} ...", flush=True)
-        one_by_one = (JobPhase.ENRICHING, JobPhase.REFRESHING_FIGURES, JobPhase.EXPLAINING)
+        one_by_one = (
+            JobPhase.ENRICHING,
+            JobPhase.REFRESHING_FIGURES,
+            JobPhase.EXPLAINING,
+            JobPhase.REFRESHING_PROFILES,
+        )
         step = self._settings.cli.company_progress_step
         self._print_progress = _progress_every(step) if phase in one_by_one else _print_progress
 
@@ -949,11 +972,29 @@ def _company_update(settings: Settings, options: argparse.Namespace) -> int:
     else:
         members = preset_members(settings.universe, options.preset, UNIVERSE_DIR)["ticker"]
         tickers = unique_tickers(members[: options.limit])
+    figures = _update_figures(settings, tickers)
+    # They need no key, so they are downloaded in any case.
+    print("Company profiles")
+    with closing(ProfileStore(settings.storage.app_db)) as store:
+        profiles = refresh_profiles(
+            tickers,
+            make_profile_provider(settings),
+            store,
+            settings.company,
+            on_progress=_progress_every(settings.cli.company_progress_step),
+        )
+    _print_refresh_report(profiles)
+    return 1 if figures is None or figures.unsuccessful or profiles.unsuccessful else 0
+
+
+def _update_figures(settings: Settings, tickers: Sequence[str]) -> RefreshReport | None:
+    """Download and report the figures; None without a key."""
+    print("Company figures")
     try:
         provider = make_company_provider(settings)
     except ApiKeyError as error:
-        print(error)
-        return 1
+        print(f"Not downloaded. {error}")
+        return None
     with closing(CompanyStore(settings.storage.app_db)) as store:
         report = refresh_figures(
             tickers,
@@ -963,7 +1004,7 @@ def _company_update(settings: Settings, options: argparse.Namespace) -> int:
             on_progress=_progress_every(settings.cli.company_progress_step),
         )
     _print_refresh_report(report)
-    return 1 if report.unsuccessful else 0
+    return report
 
 
 def _progress_every(step: int) -> Callable[[int, int], None]:
@@ -1009,12 +1050,29 @@ def _company_status(settings: Settings, options: argparse.Namespace) -> int:
     print(f"Last download failed: {len(coverage.failures)}")
     for reason, count in coverage.failure_reasons.items():
         print(f"  {count:>5}  {reason}")
-    for failure in coverage.failures[: settings.cli.status_detail_limit]:
+    _print_failures(coverage.failures, settings)
+    with closing(ProfileStore(settings.storage.app_db)) as store:
+        profiles = profile_coverage(store, members, settings, utc_now())
+    print("Company profiles:")
+    print(f"  with a profile:  {profiles.with_profile}")
+    print(f"  description:     {profiles.with_description}")
+    print(
+        f"  due for update:  {profiles.due} (missing or at least "
+        f"{settings.company.profile.max_age_days} days old)"
+    )
+    if profiles.oldest and profiles.newest:
+        print(f"  downloaded:      {profiles.oldest:%Y-%m-%d} to {profiles.newest:%Y-%m-%d}")
+    print(f"  last one failed: {len(profiles.failures)}")
+    _print_failures(profiles.failures, settings)
+    return 0
+
+
+def _print_failures(failures: Sequence[FetchFailure], settings: Settings) -> None:
+    for failure in failures[: settings.cli.status_detail_limit]:
         print(
             f"  {failure.ticker:<12} failed {failure.consecutive_failures} times, "
             f"last on {failure.failed_at:%Y-%m-%d}: {failure.reason}"
         )
-    return 0
 
 
 def _company_show(settings: Settings, options: argparse.Namespace) -> int:
@@ -1022,14 +1080,22 @@ def _company_show(settings: Settings, options: argparse.Namespace) -> int:
     members = preset_members(settings.universe, directory=UNIVERSE_DIR).set_index("ticker")
     moment = utc_now()
     shown = 0
-    with closing(CompanyStore(settings.storage.app_db)) as store:
+    with (
+        closing(CompanyStore(settings.storage.app_db)) as store,
+        closing(ProfileStore(settings.storage.app_db)) as profiles,
+    ):
         quality = preset_quality(store, members["sector"].to_dict(), settings, moment)
         for ticker in wanted:
+            stored = profiles.newest(ticker)
+            shown += stored is not None
             if ticker not in members.index:
                 print(f"{ticker}: not in the preset, in which figures are ranked")
+                listed = find_member(settings.universe, ticker, UNIVERSE_DIR)
+                _print_profile(stored, None if listed is None else listed["sector"], settings)
                 continue
             member = members.loc[ticker]
             print(f"{ticker}: {member['name']} ({member['sector']})")
+            _print_profile(stored, member["sector"], settings)
             if ticker in quality.snapshots:
                 shown += 1
                 _print_quality(ticker, quality, member["sector"])
@@ -1039,6 +1105,29 @@ def _company_show(settings: Settings, options: argparse.Namespace) -> int:
             print(f"  Next earnings: {earnings.date if earnings else 'not known'}")
             _print_news(store.news(ticker, settings.cli.company_news))
     return 0 if shown else 1
+
+
+def _print_profile(
+    stored: StoredProfile | None, listed_sector: str | None, settings: Settings
+) -> None:
+    if stored is None:
+        print("  No company profile is stored. Run 'company update'.")
+        return
+    rules = settings.company.profile
+    profile = stored.profile
+    print(f"  {summary_text(profile.description, rules) or NO_DESCRIPTION_TEXT}")
+    for fact in company_facts(profile, rules, listed_sector):
+        print(f"    {fact.name:<21} {_fact_text(fact)}")
+    print(f"    {'Website':<21} {profile.link or UNKNOWN_FACT_TEXT}")
+    print(f"  Profile of {profile.name or 'an unnamed company'}, {stored.fetched_at:%Y-%m-%d}")
+
+
+def _fact_text(fact: CompanyFact) -> str:
+    parts = [] if fact.text is None else [fact.text]
+    if fact.number is not None:
+        number = f"{rounded(fact.number):,.0f}"
+        parts.append(f"{number} USD" if fact.kind == FactKind.USD else number)
+    return ", ".join(parts) or UNKNOWN_FACT_TEXT
 
 
 def _print_quality(ticker: str, quality: PresetQuality, sector: str) -> None:
@@ -1316,7 +1405,10 @@ def _print_day_totals(title: str, totals: Sequence[DayTotal]) -> None:
 
 def _check_run(settings: Settings, options: argparse.Namespace) -> int:
     sources = CheckSources(
-        make_price_provider(settings), make_company_provider, make_explanation_model
+        make_price_provider(settings),
+        make_company_provider,
+        make_explanation_model,
+        make_profile_provider,
     )
     complete = True
     for ticker in unique_tickers(options.tickers.split(",")):

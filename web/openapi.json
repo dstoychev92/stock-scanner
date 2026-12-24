@@ -308,6 +308,46 @@
         }
       }
     },
+    "/api/stocks/{ticker}/company": {
+      "get": {
+        "summary": "Stock Company",
+        "description": "Return what a company does, from its stored profile, or that there is none.",
+        "operationId": "stock_company",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/stocks/{ticker}/news": {
       "get": {
         "summary": "Stock News",
@@ -363,7 +403,7 @@
     "/api/stocks/{ticker}/explanation": {
       "get": {
         "summary": "Stock Explanation",
-        "description": "Return the explanation of a stock for a scan date, by default that of the latest scan.",
+        "description": "Return the newest assessment of a stock for a scan date, by default of the latest scan.\n\nThe explanation of the daily run or that of a later check on demand. Writes nothing.",
         "operationId": "stock_explanation",
         "parameters": [
           {
@@ -1784,6 +1824,65 @@
         "title": "CheckedStockOut",
         "description": "The rating of a checked stock and what belongs to it, as in `ScanRowOut`."
       },
+      "CompanyFactOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FactKind"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "text",
+          "number",
+          "missing"
+        ],
+        "title": "CompanyFactOut",
+        "description": "A fact about a company. `missing` stands in place of one that is not known.\n\n`kind` says what `number` is: US dollars or a count. The size has both a `text`, the name of\nits size class, and a `number`, the market value."
+      },
       "CompanyFigureInfo": {
         "properties": {
           "id": {
@@ -1820,6 +1919,99 @@
         ],
         "title": "CompanyFigureInfo",
         "description": "A company figure of the quality rating.\n\n`scope` is what it is ranked among by default; a stock's figure has the one that counted."
+      },
+      "CompanyResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "is_stored": {
+            "type": "boolean",
+            "title": "Is Stored"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/CompanyFactOut"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "is_stored",
+          "name",
+          "summary",
+          "message",
+          "facts",
+          "website",
+          "source",
+          "fetched_at"
+        ],
+        "title": "CompanyResponse",
+        "description": "What a company does and the facts about it, from its newest stored profile.\n\nWithout a profile, `is_stored` is false, `fetched_at` is null and there are no `facts`.\n`message` stands in place of a missing `summary`. `name` and `website` can be null too; the\nwebsite is always an address that can be a link. `source` belongs to every display."
       },
       "CompanyStatusResponse": {
         "properties": {
@@ -2330,6 +2522,28 @@
             ],
             "title": "Message"
           },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LogSourceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
           "created_at": {
             "anyOf": [
               {
@@ -2341,6 +2555,10 @@
               }
             ],
             "title": "Created At"
+          },
+          "can_write": {
+            "type": "boolean",
+            "title": "Can Write"
           },
           "explanation": {
             "anyOf": [
@@ -2359,11 +2577,14 @@
           "scan_date",
           "state",
           "message",
+          "source",
+          "as_of",
           "created_at",
+          "can_write",
           "explanation"
         ],
         "title": "ExplanationResponse",
-        "description": "The newest explanation of a stock for a scan date, if there is one.\n\n`explanation` is set if `state` is `written`. Otherwise `message` says why there is none.\n`created_at` is when it was asked for; null if it never was."
+        "description": "The newest written assessment of a stock for the scan of a date, if there is one.\n\nIt is the explanation of the daily run for `scan_date`, or that of a check on demand as of\nthat date or later, whichever was written last. `source` says which, and `as_of` is the date\nof its prices. `explanation` is set if `state` is `written`. Otherwise `message` says why there\nis none; after a failure, `source`, `as_of` and `created_at` belong to the newest try.\n`created_at` is when it was asked for. The three are null if it never was. `can_write` tells\nwhether a check of the stock can write an assessment: not without a rating, and not while\nwriting is switched off."
       },
       "ExplanationState": {
         "type": "string",
@@ -2403,7 +2624,17 @@
           "points"
         ],
         "title": "ExplanationSummaryOut",
-        "description": "What the list says about the explanation of a stock, which has its own endpoint.\n\n`state` is never `none` here. `points` is the news adjustment; null after a failure."
+        "description": "What the list says about the newest assessment of a stock, which has its own endpoint.\n\nIt is chosen as in `ExplanationResponse`. `state` is never `none` here. `points` is the news\nadjustment; null after a failure."
+      },
+      "FactKind": {
+        "type": "string",
+        "enum": [
+          "text",
+          "usd",
+          "count"
+        ],
+        "title": "FactKind",
+        "description": "What the number of a fact is: an amount of US dollars or a count; `text` has none."
       },
       "FigureInfo": {
         "properties": {
@@ -2915,7 +3146,8 @@
           "rating_again",
           "filling_outcomes",
           "explaining",
-          "recording_history"
+          "recording_history",
+          "refreshing_profiles"
         ],
         "title": "JobPhase",
         "description": "What a running pipeline is doing, in this order."
@@ -3045,7 +3277,7 @@
           "mark"
         ],
         "title": "LogSourceOut",
-        "description": "What made the app log a stock. `mark` is a short mark; null for a daily run."
+        "description": "What made the app assess a stock. `mark` is a short mark; null for a daily run."
       },
       "LoggedOutlookOut": {
         "properties": {
@@ -3364,6 +3596,10 @@
           "invalidation": {
             "$ref": "#/components/schemas/InvalidationInfo"
           },
+          "company": {
+            "type": "string",
+            "title": "Company"
+          },
           "explanation": {
             "$ref": "#/components/schemas/ExplanationInfo"
           },
@@ -3442,6 +3678,7 @@
           "figure_scopes",
           "earnings_flag",
           "invalidation",
+          "company",
           "explanation",
           "check",
           "news",

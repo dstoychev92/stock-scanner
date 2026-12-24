@@ -54,3 +54,13 @@ def test_a_member_of_any_list_is_found(tmp_path: Path, settings: Settings) -> No
     assert found is not None
     assert (found["name"], found["sector"]) == ("Beta", "Energy")
     assert find_member(universe, "CCC", tmp_path) is None
+
+
+def test_the_row_of_the_preset_goes_before_other_lists(tmp_path: Path, settings: Settings) -> None:
+    (tmp_path / "one.csv").write_text("ticker,name,sector\nAAA,Alpha,Tech\n")
+    (tmp_path / "two.csv").write_text("ticker,name,sector\nAAA,Alpha,Information\n")
+    universe = settings.universe.model_copy(update={"presets": {"a": ["one"], "b": ["two"]}})
+    for preset, sector in ((None, "Tech"), ("a", "Tech"), ("b", "Information"), ("old", "Tech")):
+        found = find_member(universe, "AAA", tmp_path, preset)
+        assert found is not None
+        assert found["sector"] == sector

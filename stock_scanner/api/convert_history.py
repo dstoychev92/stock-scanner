@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import asdict
 
-from stock_scanner.api.convert import outlook_response
+from stock_scanner.api.convert import log_source_response, outlook_response
 from stock_scanner.api.schemas import (
     AdjustmentGroupOut,
     AdjustmentRecordOut,
@@ -19,7 +19,6 @@ from stock_scanner.api.schemas import (
     LoggedOutlooksResponse,
     LoggedRatingOut,
     LoggedRatingsOut,
-    LogSourceOut,
     MissingFiguresOut,
     ModelRecordOut,
     NotCountedOut,
@@ -33,12 +32,9 @@ from stock_scanner.api.schemas import (
 from stock_scanner.config import Settings
 from stock_scanner.explain.sample import without_markers
 from stock_scanner.explain.texts import ADJUSTMENT_NAME
-from stock_scanner.history.entry import LogSource
 from stock_scanner.history.outcomes import Outcome, OutcomeState
 from stock_scanner.history.texts import (
     NOT_WRITTEN_TEXT,
-    SOURCE_MARKS,
-    SOURCE_NAMES,
     WAITING_TEXT,
     exclusion_text,
     group_text,
@@ -224,7 +220,7 @@ def _outlook(logged: LoggedOutlook, settings: Settings) -> LoggedOutlookOut:
         logged_at=entry.logged_at,
         ticker=entry.ticker,
         name=entry.name,
-        source=_log_source(entry.source),
+        source=log_source_response(entry.source),
         model=None if written.is_sample else model_name(written.model, settings),
         is_sample=written.is_sample,
         outlook=outlook_response(content.outlook, past_outlook_text(content.outlook)),
@@ -236,10 +232,6 @@ def _outlook(logged: LoggedOutlook, settings: Settings) -> LoggedOutlookOut:
         if logged.not_counted is None
         else _not_counted(logged.not_counted, settings),
     )
-
-
-def _log_source(source: LogSource) -> LogSourceOut:
-    return LogSourceOut(id=source, name=SOURCE_NAMES[source], mark=SOURCE_MARKS.get(source))
 
 
 def _not_counted(reason: NotCounted, settings: Settings) -> NotCountedOut:
@@ -278,7 +270,7 @@ def _entry(past: PastAssessment, settings: Settings) -> HistoryEntryOut:
         scan_date=entry.scan_date,
         logged_at=entry.logged_at,
         group=group_text(entry),
-        source=_log_source(entry.source),
+        source=log_source_response(entry.source),
         close=entry.close,
         ratings=LoggedRatingsOut(**ratings) if ratings else None,
         timing_only=entry.timing_only,

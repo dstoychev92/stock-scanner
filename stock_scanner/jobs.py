@@ -16,6 +16,7 @@ from stock_scanner.pipeline import (
     CompanyProviderFactory,
     JobPhase,
     PipelineObserver,
+    ProfileProviderFactory,
     run_pipeline,
 )
 from stock_scanner.prices.provider import PriceProvider
@@ -89,6 +90,7 @@ class PipelineJob:
         directory: Path = UNIVERSE_DIR,
         make_company_provider: CompanyProviderFactory | None = None,
         make_explanation_model: ModelFactory | None = None,
+        make_profile_provider: ProfileProviderFactory | None = None,
     ) -> None:
         """Prepare the runner; nothing starts yet.
 
@@ -100,10 +102,13 @@ class PipelineJob:
                 to download none.
             make_explanation_model: Creates the writer of the explanations, once per job;
                 None to write none.
+            make_profile_provider: Creates the source of company profiles, once per job; None
+                to download none.
         """
         self._settings = settings
         self._make_company_provider = make_company_provider
         self._make_explanation_model = make_explanation_model
+        self._make_profile_provider = make_profile_provider
         self._make_provider = make_provider
         self._directory = directory
         self._lock = Lock()
@@ -152,6 +157,7 @@ class PipelineJob:
                 self._settings,
                 self._make_provider(self._settings) if update_prices else None,
                 company=self._make_company_provider,
+                profiles=self._make_profile_provider,
                 explain=self._make_explanation_model,
                 directory=self._directory,
                 observer=_StatusObserver(self._change),

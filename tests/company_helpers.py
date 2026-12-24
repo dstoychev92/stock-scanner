@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 
+from stock_scanner.company.profile_provider import CompanyProfile
 from stock_scanner.company.provider import (
     CompanyNews,
     EarningsDate,
@@ -131,3 +132,43 @@ class FakeCompanyProvider:
     def _fail(self, name: str) -> None:
         if self._failures.get(name):
             raise self._failures[name].popleft()
+
+
+MAKER = CompanyProfile(
+    name="Maker Corporation",
+    description="Maker Corp. makes tools. It sells them in the U.S. and Canada. It is old.",
+    sector="Industrials",
+    industry="Tools & Accessories",
+    country="United States",
+    employees=1200,
+    market_value=3e9,
+    website="https://maker.example",
+)
+
+
+@dataclass
+class FakeProfileProvider:
+    """Serves prepared company profiles and records every request, like `FakeCompanyProvider`.
+
+    A ticker without a prepared profile has the one of `MAKER`, unless `strict` is set.
+    """
+
+    profiles: Mapping[str, CompanyProfile] = field(default_factory=dict)
+    failures: Mapping[str, Iterable[BaseException]] = field(default_factory=dict)
+    strict: bool = False
+    requests: list[tuple[str, bool]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self._failures = {name: deque(errors) for name, errors in self.failures.items()}
+
+    def fail(self, ticker: str, *errors: BaseException) -> None:
+        """Let the next requests for a ticker fail."""
+        self._failures[ticker] = deque(errors)
+
+    def fetch_profile(self, ticker: str, *, retry: bool = True) -> CompanyProfile:
+        self.requests.append((ticker, retry))
+        if self._failures.get(ticker):
+            raise self._failures[ticker].popleft()
+        if self.strict and ticker not in self.profiles:
+            raise NoCompanyDataError("nothing known")
+        return self.profiles.get(ticker, MAKER)

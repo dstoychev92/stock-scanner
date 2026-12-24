@@ -88,6 +88,7 @@ export const META: Meta = {
     description: "The nearest support.",
     none: "There is no level.",
   },
+  company: "Company",
   explanation: {
     name: "Explanation",
     sample_notice: "Only a sample.",

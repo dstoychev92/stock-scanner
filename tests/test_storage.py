@@ -1,6 +1,7 @@
 """The shared way to open a database, used by both stores."""
 
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -30,7 +31,7 @@ def test_only_pending_steps_run(tmp_path: Path) -> None:
     second.close()
 
 
-@pytest.mark.parametrize(("store", "newest"), [(PriceStore, 1), (AppStore, 10)])
+@pytest.mark.parametrize(("store", "newest"), [(PriceStore, 1), (AppStore, 11)])
 def test_both_stores_migrate_and_refuse_a_newer_file(
     tmp_path: Path, store: type[PriceStore] | type[AppStore], newest: int
 ) -> None:
@@ -80,3 +81,37 @@ def test_a_scan_stored_before_contributions_still_loads(tmp_path: Path) -> None:
     assert row.quality is row.earnings is None
     assert scan.timing_only
     assert [stock.ticker for stock in scan.excluded] == ["BBB"]
+
+
+def test_a_write_waits_for_another_one(tmp_path: Path) -> None:
+    path = tmp_path / "test.sqlite"
+    first, second = open_database(path, STEPS), open_database(path, STEPS)
+    waiting = threading.Event()
+    failures: list[Exception] = []
+
+    def write() -> None:
+        with sqlite3.connect(path) as probe:
+            assert probe.execute("SELECT count(*) FROM a").fetchone()[0] == 0  # Reading works.
+        probe.close()
+        waiting.set()
+        connection = open_database(path, STEPS)
+        try:
+            with connection:
+                connection.execute("INSERT INTO a VALUES (2)")
+        except Exception as error:
+            failures.append(error)
+        finally:
+            connection.close()
+
+    first.execute("INSERT INTO a VALUES (1)")  # Holds the write lock until the commit.
+    thread = threading.Thread(target=write)
+    thread.start()
+    assert waiting.wait(timeout=10)
+    thread.join(timeout=0.2)
+    assert thread.is_alive()
+    first.commit()
+    thread.join(timeout=10)
+    assert failures == []
+    assert [row["x"] for row in second.execute("SELECT x FROM a")] == [1, 2]
+    first.close()
+    second.close()

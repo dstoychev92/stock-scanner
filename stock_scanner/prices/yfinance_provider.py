@@ -1,4 +1,7 @@
-"""Daily prices from Yahoo Finance. The only module that imports yfinance.
+"""Daily prices from Yahoo Finance.
+
+Beside this module, only `stock_scanner/company/yahoo_profile.py` uses yfinance. It shares the
+ticker form, the configuration and the lock defined here.
 
 `yfinance.download` never raises when a ticker fails. It returns no rows for the
 ticker and writes the reason to its log, as `['AAA', 'BBB']: SomeError('text')`.
@@ -12,6 +15,7 @@ import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
+from threading import Lock
 
 import pandas as pd
 import yfinance
@@ -38,6 +42,11 @@ _ERROR_LINE = re.compile(r"(?P<symbols>\[.*?\]): (?P<reason>.+)", re.DOTALL)
 # request itself did not get through.
 _MISSING_TICKER_ERRORS = ("YFTzMissingError", "YFPricesMissingError")
 
+# yfinance keeps its session, caches and log for the whole process, and `configure_yfinance`
+# replaces the caches. So one thread uses it at a time: a check on demand can run while the
+# pipeline downloads company profiles. Held for single requests, never during a pause.
+YFINANCE_LOCK = Lock()
+
 logger = logging.getLogger(__name__)
 _yf_logger = logging.getLogger("yfinance")
 
@@ -52,25 +61,31 @@ def from_yahoo_symbol(symbol: str) -> str:
     return symbol.replace("-", ".")
 
 
-class YFinanceProvider:
-    """Price provider backed by the unofficial yfinance package."""
-
-    def __init__(self, settings: YFinanceSettings) -> None:
-        """Configure yfinance: cache folder, log level and error reporting."""
-        self._settings = settings
-        settings.cache_dir.mkdir(parents=True, exist_ok=True)
+def configure_yfinance(settings: YFinanceSettings) -> None:
+    """Set yfinance's cache folder, log level and error reporting for the whole process."""
+    settings.cache_dir.mkdir(parents=True, exist_ok=True)
+    with YFINANCE_LOCK:
         yfinance.set_tz_cache_location(str(settings.cache_dir))
         # Otherwise a network error is logged as "possibly delisted".
         yfinance.config.debug.hide_exceptions = False
         # At DEBUG level yfinance stops downloading in parallel.
         _yf_logger.setLevel(logging.WARNING)
 
+
+class YFinanceProvider:
+    """Price provider backed by the unofficial yfinance package."""
+
+    def __init__(self, settings: YFinanceSettings) -> None:
+        """Configure yfinance."""
+        self._settings = settings
+        configure_yfinance(settings)
+
     def fetch_daily(self, tickers: Sequence[str], start: date, end: date) -> PriceBatch:
         """Fetch daily bars for all tickers in one yfinance call (see `PriceProvider`)."""
-        # yfinance remembers answers for past date ranges, failed ones included,
-        # which would make a retry pointless.
-        YfData.cache_get.cache_clear()
-        with _captured_errors() as errors:
+        with YFINANCE_LOCK, _captured_errors() as errors:
+            # yfinance remembers answers for past date ranges, failed ones included,
+            # which would make a retry pointless.
+            YfData.cache_get.cache_clear()
             try:
                 table = yfinance.download(
                     [to_yahoo_symbol(ticker) for ticker in tickers],
@@ -99,8 +114,8 @@ class YFinanceProvider:
 
     def fetch_quote(self, ticker: str) -> Quote:
         """Fetch the latest price from the header of Yahoo's price data (see `PriceProvider`)."""
-        YfData.cache_get.cache_clear()
-        with _captured_errors() as errors:
+        with YFINANCE_LOCK, _captured_errors() as errors:
+            YfData.cache_get.cache_clear()
             try:
                 header = yfinance.Ticker(to_yahoo_symbol(ticker)).get_history_metadata()
             except Exception as error:

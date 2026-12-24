@@ -15,6 +15,8 @@ from stock_scanner.check.reaction import MissingFigure
 from stock_scanner.check.result import CheckOrigin, CheckState
 from stock_scanner.check.run import CheckError, ScanRunningError, check_stock, stored_check
 from stock_scanner.check.texts import NO_SCAN_TEXT, SCAN_RUNNING_TEXT, SWITCHED_OFF_TEXT
+from stock_scanner.company.overview import scan_quality
+from stock_scanner.company.profile_provider import CompanyProfile
 from stock_scanner.company.provider import CompanyDataError, NewsGap
 from stock_scanner.explain.provider import ModelRefusalError
 from stock_scanner.explain.selection import make_explanation_model
@@ -27,10 +29,12 @@ from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import run_pipeline
 from stock_scanner.prices.provider import PriceProviderError, Quote
 from stock_scanner.prices.store import PriceStore
+from stock_scanner.quality import QualityForScan
 from stock_scanner.scan import rate_stocks
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.check_store import CheckStore
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.storage.profile_store import ProfileStore, StoredProfile
 from stock_scanner.universe import preset_members
 from tests.check_helpers import (
     FRIDAY_EVENING,
@@ -41,6 +45,7 @@ from tests.check_helpers import (
     CheckWorld,
     story,
 )
+from tests.company_helpers import MAKER, FakeProfileProvider
 from tests.explain_helpers import USAGE, FakeModel
 from tests.helpers import FRIDAY, FakeProvider, tune
 
@@ -302,10 +307,62 @@ def test_a_ticker_outside_the_preset(world: CheckWorld) -> None:
     result = world.check("EXTRA")
     # No news, so the prepared answer cites an item that does not exist.
     assert result.state == CheckState.FAILED
-    assert (result.check.name, result.check.sector) == ("EXTRA", "Unknown")
+    # Its name and sector are those of its company profile.
+    assert (result.check.name, result.check.sector) == ("Maker Corporation", "Industrials")
     assert result.check.rated is not None
     assert result.check.rated.quality is not None
     assert result.check.reactions == []
+
+
+def test_the_profile_of_the_checked_stock_is_downloaded(world: CheckWorld) -> None:
+    world.company = None  # It needs no key.
+    world.check()
+    assert world.profiles.requests == [("AAA", False)]
+    with closing(ProfileStore(world.settings.storage.app_db)) as store:
+        stored = store.newest("AAA")
+    assert stored == StoredProfile("AAA", FRIDAY_EVENING, MAKER)
+    # A stock of a member list keeps the name and the sector of the list.
+    check = world.check(now=FRIDAY_EVENING + HOUR, refresh=True).check
+    assert (check.name, check.sector) == ("Alpha", "Tech")
+    assert len(world.profiles.requests) == 1
+    world.check(now=FRIDAY_EVENING + timedelta(days=7), refresh=True)
+    assert len(world.profiles.requests) == 2
+
+
+@pytest.mark.parametrize(
+    ("profile", "expected"),
+    [
+        (None, ("EXTRA", "Unknown")),
+        (CompanyProfile(name="Extra Inc."), ("Extra Inc.", "Unknown")),
+        (CompanyProfile(sector="Tech"), ("EXTRA", "Tech")),
+    ],
+)
+def test_a_missing_name_or_sector_outside_the_lists(
+    world: CheckWorld, profile: CompanyProfile | None, expected: tuple[str, str]
+) -> None:
+    profiles = {} if profile is None else {"EXTRA": profile}
+    world.profiles = FakeProfileProvider(profiles, strict=True)
+    check = world.check("EXTRA").check
+    assert (check.name, check.sector) == expected
+    notice = "The company profile could not be downloaded. Reason: nothing known."
+    assert (notice in check.notices) == (profile is None)
+
+
+def test_the_sector_of_a_profile_does_not_change_the_quality_ranking(
+    world: CheckWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sectors = []
+
+    def spy(store: object, ranked_in: dict[str, str], *rest: object) -> QualityForScan:
+        sectors.append(ranked_in)
+        return scan_quality(store, ranked_in, *rest)
+
+    monkeypatch.setattr(check_run, "scan_quality", spy)
+    # The sector of the preset's own stocks.
+    world.profiles = FakeProfileProvider({"EXTRA": CompanyProfile(sector="Tech")})
+    world.check("EXTRA")
+    [ranked_in] = sectors
+    assert (ranked_in["AAA"], ranked_in["EXTRA"]) == ("Tech", "Unknown")
 
 
 def test_without_a_finnhub_key(world: CheckWorld) -> None:

@@ -184,6 +184,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stocks/{ticker}/company": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock Company
+         * @description Return what a company does, from its stored profile, or that there is none.
+         */
+        get: operations["stock_company"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stocks/{ticker}/news": {
         parameters: {
             query?: never;
@@ -213,7 +233,9 @@ export interface paths {
         };
         /**
          * Stock Explanation
-         * @description Return the explanation of a stock for a scan date, by default that of the latest scan.
+         * @description Return the newest assessment of a stock for a scan date, by default of the latest scan.
+         *
+         *     The explanation of the daily run or that of a later check on demand. Writes nothing.
          */
         get: operations["stock_explanation"];
         put?: never;
@@ -804,6 +826,26 @@ export interface components {
             earnings: components["schemas"]["EarningsOut"];
         };
         /**
+         * CompanyFactOut
+         * @description A fact about a company. `missing` stands in place of one that is not known.
+         *
+         *     `kind` says what `number` is: US dollars or a count. The size has both a `text`, the name of
+         *     its size class, and a `number`, the market value.
+         */
+        CompanyFactOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            kind: components["schemas"]["FactKind"];
+            /** Text */
+            text: string | null;
+            /** Number */
+            number: number | null;
+            /** Missing */
+            missing: string | null;
+        };
+        /**
          * CompanyFigureInfo
          * @description A company figure of the quality rating.
          *
@@ -820,6 +862,34 @@ export interface components {
             /** Higher Is Better */
             higher_is_better: boolean;
             scope: components["schemas"]["FigureScope"];
+        };
+        /**
+         * CompanyResponse
+         * @description What a company does and the facts about it, from its newest stored profile.
+         *
+         *     Without a profile, `is_stored` is false, `fetched_at` is null and there are no `facts`.
+         *     `message` stands in place of a missing `summary`. `name` and `website` can be null too; the
+         *     website is always an address that can be a link. `source` belongs to every display.
+         */
+        CompanyResponse: {
+            /** Ticker */
+            ticker: string;
+            /** Is Stored */
+            is_stored: boolean;
+            /** Name */
+            name: string | null;
+            /** Summary */
+            summary: string | null;
+            /** Message */
+            message: string | null;
+            /** Facts */
+            facts: components["schemas"]["CompanyFactOut"][];
+            /** Website */
+            website: string | null;
+            /** Source */
+            source: string;
+            /** Fetched At */
+            fetched_at: string | null;
         };
         /**
          * CompanyStatusResponse
@@ -1020,10 +1090,15 @@ export interface components {
         };
         /**
          * ExplanationResponse
-         * @description The newest explanation of a stock for a scan date, if there is one.
+         * @description The newest written assessment of a stock for the scan of a date, if there is one.
          *
-         *     `explanation` is set if `state` is `written`. Otherwise `message` says why there is none.
-         *     `created_at` is when it was asked for; null if it never was.
+         *     It is the explanation of the daily run for `scan_date`, or that of a check on demand as of
+         *     that date or later, whichever was written last. `source` says which, and `as_of` is the date
+         *     of its prices. `explanation` is set if `state` is `written`. Otherwise `message` says why there
+         *     is none; after a failure, `source`, `as_of` and `created_at` belong to the newest try.
+         *     `created_at` is when it was asked for. The three are null if it never was. `can_write` tells
+         *     whether a check of the stock can write an assessment: not without a rating, and not while
+         *     writing is switched off.
          */
         ExplanationResponse: {
             /** Ticker */
@@ -1036,8 +1111,13 @@ export interface components {
             state: components["schemas"]["ExplanationState"];
             /** Message */
             message: string | null;
+            source: components["schemas"]["LogSourceOut"] | null;
+            /** As Of */
+            as_of: string | null;
             /** Created At */
             created_at: string | null;
+            /** Can Write */
+            can_write: boolean;
             explanation: components["schemas"]["ExplanationOut"] | null;
         };
         /**
@@ -1048,9 +1128,10 @@ export interface components {
         ExplanationState: "written" | "failed" | "none";
         /**
          * ExplanationSummaryOut
-         * @description What the list says about the explanation of a stock, which has its own endpoint.
+         * @description What the list says about the newest assessment of a stock, which has its own endpoint.
          *
-         *     `state` is never `none` here. `points` is the news adjustment; null after a failure.
+         *     It is chosen as in `ExplanationResponse`. `state` is never `none` here. `points` is the news
+         *     adjustment; null after a failure.
          */
         ExplanationSummaryOut: {
             state: components["schemas"]["ExplanationState"];
@@ -1059,6 +1140,12 @@ export interface components {
             /** Points */
             points: number | null;
         };
+        /**
+         * FactKind
+         * @description What the number of a fact is: an amount of US dollars or a count; `text` has none.
+         * @enum {string}
+         */
+        FactKind: "text" | "usd" | "count";
         /**
          * FigureInfo
          * @description A raw figure of the market conditions.
@@ -1269,7 +1356,7 @@ export interface components {
          * @description What a running pipeline is doing, in this order.
          * @enum {string}
          */
-        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history";
+        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "refreshing_profiles";
         /**
          * JobState
          * @description Where a job stands.
@@ -1314,7 +1401,7 @@ export interface components {
         LogSource: "daily_run" | "check_on_demand";
         /**
          * LogSourceOut
-         * @description What made the app log a stock. `mark` is a short mark; null for a daily run.
+         * @description What made the app assess a stock. `mark` is a short mark; null for a daily run.
          */
         LogSourceOut: {
             id: components["schemas"]["LogSource"];
@@ -1451,6 +1538,8 @@ export interface components {
             figure_scopes: components["schemas"]["NamedItem"][];
             earnings_flag: components["schemas"]["FlagInfo"];
             invalidation: components["schemas"]["InvalidationInfo"];
+            /** Company */
+            company: string;
             explanation: components["schemas"]["ExplanationInfo"];
             check: components["schemas"]["CheckInfo"];
             /** News */
@@ -2503,6 +2592,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stock_company: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyResponse"];
                 };
             };
             /** @description Validation Error */

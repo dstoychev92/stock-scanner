@@ -80,6 +80,9 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         "free_cash_flow = 0\ndebt = 0\npe = 0\nearnings_surprise = 0\ngrowth_consistency = 0\n"
         "valuation_history = 0\n",
         "[company]\nmax_age_days = 6\n",
+        "[company.profile]\nmax_age_days = 0\n",
+        "[company.profile]\nsummary_sentences = 0\n",
+        "[company.profile.size_classes]\nlarge = 300_000_000_000\n",
         "[company.figures]\nmin_growth_changes = 6\n",
         "[company.figures]\nmin_valuation_years = 6\n",
         "[company.figures]\nstored_years = 5\n",

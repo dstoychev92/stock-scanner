@@ -134,7 +134,7 @@ def test_a_database_of_version_8_keeps_its_rows(path: Path) -> None:
         store.add_entries([log_entry()])
         assert store.latest_scan_date(LogSource.DAILY_RUN) == date(2024, 6, 14)
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 11
         assert connection.execute("SELECT ticker FROM company_fetch_failures").fetchall() == [
             ("AAA",)
         ]

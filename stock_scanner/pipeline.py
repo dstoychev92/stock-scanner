@@ -1,4 +1,4 @@
-"""The daily pipeline, from the prices to the history log; `PHASE_NAMES` has its steps.
+"""The daily pipeline, from the prices to the company profiles; `PHASE_NAMES` has its steps.
 
 Used by the command line and by the web app's background job.
 """
@@ -6,7 +6,7 @@ Used by the command line and by the web app's background job.
 import logging
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -20,9 +20,17 @@ from stock_scanner.company.earnings import next_earnings
 from stock_scanner.company.enrich import enrich_stocks, select_top_stocks
 from stock_scanner.company.finnhub_provider import KEY_NAME, FinnhubProvider
 from stock_scanner.company.overview import figures_coverage, scan_quality
+from stock_scanner.company.profile_provider import CompanyProfileProvider
+from stock_scanner.company.profiles import profile_coverage, refresh_profiles
 from stock_scanner.company.provider import CompanyDataProvider
 from stock_scanner.company.refresh import Clock, refresh_figures, utc_now
-from stock_scanner.company.texts import enrich_notice, no_key_text, refresh_notice
+from stock_scanner.company.texts import (
+    enrich_notice,
+    no_key_text,
+    profiles_failed_text,
+    refresh_notice,
+)
+from stock_scanner.company.yahoo_profile import YahooProfileProvider
 from stock_scanner.config import Settings
 from stock_scanner.explain.report import ExplainReport
 from stock_scanner.explain.run import explain_stocks
@@ -43,11 +51,13 @@ from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.storage.profile_store import ProfileStore
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 
 logger = logging.getLogger(__name__)
 
 CompanyProviderFactory = Callable[[Settings], CompanyDataProvider]
+ProfileProviderFactory = Callable[[Settings], CompanyProfileProvider]
 
 
 class JobPhase(StrEnum):
@@ -62,6 +72,7 @@ class JobPhase(StrEnum):
     FILLING_OUTCOMES = "filling_outcomes"
     EXPLAINING = "explaining"
     RECORDING_HISTORY = "recording_history"
+    REFRESHING_PROFILES = "refreshing_profiles"
 
 
 PHASE_NAMES: dict[JobPhase, str] = {
@@ -74,6 +85,7 @@ PHASE_NAMES: dict[JobPhase, str] = {
     JobPhase.FILLING_OUTCOMES: "Filling in what happened since",
     JobPhase.EXPLAINING: "Writing explanations",
     JobPhase.RECORDING_HISTORY: "Recording the history",
+    JobPhase.REFRESHING_PROFILES: "Downloading company profiles",
 }
 
 
@@ -132,6 +144,7 @@ def run_pipeline(
     provider: PriceProvider | None,
     *,
     company: CompanyProviderFactory | None = None,
+    profiles: ProfileProviderFactory | None = None,
     explain: ModelFactory | None = None,
     preset: str | None = None,
     directory: Path = UNIVERSE_DIR,
@@ -149,8 +162,13 @@ def run_pipeline(
     figures, the same timing ratings are combined with them and stored as a second scan.
     The explanations are about the final scan. Outcomes are filled in before them, because an
     explanation is given those of the earlier entries: filled in afterwards, they would change
-    its input, and a second run of the day would pay for it again. The history log comes last,
-    because it records all of this.
+    its input, and a second run of the day would pay for it again. The history log comes after
+    them, because it records all of this. The company profiles come last: nothing else uses them,
+    so nothing has to wait for their first download, which takes long too.
+
+    The run holds `PIPELINE_LOCK` until everything but the profiles is stored. A check on demand is
+    refused that long, because it reads what the run changes. It can go on beside the download of
+    the profiles, which changes nothing else.
 
     The databases are opened and closed here, so this can run in any thread.
 
@@ -158,6 +176,7 @@ def run_pipeline(
         settings: Application settings.
         provider: The price source; None to use the cached prices as they are.
         company: Creates the source of company data; None to download none.
+        profiles: Creates the source of company profiles; None to download none.
         explain: Creates the writer of the explanations; None to write none.
         preset: Preset name; the configured one if omitted.
         directory: Folder with the member lists.
@@ -167,12 +186,13 @@ def run_pipeline(
     Raises:
         ScanError: If the cache does not hold what a scan needs.
     """
-    # Waits for a check on demand that is downloading, which takes seconds. Others are refused
-    # until this run is over.
+    run = _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now)
+    # Waits for a check on demand that is downloading, which takes seconds.
     with file_lock(settings.storage.lock_dir / PIPELINE_LOCK, shared=True):
-        return _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now).run(
-            provider, company, explain
-        )
+        result = run.run(provider, company, explain)
+    if profiles is None:
+        return result
+    return replace(result, notices=[*result.notices, *run.refresh_profiles(profiles)])
 
 
 class _PipelineRun:
@@ -201,6 +221,7 @@ class _PipelineRun:
         company: CompanyProviderFactory | None,
         explain: ModelFactory | None,
     ) -> PipelineResult:
+        """Do everything but the download of the company profiles."""
         update = None if prices is None else self._update_prices(prices)
         self._observer.phase_started(JobPhase.SCANNING)
         analysis = _analyse(self._settings, self._preset, self._directory)
@@ -233,11 +254,36 @@ class _PipelineRun:
             backtest_run_id=backtest_run_id,
             backtest=backtest,
             update=update,
-            notices=self._notices,
+            notices=list(self._notices),
             explanations=explanations,
             outcomes=outcomes,
             logged=logged,
         )
+
+    def refresh_profiles(self, factory: ProfileProviderFactory) -> list[str]:
+        """Download the company profiles that are due, after `run`; return the new notices."""
+        settings = self._settings
+        members = list(self._sectors)
+        try:
+            with closing(ProfileStore(settings.storage.app_db)) as store:
+                if profile_coverage(store, members, settings, self._now()).due == 0:
+                    return []
+                self._observer.phase_started(JobPhase.REFRESHING_PROFILES)
+                report = refresh_profiles(
+                    members,
+                    factory(settings),
+                    store,
+                    settings.company,
+                    now=self._now,
+                    on_progress=self._observer.progress,
+                )
+            notice = refresh_notice(report, "company profiles")
+        except Exception as error:
+            # Everything that matters is stored by now.
+            logger.exception("Downloading company profiles failed")
+            notice = profiles_failed_text(_reason(error))
+        self._notice(notice)
+        return [] if notice is None else [notice]
 
     def _update_prices(self, provider: PriceProvider) -> UpdateReport:
         self._observer.phase_started(JobPhase.UPDATING_PRICES)
@@ -491,6 +537,11 @@ def make_company_provider(settings: Settings) -> CompanyDataProvider:
         ApiKeyError: If its key is not set.
     """
     return FinnhubProvider(settings.company.finnhub, read_api_key(KEY_NAME))
+
+
+def make_profile_provider(settings: Settings) -> CompanyProfileProvider:
+    """Create the source of company profiles that the application uses. It needs no key."""
+    return YahooProfileProvider(settings.company.profile, settings.prices.yfinance)
 
 
 def company_key_problem() -> str | None:
