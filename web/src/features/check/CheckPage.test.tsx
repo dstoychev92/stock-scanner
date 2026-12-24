@@ -13,6 +13,7 @@ import {
   renderApp,
 } from "@/test/fakeApi"
 import { CACHED, CHECK, neverChecked, stored, UNRATED } from "@/test/fakeChecks"
+import { PROFILE } from "@/test/fakeCompany"
 import { SAMPLE, stockEndpoints } from "@/test/fakeExplanations"
 import { STOCKS } from "@/test/fakeStocks"
 import { ENTRY, fakeHistory, FROM_A_CHECK } from "@/test/fakeTrackRecord"
@@ -263,6 +264,30 @@ describe("a written check", () => {
     expect(
       screen.getByRole("link", { name: "Open in the Scanner" })
     ).toHaveAttribute("href", "/scanner?stock=AAA")
+  })
+
+  it("says what the company does, above the figures", async () => {
+    await show(CACHED, { "GET /api/stocks/AAA/company": ok(PROFILE) })
+    const company = section("Company")
+    await within(company).findByText(PROFILE.summary ?? "")
+    expect(company).toHaveTextContent("3.4 trillion USD")
+    expect(
+      company.compareDocumentPosition(section("What happened")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it("leads to an excluded stock in its list", async () => {
+    await show(CACHED, {
+      "GET /api/scan/latest": ok({
+        ...STOCKS,
+        rows: [],
+        excluded: [{ ...STOCKS.excluded[0], ticker: "AAA" }],
+      }),
+    })
+    expect(
+      screen.getByRole("link", { name: "Open in the Scanner" })
+    ).toHaveAttribute("href", "/scanner?view=excluded&stock=AAA")
   })
 
   it("shows no latest price if there is none", async () => {

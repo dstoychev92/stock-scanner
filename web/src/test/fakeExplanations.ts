@@ -7,7 +7,8 @@ import type {
   ScanRow,
 } from "@/api/types"
 
-import { CHART, fakeNews, META, ok } from "./fakeApi"
+import { type Answer, CHART, fakeNews, META, ok } from "./fakeApi"
+import { noProfile } from "./fakeCompany"
 import { fakeHistory } from "./fakeTrackRecord"
 
 const ORDER: NewsSource = {
@@ -132,17 +133,24 @@ function answerFor({ ticker, explanation }: ScanRow): ExplanationAnswer {
   }
 }
 
-/** The endpoints about single stocks for the rows of a scan, without any news or history. */
+/** The endpoints about any stock, without a profile, news or history. */
+export function dataEndpoints(ticker: string) {
+  const path = `GET /api/stocks/${ticker}`
+  return {
+    [`${path}/company`]: ok(noProfile(ticker)),
+    [`${path}/chart`]: ok({ ...CHART, ticker }),
+    [`${path}/news`]: ok(fakeNews(ticker, 0)),
+    [`${path}/history`]: ok(fakeHistory(ticker, [])),
+  }
+}
+
+/** The endpoints about the rated stocks of a scan. */
 export function stockEndpoints(rows: ScanRow[]) {
-  return Object.fromEntries(
-    rows.flatMap((row) => {
-      const path = `GET /api/stocks/${row.ticker}`
-      return [
-        [`${path}/chart`, ok({ ...CHART, ticker: row.ticker })],
-        [`${path}/news`, ok(fakeNews(row.ticker, 0))],
-        [`${path}/history`, ok(fakeHistory(row.ticker, []))],
-        [`${path}/explanation`, ok(answerFor(row))],
-      ]
-    })
-  )
+  return Object.assign(
+    {},
+    ...rows.map((row) => ({
+      ...dataEndpoints(row.ticker),
+      [`GET /api/stocks/${row.ticker}/explanation`]: ok(answerFor(row)),
+    }))
+  ) as Record<string, Answer>
 }
