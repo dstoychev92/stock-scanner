@@ -15,11 +15,13 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
-| 8 | Stock details panel with the "More" button | In progress (started 2026-12-24) |
+| 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, waiting for the user's approval. Texts are samples; the real Claude API has not been called |
 | 9 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 8 in two pull requests: 8a company profiles and what the panel
-needs from the API, 8b the panel itself and the "More" button.
+Next step: wait for the user's approval of stage 8, then stage 9 (portfolio:
+Buy and Sell forms, positions, profit and loss, index comparison). Stage 9b
+(alerts for held stocks, added by the user) follows it; ask about triggers,
+thresholds and notifications then.
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -783,6 +785,57 @@ Not verified:
 - The refusal while a real pipeline runs, and the states "not written" and
   "failed", in the browser (tests only).
 
+## Stage 8: the stock details panel (done)
+
+Pull requests 19 (profiles and API) and 20 (the panel).
+
+What exists:
+
+- Company profiles from Yahoo behind `company/profile_provider.py`
+  (`yahoo_profile.py` is the adapter), stored append-only (database version
+  11), refreshed when missing or 7 days old: in `company update`, in a check for
+  its one stock, and as the last phase of the pipeline, during which checks are
+  allowed. No Finnhub key is needed for them.
+- `company/summary.py` cuts the description to its first two sentences (one if
+  two are longer than 400 characters) and derives the size class from the
+  market value. The "Sector" fact is the member list's sector.
+- `assessment.py`: the text shown for a stock of a scan is the one written last
+  among the daily explanation of that date and checks as of that date or later.
+- The panel opens with three short sections: Company (summary, facts, website,
+  source), Why this rating (reasoning, news adjustment, invalidation level, with
+  the date of the data and the time and writer of the text once), Outlook (beside
+  the base rate). The longer material follows: ratings, risks, chart, breakdown,
+  quality, earnings, news, similar cases, history, indicator values.
+- A stock without a text shows "Write assessment", which runs the check of stage
+  7 in place; opening the details never starts it. A text from a check of a later
+  date says so and links to the check.
+- A "More" button at the end of every row of both tables; excluded stocks have
+  details (company, why excluded, chart, news, history, the check button) with
+  their own place in the URL (`?view=excluded&stock=XXX`).
+- The check page shows the Company section too.
+
+Verified:
+
+- 1,218 Python tests and 219 web tests pass; ruff, ESLint, Prettier, the type
+  check and the build are clean.
+- The first download of all profiles on the real database (lead, 2026-12-24):
+  1,496 fetched in 2,427 seconds, none failed; 1,502 stocks have a profile, 1,501
+  a description, 2 no market value in USD.
+- In the browser on the real database at 1600x900 (lead): LTC (daily sample), NVDA
+  (text from a check as of a later date, with mark, sentence and link), MSFT
+  ("Write assessment" wrote the text in place in about 12 seconds while the
+  profile download ran in another process; the row's tag appeared), the excluded
+  AAT; no console errors. The implementing agent also saw 1280x800, light and
+  dark, a refused check, and scrolling through the long table.
+- Summaries of 19 varied companies read by the lead: no sentence cut wrongly.
+
+Not verified:
+
+- Text of a real model, and whether the heights reserved for it fit.
+- The states "not written" and "failed" in the panel in the browser (tests only).
+- A check on demand beside a real pipeline run in its profile phase (fakes, and
+  beside `company update` in another process).
+
 ## Added by the user after the brief
 
 ### Alerts for held stocks (requested 2026-12-23; build as stage 9b, right after Portfolio)
@@ -901,3 +954,15 @@ Planned shape (to confirm with the user when the stage starts):
   shown. Reloading during a check loses the loading state.
 - While a scan runs, the header hides "Scanned ..." below 1400 px; at 1280 px
   about 11 px are left, so a longer phase name would overflow.
+- Details panel (stage 8): the sample writer repeats the invalidation sentence,
+  so a sample from a check says the level twice.
+- After a check the chart can show later sessions than the scan beside it.
+- All profiles were downloaded on one day, so they all fall due together a week
+  later and the pipeline's last phase then takes about 40 minutes.
+- Nothing prevents two pipeline runs from the command line at the same time; both
+  would download the profiles that are due.
+- With the panel open at 1600 px the "More" column shortens company names in rows
+  with a tag; the full name is in the tooltip.
+- Yahoo's sector of a company is stored but shown only for a stock in no member
+  list; the lists disagree among themselves (Nasdaq "Technology", S&P
+  "Information Technology").
