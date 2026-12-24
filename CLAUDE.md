@@ -336,7 +336,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes (a sample explanation loses its marker in each text there and gets one
   notice instead), `convert_history.py` the same for the track record and the history log,
-  `routes.py` the endpoints, `app.py` puts the app together
+  `convert_check.py` for a check on demand, `routes.py` the endpoints (only the POST of a check
+  starts one; the GET never does), `app.py` puts the app together
   and serves `web/dist`, `server.py` runs it.
 - `stock_scanner/logging_setup.py`: console and rotating log file.
 - `stock_scanner/cli.py`: argument parsing and printing only.
@@ -345,7 +346,9 @@ In `web/src/`:
 
 - `api/`: `schema.d.ts` (generated), `types.ts` (short names for it),
   `client.ts` (the only code that calls the API), `queries.ts` (hooks).
-- `app/`: routes, navigation (`sections.ts`), header, footer.
+- `app/`: routes, navigation (`sections.ts`), header, footer. The header stays on one row from
+  1280 px on: the market sentence gives way first, then the scan time while a scan runs.
+  `CheckBox.tsx` is its box for any ticker.
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
   selection) and the form of it in the URL, `filterStocks.ts` applies the filters. `StockBrowser.tsx` puts the page
   together: `Toolbar.tsx`, `ExclusionCounts.tsx`, `StockTable.tsx` (the virtualised table under
@@ -358,7 +361,13 @@ In `web/src/`:
   explanation; `ExplainedText.tsx` marks its other texts, which stand beside the data they are
   about. `NewsSourceLine.tsx` and `NewsLink.tsx` are the sources of a statement,
   `ExplanationTag.tsx` the mark in the table. `HistorySection.tsx` is what was logged about
-  the stock.
+  the stock. `ExplanationParts.tsx`, `InvalidationLevel.tsx` and `NewsItemLines.tsx` are shared
+  with the page of a check.
+- `features/check/`: the page of a check on demand, `/check/:ticker`. `useStartCheck.ts` is what
+  the check buttons outside the page do: the click sends the request, then the page opens, which
+  only reads. So a reload or the back button never starts a check. `CheckPage.tsx` is the head
+  and the states without a result, `CheckResult.tsx` puts the result together: `CheckData.tsx`
+  (dates, latest price, notices), `WhatHappened.tsx`, `ReactionTable.tsx`, `CheckedRatings.tsx`.
 - `features/backtest/`: the Backtest page. `view.ts` is its state and the form of it
   in the URL, `statistics.ts` finds and orders the figures, `columns.ts` names and
   formats them. `BacktestTables.tsx` puts the page together: `StatisticsTable.tsx`
@@ -373,9 +382,10 @@ In `web/src/`:
   `lightweight-charts`, which is loaded when the first stock is selected; its
   colours are in `chartColors.ts`.
 - `components/`: shared pieces, among them `Notes.tsx`, the notes under every display of
-  statistics; `components/ui/` comes from shadcn/ui, without its
+  statistics, and `LogSourceTag.tsx`, the mark of what a check on demand logged; `components/ui/` comes from shadcn/ui, without its
   shadows and with the colours of `index.css`.
 - `lib/`: `format.ts` is how numbers, dates and times are written, with the same
   rounding as `rounded` in `stock_scanner/numeric.py`; `useUrlView.ts` keeps the state of a page and the URL
   in step; small hooks.
-- `test/`: the fake API, and the stocks, the explanations, the backtest and the track record of the tests.
+- `test/`: the fake API, and the stocks, the explanations, the backtest, the track record and the
+  checks of the tests.
