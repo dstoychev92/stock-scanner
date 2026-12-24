@@ -15,13 +15,13 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
-| 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, waiting for the user's approval. Texts are samples; the real Claude API has not been called |
+| 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
 | 9 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: wait for the user's approval of stage 8, then stage 9 (portfolio:
-Buy and Sell forms, positions, profit and loss, index comparison). Stage 9b
-(alerts for held stocks, added by the user) follows it; ask about triggers,
-thresholds and notifications then.
+Next step: the user approved stage 8 and said "Start stage 9", then asked on
+2026-12-24 for a change of the rating itself (see "Requested by the user on
+2026-12-24" below). Stage 9 is paused until that is decided: nothing of it is
+built, its two answers are recorded below. Stage 9b (alerts) follows stage 9.
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -165,6 +165,27 @@ Design decisions taken by the lead for stage 8 (2026-12-24):
 - A row keeps opening the details on a click; a "More" button at its end does the
   same, as the brief asks. Excluded stocks get details too: company, why they
   are excluded, chart, and the check button.
+
+Answers from the user for stage 9 (2026-12-24, stage not started):
+
+- All purchases of a stock form one position with an average buy price; each
+  purchase keeps its own snapshot; a partial sale is valued at the average price.
+- Any US stock the price source knows can be recorded. A held stock outside the
+  preset is added to every daily run as an extra row (rated, explained, logged,
+  marked as held) and does not enter the backtest statistics.
+
+Requested by the user on 2026-12-24 (under discussion, nothing built):
+
+- "We need to set the '0-100' rating for a stock based on the probability that
+  it will go up (make a profit)", and a column that says in short whether the
+  prediction is about a short profit or one that may take longer.
+- What the stored backtest says about this today (scan of 2026-12-21): the share
+  of past cases with a gain is 52.6% after 5 sessions, 54.2% after 20 and 56.3%
+  after 60 for all stock-days. By combination of active signal groups the
+  20-session share of today's 1,320 stocks lies between 50.9% and 73.1%, for 8
+  of 10 stocks between 52.9% and 56.7%, with only 34 different values. A rating
+  that is this share would rank poorly; a finer estimate needs a model fitted on
+  the indicator values and tested on later years.
 
 Design decisions taken by the lead:
 
