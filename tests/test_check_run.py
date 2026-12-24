@@ -331,14 +331,14 @@ def test_failed_company_downloads_are_notices(world: CheckWorld) -> None:
 
 def test_a_gap_in_the_news_is_a_notice_and_part_of_the_input(world: CheckWorld) -> None:
     assert world.company is not None
-    gap = NewsGap(STORY.published_at, "the source sends at most 250 items per request")
+    gap = NewsGap(STORY.published_at, "the source cuts long answers off")
     world.company = replace(world.company, gaps={"AAA": gap})
     result = world.check()
     assert result.state == CheckState.WRITTEN
     assert result.check.news_downloaded
     assert (
-        "News before 2024-06-13 12:00 UTC is missing or incomplete: the source sends at most 250 "
-        "items per request."
+        "News before 2024-06-13 12:00 UTC is missing or incomplete: the source cuts "
+        "long answers off."
     ) in result.check.notices
     document = json.loads(world.model.requests[0].document)
     assert document["check"]["news_complete_from"] == "2024-06-13T12:00:00+00:00"

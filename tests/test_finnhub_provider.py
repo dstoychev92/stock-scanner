@@ -276,7 +276,7 @@ def stories(*items: tuple[int, int]) -> Answer:
         [
             {
                 "id": number,
-                "datetime": int(datetime(2026, 12, day, 12, number, tzinfo=UTC).timestamp()),
+                "datetime": int(datetime(2026, 12, day, 12, number % 60, tzinfo=UTC).timestamp()),
                 "headline": f"Headline {number}",
             }
             for number, day in items
@@ -328,7 +328,8 @@ def test_more_news_on_one_day_than_an_answer_holds(settings: Settings) -> None:
     assert ids(news) == [9, 8, 7, 6]
     assert last_days(finnhub) == ["10", "08"]
     assert news.gap == NewsGap(
-        datetime(2026, 12, 8, 12, 6, tzinfo=UTC), "the source sends at most 3 items per request"
+        datetime(2026, 12, 8, 12, 6, tzinfo=UTC),
+        "the source cuts long answers off, and one day alone has more news than an answer holds",
     )
 
 
@@ -346,7 +347,24 @@ def test_the_limit_of_calls_for_news(settings: Settings) -> None:
     assert len(finnhub.queries) == 2
     assert news.gap is not None
     assert news.gap.complete_from == datetime(2026, 12, 5, 12, 5, tzinfo=UTC)
-    assert "asked 2 times" in news.gap.reason
+    assert "more news than 2 answers hold" in news.gap.reason
+
+
+def test_an_answer_slightly_below_the_maximum_counts_as_cut_off(settings: Settings) -> None:
+    # Finnhub sends 250 items at most, but cut-off answers were seen with 249 and 247.
+    newest = [(number, 9) for number in range(1000, 1248)] + [(500, 6)]
+    answers = [stories(*newest), stories((500, 6), (400, 3))]
+    finnhub, news = december_news(settings, answers, news_full_answer=200)
+    assert last_days(finnhub) == ["10", "06"]
+    assert (len(news.items), news.gap) == (250, None)
+
+
+def test_a_long_answer_that_was_complete_costs_one_more_request(settings: Settings) -> None:
+    everything = [(number, 9) for number in range(1000, 1219)] + [(500, 6)]
+    answers = [stories(*everything), stories((500, 6))]
+    finnhub, news = december_news(settings, answers, news_full_answer=200)
+    assert last_days(finnhub) == ["10", "06"]
+    assert (len(news.items), news.gap) == (220, None)
 
 
 @pytest.mark.parametrize(

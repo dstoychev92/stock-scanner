@@ -130,9 +130,11 @@ class FinnhubProvider:
     def fetch_news(self, ticker: str, start: date, end: date) -> CompanyNews:
         """Fetch the news of one company (see `CompanyDataProvider`).
 
-        Finnhub sends about 250 items at most, the newest ones, which is less than a week for
-        the largest companies. After such an answer the older days are asked for, beginning with
-        the day of the oldest item, because that day can be incomplete. What was received is
+        Finnhub cuts long answers off and leaves out the oldest items; for the largest companies
+        one answer covers less than a week. An answer of at least `news_full_answer` items counts
+        as cut off. That is less than the most that Finnhub sends, because cut-off answers were
+        seen with slightly fewer. After such an answer the older days are asked for, beginning
+        with the day of the oldest item, because that day can be incomplete. What was received is
         kept if that fails or comes to its limit: more items on one day than an answer holds, or
         `news_max_calls` answers.
         """
@@ -155,13 +157,16 @@ class FinnhubProvider:
             if oldest_day < start:
                 break
             if oldest_day >= last_day:
-                reason = f"the source sends at most {full_answer} items per request"
+                reason = (
+                    "the source cuts long answers off, and one day alone has more news than an "
+                    "answer holds"
+                )
                 break
             last_day = oldest_day
         else:
             reason = (
-                f"the source sends at most {full_answer} items per request, and it was asked "
-                f"{self._settings.news_max_calls} times"
+                "the source cuts long answers off, and there is more news than "
+                f"{self._settings.news_max_calls} answers hold"
             )
         newest_first = sorted(items.values(), key=lambda item: item.published_at, reverse=True)
         if reason is None:
