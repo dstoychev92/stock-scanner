@@ -8,6 +8,7 @@ import type {
 } from "@/api/types"
 
 import { CHART, fakeNews, META, ok } from "./fakeApi"
+import { fakeHistory } from "./fakeTrackRecord"
 
 const ORDER: NewsSource = {
   headline: "Alpha wins an order",
@@ -125,7 +126,7 @@ function answerFor({ ticker, explanation }: ScanRow): ExplanationAnswer {
   }
 }
 
-/** The endpoints about single stocks for the rows of a scan, without any news. */
+/** The endpoints about single stocks for the rows of a scan, without any news or history. */
 export function stockEndpoints(rows: ScanRow[]) {
   return Object.fromEntries(
     rows.flatMap((row) => {
@@ -133,6 +134,7 @@ export function stockEndpoints(rows: ScanRow[]) {
       return [
         [`${path}/chart`, ok({ ...CHART, ticker: row.ticker })],
         [`${path}/news`, ok(fakeNews(row.ticker, 0))],
+        [`${path}/history`, ok(fakeHistory(row.ticker, []))],
         [`${path}/explanation`, ok(answerFor(row))],
       ]
     })

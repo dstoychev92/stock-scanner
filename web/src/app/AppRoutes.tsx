@@ -3,9 +3,10 @@ import { Link, Navigate, Route, Routes } from "react-router"
 import { Message } from "@/components/Message"
 import { BacktestPage } from "@/features/backtest/BacktestPage"
 import { ScannerPage } from "@/features/scanner/ScannerPage"
+import { TrackRecordPage } from "@/features/trackRecord/TrackRecordPage"
 
 import { AppShell } from "./AppShell"
-import { BACKTEST, SCANNER } from "./sections"
+import { BACKTEST, SCANNER, TRACK_RECORD } from "./sections"
 
 export function AppRoutes() {
   return (
@@ -14,6 +15,7 @@ export function AppRoutes() {
         <Route index element={<Navigate to={SCANNER.path} replace />} />
         <Route path={SCANNER.path} element={<ScannerPage />} />
         <Route path={BACKTEST.path} element={<BacktestPage />} />
+        <Route path={TRACK_RECORD.path} element={<TrackRecordPage />} />
         <Route
           path="*"
           element={

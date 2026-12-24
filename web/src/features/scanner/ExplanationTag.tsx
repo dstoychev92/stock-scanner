@@ -1,4 +1,5 @@
 import type { Meta, ScanRow } from "@/api/types"
+import { MARK_TAG, SAMPLE_TAG } from "@/components/markTag"
 import { cn } from "@/lib/utils"
 
 import { hasExplanation } from "./filterStocks"
@@ -14,10 +15,7 @@ export function ExplanationTag({ row, meta }: { row: ScanRow; meta: Meta }) {
   return (
     <RowHint
       label={`${id}: ${name}`}
-      className={cn(
-        "shrink-0 border border-foreground/60 px-1 text-[10px] leading-3.5 font-semibold",
-        isSample && "border-dashed font-normal text-muted-foreground"
-      )}
+      className={cn(MARK_TAG, isSample && SAMPLE_TAG)}
       text={
         <>
           <p>

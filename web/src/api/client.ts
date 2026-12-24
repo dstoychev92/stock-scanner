@@ -9,10 +9,13 @@ import type {
   ChartRange,
   CompanyStatus,
   ExplanationAnswer,
+  LoggedOutlooks,
   Meta,
   News,
   Scan,
   ScanStatus,
+  StockHistory,
+  TrackRecord,
 } from "./types"
 
 /** A request that failed. `status` is null if no answer came at all. */
@@ -86,6 +89,20 @@ export const api = {
         signal,
       })
     ),
+
+  stockHistory: (ticker: string, signal?: AbortSignal): Promise<StockHistory> =>
+    answer(
+      client.GET("/api/stocks/{ticker}/history", {
+        params: { path: { ticker } },
+        signal,
+      })
+    ),
+
+  trackRecord: (signal?: AbortSignal): Promise<TrackRecord> =>
+    answer(client.GET("/api/track-record", { signal })),
+
+  loggedOutlooks: (signal?: AbortSignal): Promise<LoggedOutlooks> =>
+    answer(client.GET("/api/history/outlooks", { signal })),
 
   companyStatus: (signal?: AbortSignal): Promise<CompanyStatus> =>
     answer(client.GET("/api/company/status", { signal })),

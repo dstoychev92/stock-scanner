@@ -557,6 +557,7 @@ describe("the details", () => {
       "Earnings",
       "News",
       "After similar past cases",
+      "History",
       "Indicator values",
     ])
     const breakdown = panel.getByRole("region", { name: "Timing breakdown" })

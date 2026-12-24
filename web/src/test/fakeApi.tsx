@@ -20,6 +20,7 @@ import type {
 import { AppRoutes } from "@/app/AppRoutes"
 
 import { BACKTEST } from "./fakeBacktest"
+import { fakeOutlooks, NOTHING_SCORED } from "./fakeTrackRecord"
 
 export const META: Meta = {
   disclaimer: "This is a research aid, not financial advice.",
@@ -278,7 +279,7 @@ export function httpError(status: number, detail: string): Answer {
 
 /**
  * Replaces the network. Endpoints are named "GET /api/meta"; the given ones are added to
- * a working API with one stored scan and backtest. Returns the mocked `fetch`.
+ * a working API with one stored scan and backtest, and without scored outlooks. Returns the mocked `fetch`.
  */
 export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
   const all: Record<string, Endpoint> = {
@@ -286,6 +287,8 @@ export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
     "GET /api/scan/latest": ok(SCAN),
     "GET /api/backtest/latest": ok(BACKTEST),
     "GET /api/scan/status": ok(IDLE),
+    "GET /api/track-record": ok(NOTHING_SCORED),
+    "GET /api/history/outlooks": ok(fakeOutlooks([])),
     "GET /api/company/status": ok(COMPANY_STATUS),
     ...endpoints,
   }

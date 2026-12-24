@@ -48,6 +48,10 @@ const exactlyOneDecimal = numberFormat({
   maximumFractionDigits: 1,
   signDisplay: "negative",
 })
+const threeDecimals = numberFormat({
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+})
 const abbreviated = numberFormat(
   { notation: "compact", maximumFractionDigits: 1 },
   "en-US"
@@ -123,6 +127,11 @@ export function formatWeight(fraction: number): string {
 /** A correlation from -1 to 1: "+0.57", "-0.86". */
 export function formatCorrelation(value: number | null): string {
   return value === null ? UNKNOWN : signedTwoDecimals(value)
+}
+
+/** A Brier score from 0 to 1: "0.243". */
+export function formatBrierScore(value: number | null): string {
+  return value === null ? DASH : threeDecimals(value)
 }
 
 /** 238.5 as "238.50". */
