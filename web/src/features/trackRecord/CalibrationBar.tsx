@@ -1,7 +1,11 @@
 import type { CalibrationBand } from "@/api/types"
 
 /** From 0 to 100%: the stated band in grey, and a line at the share that came true. */
-export function CalibrationBar({ band }: { band: CalibrationBand }) {
+export function CalibrationBar({
+  band,
+}: {
+  band: Pick<CalibrationBand, "lower" | "upper" | "true_share">
+}) {
   const { lower, upper, true_share: share } = band
   if (share === null) return null
   return (

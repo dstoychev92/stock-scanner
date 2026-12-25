@@ -1,15 +1,15 @@
-import type { ReactNode } from "react"
-
-import type { MissingFigures, OutlookCounts, TrackRecord } from "@/api/types"
+import type { TrackRecord } from "@/api/types"
 import { Choice } from "@/components/Choice"
+import { FiguresOrReason } from "@/components/FiguresOrReason"
 import { Notes } from "@/components/Notes"
-import { DASH, formatCount, formatSessionDate } from "@/lib/format"
+import { PageSection } from "@/components/PageSection"
 import { useUrlView } from "@/lib/useUrlView"
 
 import { AdjustmentTables } from "./AdjustmentTables"
+import { COUNT_COLUMNS } from "./countColumns"
 import { CalibrationTable, FiguresTable } from "./Forecasts"
 import { LoggedOutlooksTable } from "./LoggedOutlooksTable"
-import { type Column, SideBySideTable } from "./SideBySideTable"
+import { SideBySideTable } from "./SideBySideTable"
 import { viewFromUrl, viewToUrl } from "./view"
 
 const ALL_HORIZONS = "all"
@@ -35,10 +35,10 @@ export function TrackRecordSections({ record }: { record: TrackRecord }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Section text={texts.status}>
+      <PageSection text={texts.status}>
         <StatusTable record={record} />
         {record.late !== null && <p>{record.late}</p>}
-      </Section>
+      </PageSection>
 
       {(canChooseModel || hasCalibration) && (
         <section
@@ -74,11 +74,11 @@ export function TrackRecordSections({ record }: { record: TrackRecord }) {
         </section>
       )}
 
-      <Section
+      <PageSection
         text={texts.comparison}
         about={canChooseModel ? model?.name : undefined}
       >
-        <Figures missing={model?.comparisons[0]?.missing}>
+        <FiguresOrReason missing={model?.comparisons[0]?.missing}>
           <FiguresTable
             label={texts.comparison.name}
             record={record}
@@ -95,14 +95,14 @@ export function TrackRecordSections({ record }: { record: TrackRecord }) {
               },
             ]}
           />
-        </Figures>
-      </Section>
+        </FiguresOrReason>
+      </PageSection>
 
-      <Section
+      <PageSection
         text={texts.calibration}
         about={hasCalibration ? calibratedOver : undefined}
       >
-        <Figures missing={comparison?.missing}>
+        <FiguresOrReason missing={comparison?.missing}>
           <CalibrationTable
             label={texts.calibration.name}
             record={record}
@@ -115,11 +115,11 @@ export function TrackRecordSections({ record }: { record: TrackRecord }) {
               },
             ]}
           />
-        </Figures>
-      </Section>
+        </FiguresOrReason>
+      </PageSection>
 
-      <Section text={texts.base_rate_alone}>
-        <Figures missing={alone[0]?.missing}>
+      <PageSection text={texts.base_rate_alone}>
+        <FiguresOrReason missing={alone[0]?.missing}>
           <FiguresTable
             label={texts.base_rate_alone.name}
             record={record}
@@ -130,7 +130,7 @@ export function TrackRecordSections({ record }: { record: TrackRecord }) {
           <h3 className="font-medium">
             {texts.calibration.name}, {calibratedOver}
           </h3>
-          <Figures missing={aloneForHorizon?.missing}>
+          <FiguresOrReason missing={aloneForHorizon?.missing}>
             <CalibrationTable
               label={`${texts.calibration.name}: ${texts.base_rate_alone.name}`}
               record={record}
@@ -138,11 +138,11 @@ export function TrackRecordSections({ record }: { record: TrackRecord }) {
                 { name: null, values: aloneForHorizon?.figures.bands ?? [] },
               ]}
             />
-          </Figures>
-        </Figures>
-      </Section>
+          </FiguresOrReason>
+        </FiguresOrReason>
+      </PageSection>
 
-      <Section
+      <PageSection
         text={texts.adjustment}
         about={
           record.adjustment.missing === null
@@ -150,105 +150,19 @@ export function TrackRecordSections({ record }: { record: TrackRecord }) {
             : undefined
         }
       >
-        <Figures missing={record.adjustment.missing}>
+        <FiguresOrReason missing={record.adjustment.missing}>
           <AdjustmentTables record={record} />
-        </Figures>
-      </Section>
+        </FiguresOrReason>
+      </PageSection>
 
-      <Section text={texts.logged}>
+      <PageSection text={texts.logged}>
         <LoggedOutlooksTable label={texts.logged.name} />
-      </Section>
+      </PageSection>
 
       <Notes notes={record.notes} />
     </div>
   )
 }
-
-function Section({
-  text: { name, description },
-  about,
-  children,
-}: {
-  text: { name: string; description: string }
-  /** Which of its figures are shown. */
-  about?: string
-  children: ReactNode
-}) {
-  return (
-    <section aria-label={name} className="flex flex-col items-start gap-2">
-      <div>
-        <h2 className="text-sm font-semibold">
-          {name}
-          {about !== undefined && (
-            <span className="font-normal text-muted-foreground">, {about}</span>
-          )}
-        </h2>
-        <p className="text-muted-foreground">{description}</p>
-      </div>
-      {children}
-    </section>
-  )
-}
-
-/** Figures, or why there are none and when the first can come. */
-function Figures({
-  missing,
-  children,
-}: {
-  missing: MissingFigures | null | undefined
-  children: ReactNode
-}) {
-  if (!missing) return children
-  return (
-    <p className="border-l-4 py-0.5 pl-3">
-      {missing.text}
-      {missing.due !== null && (
-        <>
-          {" "}
-          {missing.due_text}{" "}
-          <time dateTime={missing.due} className="font-medium tabular-nums">
-            {formatSessionDate(missing.due)}
-          </time>
-          .
-        </>
-      )}
-    </p>
-  )
-}
-
-const COUNTS: Column<OutlookCounts>[] = [
-  {
-    name: "Logged",
-    cell: ({ logged }) => formatCount(logged),
-    className: "w-20",
-  },
-  {
-    name: "Scored",
-    cell: ({ scored }) => formatCount(scored),
-    className: "w-20",
-  },
-  {
-    name: "Waiting",
-    cell: ({ waiting }) => formatCount(waiting),
-    className: "w-20",
-  },
-  {
-    name: "No price",
-    hint: "There is no price to score them, and there never will be.",
-    cell: ({ unavailable }) => formatCount(unavailable),
-    className: "w-22",
-  },
-  {
-    name: "Next decided on",
-    cell: ({ next_due: due }) =>
-      due === null ? (
-        DASH
-      ) : (
-        <time dateTime={due}>{formatSessionDate(due)}</time>
-      ),
-    className: "w-38",
-  },
-]
 
 /** How many outlooks and base rates are logged, scored and waiting. */
 function StatusTable({ record }: { record: TrackRecord }) {
@@ -262,7 +176,7 @@ function StatusTable({ record }: { record: TrackRecord }) {
         { name: texts.outlook_counts, values: record.outlook_counts },
         { name: texts.base_rate_counts, values: record.base_rate_counts },
       ]}
-      columns={COUNTS}
+      columns={COUNT_COLUMNS}
     />
   )
 }

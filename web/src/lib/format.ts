@@ -1,6 +1,11 @@
 /** How numbers, dates and times are written on the screens. */
 
-import type { DetailKind, FigureKind, FigureUnit } from "@/api/types"
+import type {
+  DetailKind,
+  FeatureUnit,
+  FigureKind,
+  FigureUnit,
+} from "@/api/types"
 
 export const UNKNOWN = "unknown"
 
@@ -51,6 +56,10 @@ const exactlyOneDecimal = numberFormat({
 const threeDecimals = numberFormat({
   minimumFractionDigits: 3,
   maximumFractionDigits: 3,
+})
+const fiveDecimals = numberFormat({
+  minimumFractionDigits: 5,
+  maximumFractionDigits: 5,
 })
 const abbreviated = numberFormat(
   { notation: "compact", maximumFractionDigits: 1 },
@@ -107,6 +116,11 @@ export function formatPoints(value: number): string {
   return oneDecimal(value)
 }
 
+/** The points that a part adds to a rating: "+12.5", "0". */
+export function formatAdded(points: number): string {
+  return points > 0 ? `+${formatPoints(points)}` : formatPoints(points)
+}
+
 /** The change of a rating: "+8.3", "-4.2", "0.0". */
 export function formatChange(value: number | null): string {
   return value === null ? DASH : signedOneDecimal(value)
@@ -140,6 +154,38 @@ export function formatCorrelation(value: number | null): string {
 /** A Brier score from 0 to 1: "0.243". */
 export function formatBrierScore(value: number | null): string {
   return value === null ? DASH : threeDecimals(value)
+}
+
+/** A chance, given in percent: 52.4 as "52.4%". */
+export function formatChance(percent: number): string {
+  return `${exactlyOneDecimal(percent)}%`
+}
+
+/** The error of stated chances, whose differences are small: "0.24979". */
+export function formatChanceError(value: number): string {
+  return fiveDecimals(value)
+}
+
+/** The points that a value adds to a chance or takes from it: "+0.57". */
+export function formatChancePoints(points: number): string {
+  return signedTwoDecimals(points)
+}
+
+/** A value that the chance of gain is estimated from. */
+export function formatFeature(value: number | null, unit: FeatureUnit): string {
+  if (value === null) return UNKNOWN
+  switch (unit) {
+    case "percent":
+      return formatShare(value)
+    case "factor":
+      return `${twoDecimals(value)} times`
+    case "flag":
+      return value === 0 ? "no" : "yes"
+    case "sessions":
+      return formatCount(value)
+    case "number":
+      return oneDecimal(value)
+  }
 }
 
 /** 238.5 as "238.50". */

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-import type { TrackRecord } from "@/api/types"
+import type { DescribedName } from "@/api/types"
 import { Hint } from "@/components/Hint"
 import { cn } from "@/lib/utils"
 
@@ -30,7 +30,7 @@ interface SideBySideTableProps<T> {
   /** For figures: which are too few to judge by, and how these are marked. */
   fewCases?: {
     isFew: (value: T) => boolean
-    mark: TrackRecord["texts"]["too_few_cases"]
+    mark: DescribedName
   }
 }
 
