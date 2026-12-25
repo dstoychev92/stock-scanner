@@ -509,13 +509,16 @@ class AppStore:
         ).fetchone()
         return None if row is None or row["chance"] is None else _to_chance(json.loads(row[0]))
 
-    def latest_scan(self) -> ScanResult | None:
-        """Return the scan that was added last; None if there is none."""
-        return self._load(self.find_run())
+    def latest_scan(self, *, with_chances: bool = True) -> ScanResult | None:
+        """Return the scan that was added last; None if there is none.
 
-    def scan_for_date(self, scan_date: date) -> ScanResult | None:
-        """Return the newest scan of a date; None if there is none."""
-        return self._load(self.find_run(scan_date))
+        Without the chances of gain, which only `stock_chance` and the log need, it loads faster.
+        """
+        return self._load(self.find_run(), with_chances=with_chances)
+
+    def scan_for_date(self, scan_date: date, *, with_chances: bool = True) -> ScanResult | None:
+        """Return the newest scan of a date, like `latest_scan`; None if there is none."""
+        return self._load(self.find_run(scan_date), with_chances=with_chances)
 
     def save_backtest(self, result: BacktestResult) -> int:
         """Add a backtest as a new run, also if its date has one. Returns the run id."""
@@ -597,7 +600,7 @@ class AppStore:
             statistics=[_to_statistic(row) for row in rows],
         )
 
-    def _load(self, run: ScanRun | None) -> ScanResult | None:
+    def _load(self, run: ScanRun | None, *, with_chances: bool) -> ScanResult | None:
         """Return a run with its stocks."""
         if run is None:
             return None
@@ -612,7 +615,11 @@ class AppStore:
             counts=run.counts,
             market=run.market,
             change_sessions=run.change_sessions,
-            rows=[_to_scan_row(stock) for stock in stocks if stock["eligible"]],
+            rows=[
+                _to_scan_row(stock, with_chance=with_chances)
+                for stock in stocks
+                if stock["eligible"]
+            ],
             excluded=[_to_excluded(stock) for stock in stocks if not stock["eligible"]],
         )
 
@@ -698,7 +705,7 @@ def _to_run(row: sqlite3.Row) -> ScanRun:
     )
 
 
-def _to_scan_row(row: sqlite3.Row) -> ScanRow:
+def _to_scan_row(row: sqlite3.Row, *, with_chance: bool) -> ScanRow:
     return ScanRow(
         ticker=row["ticker"],
         name=row["name"],
@@ -711,7 +718,7 @@ def _to_scan_row(row: sqlite3.Row) -> ScanRow:
         quality=None if row["quality"] is None else _to_quality(json.loads(row["quality"])),
         timing_only_reason=row["timing_only_reason"],
         earnings=None if row["earnings"] is None else _to_earnings(json.loads(row["earnings"])),
-        chance=None if row["chance"] is None else _to_chance(json.loads(row["chance"])),
+        chance=_to_chance(json.loads(row["chance"])) if with_chance and row["chance"] else None,
     )
 
 

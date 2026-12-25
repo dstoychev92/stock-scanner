@@ -117,7 +117,7 @@ def api_router(
     def latest_scan() -> ScanResponse:
         """Return the scan that was stored last."""
         with closing(AppStore(settings.storage.app_db)) as store:
-            scan = store.latest_scan()
+            scan = store.latest_scan(with_chances=False)
         if scan is None:
             raise HTTPException(404, _NO_SCAN)
         return scan_response(scan)
@@ -126,7 +126,7 @@ def api_router(
     def scan_by_date(scan_date: date) -> ScanResponse:
         """Return the newest scan of a date."""
         with closing(AppStore(settings.storage.app_db)) as store:
-            scan = store.scan_for_date(scan_date)
+            scan = store.scan_for_date(scan_date, with_chances=False)
         if scan is None:
             raise HTTPException(404, _no_scan_of(scan_date))
         return scan_response(scan)

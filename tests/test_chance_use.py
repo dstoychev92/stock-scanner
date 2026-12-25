@@ -270,6 +270,8 @@ def test_a_run_fits_only_when_due(short: Settings, tmp_path: Path) -> None:
     with closing(AppStore(short.storage.app_db)) as store:
         assert store.latest_scan() == first.scan == after
         assert store.stock_chance(first.run_id, "AAA") == chances["AAA"]
+        without = store.latest_scan(with_chances=False)
+        assert without.rows == [replace(row, chance=None) for row in after.rows]
     with closing(HistoryStore(short.storage.app_db)) as store:
         [entry] = store.entries("AAA")
     logged = entry.chance
