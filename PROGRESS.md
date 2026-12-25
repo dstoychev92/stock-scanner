@@ -17,12 +17,14 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
 | 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26), waiting for the user's approval |
+| 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | In progress |
 | 9 | Portfolio | Paused before it was started; its answers are recorded below |
 | 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the user's approval of stage 8c and their answers to the open
-points listed under "Stage 8c, the screens" below. Then stage 9 (portfolio)
-with the answers recorded for it, then stage 9b (alerts).
+Next step: stage 8h, the warning signs. The user did not object to stage 8c
+and asked for this before stage 9; the three open points of stage 8c (see
+"Stage 8c, the screens") are still unanswered. Then stage 9 (portfolio), then
+stage 9b (alerts).
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -378,6 +380,21 @@ Stage 8c, the screens (pull request 26, 2026-12-25):
   "60, the strategy does not fit"; the check page does not show plans; states
   "old prices", "too few trades" and "no plan test" were seen in tests only; no
   outcome of a logged chance exists before the close of 2026-12-29.
+
+Asked for by the user on 2026-12-26 (stage 8h):
+
+- "give the 'sign' badges a color - good signs are colored green, where bad signs
+  are colored red". All 15 signals of the scanner are good signs, so there was
+  nothing to colour red. The user chose: add warning signs, computed from prices
+  and shown as red badges beside the green ones, each with its own backtest
+  line; and they are display only: they change no rating.
+- Decided by the lead: the warning signs mirror existing good signs and use
+  their settings (downtrend, death cross, weekly downtrend, breakdown, new
+  52-week low, selling volume dominates, relative weakness). They enter no
+  rating, no signal group score, no base rate, not the chance model and not the
+  input of the AI step. A badge is never told apart by colour alone, and its
+  tooltip says what followed the sign in the past, because a red badge may turn
+  out not to have been a bad sign.
 
 Design decisions taken by the lead:
 
