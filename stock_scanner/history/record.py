@@ -257,6 +257,7 @@ def rated_entry(
         chance=None
         if chance is None
         else LoggedChance(chance.model_id, chance.span, chance.horizons),
+        warnings=None if row.warnings is None else tuple(row.warnings),
         **values,
     )
 

@@ -67,6 +67,7 @@ from stock_scanner.api.schemas import (
     ScanStatusResponse,
     SignalGroupInfo,
     SignalInfo,
+    SignKindInfo,
     StatisticOut,
     StrategyInfo,
     SubjectInfo,
@@ -95,6 +96,7 @@ from stock_scanner.backtest.texts import (
     check_text,
     measure_name,
     regime_name,
+    sign_past_text,
     subject_name,
     todays_regime_name,
     too_few_cases_text,
@@ -176,7 +178,13 @@ from stock_scanner.scan import (
     StockRating,
     rating_ranks,
 )
-from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
+from stock_scanner.signals.definitions import (
+    GROUP_NAMES,
+    SIGN_KINDS,
+    SIGNALS,
+    WARNINGS,
+    SignKind,
+)
 from stock_scanner.signals.engine import detail_descriptions
 from stock_scanner.storage.app_store import ScanRun
 from stock_scanner.storage.download_log import FetchFailure
@@ -242,7 +250,14 @@ def meta_response(settings: Settings) -> MetaResponse:
         news=news_text(settings),
         news_shown=settings.app.news.shown,
         signal_groups=[SignalGroupInfo(id=group, name=name) for group, name in GROUP_NAMES.items()],
-        signals=[SignalInfo(**asdict(signal)) for signal in SIGNALS.values()],
+        sign_kinds=[SignKindInfo(id=kind, **asdict(info)) for kind, info in SIGN_KINDS.items()],
+        signals=[
+            *(SignalInfo(kind=SignKind.GOOD, **asdict(signal)) for signal in SIGNALS.values()),
+            *(
+                SignalInfo(kind=SignKind.WARNING, group=None, **asdict(sign))
+                for sign in WARNINGS.values()
+            ),
+        ],
         details=[DetailInfo(id=name, **asdict(info)) for name, info in details.items()],
         exclusion_reasons=_named(EXCLUSION_TEXTS),
         market_components=_named(COMPONENT_NAMES),
@@ -418,6 +433,7 @@ def _row(
         ratings=RatingsOut(**ratings),
         group_scores=row.group_scores,
         signals=row.signals,
+        warnings=row.warnings,
         details=row.details,
         backtest_subjects=[_subject_ref(subject) for subject in subjects],
         quality=None if row.quality is None else _quality(row.quality, colors),
@@ -493,7 +509,10 @@ def backtest_response(result: BacktestResult, settings: Settings) -> BacktestRes
     Figures that are based on too few cases are left out.
     """
     definition = result.definition
+    # The settings may have changed since it was stored.
     default = settings.backtest.default_horizon
+    if default not in definition.horizons:
+        default = definition.horizons[0]
     subjects = dict.fromkeys(statistic.subject for statistic in result.statistics)
     threshold = settings.backtest.validation_threshold
     return BacktestResponse(
@@ -502,8 +521,7 @@ def backtest_response(result: BacktestResult, settings: Settings) -> BacktestRes
         preset=result.preset,
         definition=BacktestDefinitionOut(
             **asdict(definition),
-            # The settings may have changed since it was stored.
-            default_horizon=default if default in definition.horizons else definition.horizons[0],
+            default_horizon=default,
         ),
         notes=BACKTEST_NOTES,
         too_few_cases=too_few_cases_text(definition),
@@ -519,7 +537,7 @@ def backtest_response(result: BacktestResult, settings: Settings) -> BacktestRes
             MeasureInfo(id=measure, name=measure_name(measure, definition))
             for measure in BandMeasure
         ],
-        subjects=[_subject_info(subject, definition) for subject in subjects],
+        subjects=[_subject_info(subject, result, default) for subject in subjects],
         statistics=[_statistic(statistic, result) for statistic in result.statistics],
         checks=[_rating_check(check, definition) for check in rating_checks(result, threshold)],
     )
@@ -529,13 +547,16 @@ def _subject_ref(subject: Subject) -> SubjectRef:
     return SubjectRef(kind=subject.kind, key=subject.key)
 
 
-def _subject_info(subject: Subject, definition: BacktestDefinition) -> SubjectInfo:
+def _subject_info(subject: Subject, result: BacktestResult, horizon: int) -> SubjectInfo:
+    """Return the names of a subject. `horizon` is the one that its past is told for."""
+    is_sign = subject.kind in (SubjectKind.SIGNAL, SubjectKind.WARNING)
     return SubjectInfo(
         kind=subject.kind,
         key=subject.key,
-        name=subject_name(subject, definition),
-        signal=subject.key if subject.kind == SubjectKind.SIGNAL else None,
+        name=subject_name(subject, result.definition),
+        signal=subject.key if is_sign else None,
         strategy=band_strategy(subject.key) if subject.kind == SubjectKind.BAND else None,
+        past=sign_past_text(result, subject, horizon) if is_sign else None,
     )
 
 

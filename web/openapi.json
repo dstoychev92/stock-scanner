@@ -2826,6 +2826,20 @@
             "type": "array",
             "title": "Signals"
           },
+          "warnings": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warnings"
+          },
           "invalidation": {
             "anyOf": [
               {
@@ -2867,13 +2881,14 @@
           "best_strategy",
           "chance",
           "signals",
+          "warnings",
           "invalidation",
           "quality",
           "no_quality_reason",
           "earnings"
         ],
         "title": "CheckedStockOut",
-        "description": "The ratings of a checked stock and what belongs to them, as in `ScanRowOut`.\n\n`best_strategy` is null if none fits, and in checks from before the strategies."
+        "description": "The ratings of a checked stock and what belongs to them, as in `ScanRowOut`.\n\n`best_strategy` is null if none fits, and in checks from before the strategies. `warnings` is\nnull in checks from before the warning signs."
       },
       "CompanyFactOut": {
         "properties": {
@@ -4249,6 +4264,20 @@
             "type": "array",
             "title": "Signals"
           },
+          "warnings": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warnings"
+          },
           "outlook": {
             "anyOf": [
               {
@@ -4291,12 +4320,13 @@
           "adjustment",
           "not_rated",
           "signals",
+          "warnings",
           "outlook",
           "no_outlook",
           "outcomes"
         ],
         "title": "HistoryEntryOut",
-        "description": "What was known and said about a stock at one time.\n\n`group` says whether it was a top stock. `ratings` is empty if it was not rated, for the\nreasons in `not_rated`. `best_strategy` is null if none fitted, and in entries from before the\nstrategies. `adjustment` is null without an explanation; then `no_outlook`\nsays so for a rated stock."
+        "description": "What was known and said about a stock at one time.\n\n`group` says whether it was a top stock. `ratings` is empty if it was not rated, for the\nreasons in `not_rated`. `best_strategy` is null if none fitted, and in entries from before the\nstrategies, `warnings` if it was not rated, and in entries from before the warning signs.\n`adjustment` is null without an explanation; then `no_outlook` says so for a rated stock."
       },
       "HoldingComparisonOut": {
         "properties": {
@@ -5000,6 +5030,13 @@
             "type": "array",
             "title": "Signal Groups"
           },
+          "sign_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/SignKindInfo"
+            },
+            "type": "array",
+            "title": "Sign Kinds"
+          },
           "signals": {
             "items": {
               "$ref": "#/components/schemas/SignalInfo"
@@ -5064,6 +5101,7 @@
           "news",
           "news_shown",
           "signal_groups",
+          "sign_kinds",
           "signals",
           "details",
           "exclusion_reasons",
@@ -6705,6 +6743,20 @@
             "type": "array",
             "title": "Signals"
           },
+          "warnings": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warnings"
+          },
           "details": {
             "additionalProperties": {
               "anyOf": [
@@ -6791,6 +6843,7 @@
           "ratings",
           "group_scores",
           "signals",
+          "warnings",
           "details",
           "backtest_subjects",
           "quality",
@@ -6800,7 +6853,7 @@
           "explanation"
         ],
         "title": "ScanRowOut",
-        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nthe band of its signs for each strategy, then its active signals. `quality` is null without\nusable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,\nelse null.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for."
+        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nthe band of its signs for each strategy, then its active signals. `quality` is null without\nusable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,\nelse null. `warnings` are the active warning signs, which change no rating; null in a scan from\nbefore there were any.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for."
       },
       "ScanRunOut": {
         "properties": {
@@ -7018,6 +7071,38 @@
         "title": "ScanStatusResponse",
         "description": "The running or last pipeline job; see `JobStatus` for the fields."
       },
+      "SignKind": {
+        "type": "string",
+        "enum": [
+          "good",
+          "warning"
+        ],
+        "title": "SignKind",
+        "description": "What a sign claims: a buy signal is a good sign, the other kind is a warning sign."
+      },
+      "SignKindInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "id": {
+            "$ref": "#/components/schemas/SignKind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "id"
+        ],
+        "title": "SignKindInfo",
+        "description": "A kind of signs, with what they are called together and what holds for all of them."
+      },
       "SignalCountsOut": {
         "properties": {
           "signals": {
@@ -7094,8 +7179,18 @@
             "type": "string",
             "title": "Id"
           },
+          "kind": {
+            "$ref": "#/components/schemas/SignKind"
+          },
           "group": {
-            "$ref": "#/components/schemas/SignalGroup"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignalGroup"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "type": "string",
@@ -7109,12 +7204,13 @@
         "type": "object",
         "required": [
           "id",
+          "kind",
           "group",
           "name",
           "description"
         ],
         "title": "SignalInfo",
-        "description": "A buy signal."
+        "description": "A buy signal, which is a good sign, or a warning sign, which belongs to no group."
       },
       "StatisticOut": {
         "properties": {
@@ -7748,6 +7844,17 @@
                 "type": "null"
               }
             ]
+          },
+          "past": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Past"
           }
         },
         "type": "object",
@@ -7756,10 +7863,11 @@
           "key",
           "name",
           "signal",
-          "strategy"
+          "strategy",
+          "past"
         ],
         "title": "SubjectInfo",
-        "description": "Something the backtest has statistics for.\n\n`signal` is the id of the signal and `strategy` that of a rating band; null for others."
+        "description": "Something the backtest has statistics for.\n\n`signal` is the id of the signal or warning sign and `strategy` that of a rating band; null for\nothers. `past` says in a sentence what followed the sign on average, at the default horizon."
       },
       "SubjectKind": {
         "type": "string",
@@ -7767,6 +7875,7 @@
           "baseline",
           "benchmark",
           "signal",
+          "warning",
           "groups",
           "band"
         ],

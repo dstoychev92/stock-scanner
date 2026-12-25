@@ -1,8 +1,11 @@
-"""The buy signal rules, one function per signal.
+"""The rules of the buy signals and of the warning signs, one function each.
 
 Each takes adjusted bars or indicator series of one ticker and returns a boolean
 series: whether the signal is active on each day, judged with data up to that day.
 Comparisons with missing values are False, so a short history gives no signal.
+
+A warning sign is the mirror image of a buy signal: the rule of that signal on the negated prices
+or returns, for which "above" means "below" and "rising" means "falling".
 """
 
 import numpy as np
@@ -43,6 +46,18 @@ def golden_cross(sma_medium: pd.Series, sma_long: pd.Series, settings: TrendSett
     return occurred_within(crossed, settings.golden_cross_sessions) & (sma_medium > sma_long)
 
 
+def downtrend(
+    close: pd.Series, sma_medium: pd.Series, sma_long: pd.Series, settings: TrendSettings
+) -> pd.Series:
+    """W1: close < medium average < long average, and the long average has fallen."""
+    return uptrend(-close, -sma_medium, -sma_long, settings)
+
+
+def death_cross(sma_medium: pd.Series, sma_long: pd.Series, settings: TrendSettings) -> pd.Series:
+    """W2: the medium average recently crossed below the long one and is still below it."""
+    return golden_cross(-sma_medium, -sma_long, settings)
+
+
 def structure_turn(
     close: pd.Series, swing_lows: pd.DataFrame, swing_highs: pd.DataFrame
 ) -> pd.Series:
@@ -57,6 +72,11 @@ def weekly_uptrend(close: pd.Series, settings: TrendSettings) -> pd.Series:
     average = weekly_average_to_date(close, weeks)
     earlier = completed_weekly_average(close, weeks, settings.weekly_rising_weeks)
     return (close > average) & (average > earlier)
+
+
+def weekly_downtrend(close: pd.Series, settings: TrendSettings) -> pd.Series:
+    """W3: close below the weekly average, which is below its value some weeks ago."""
+    return weekly_uptrend(-close, settings)
 
 
 # Breakout
@@ -79,16 +99,19 @@ def breakout(
     return (close > level) & high_volume
 
 
+def breakdown(close: pd.Series, volume: pd.Series, settings: BreakoutSettings) -> pd.Series:
+    """W4: close below the lowest close of the previous sessions on high volume."""
+    level = previous_highest_close(-close, settings.high_sessions)
+    return breakout(-close, volume, level, settings)
+
+
 def year_high(close: pd.Series, settings: BreakoutSettings) -> pd.Series:
     """B2: close above every close of the previous year."""
     return close > previous_highest_close(close, settings.year_high_sessions)
 
 
 def year_low(close: pd.Series, settings: BreakoutSettings) -> pd.Series:
-    """Return whether the close is below every close of the previous year.
-
-    The mirror image of B2. Not a buy signal; the market conditions count it.
-    """
+    """W5: close below every close of the previous year. The market conditions count it too."""
     return year_high(-close, settings)
 
 
@@ -202,6 +225,13 @@ def up_volume_dominates(close: pd.Series, volume: pd.Series, settings: VolumeSet
     return totals["up"] > settings.min_up_down_ratio * totals["down"]
 
 
+def down_volume_dominates(
+    close: pd.Series, volume: pd.Series, settings: VolumeSettings
+) -> pd.Series:
+    """W6: volume on down days is well above volume on up days."""
+    return up_volume_dominates(-close, volume, settings)
+
+
 # Relative strength
 
 
@@ -225,3 +255,20 @@ def relative_strength(
     ranks = ranked.rank(axis=1, ascending=False, method="min")
     share = ranks.div(ranked.count(axis=1), axis=0)
     return (share <= settings.top_share) & beats_benchmark
+
+
+def relative_weakness(
+    returns: pd.DataFrame,
+    trails_benchmark: pd.DataFrame,
+    eligible: pd.DataFrame,
+    settings: RelativeStrengthSettings,
+) -> pd.DataFrame:
+    """W7: among the weakest eligible stocks of the day, and worse than the benchmark.
+
+    Args:
+        returns: Return over the ranking period.
+        trails_benchmark: Whether the return over the shorter period was below the benchmark's.
+        eligible: Whether the stock passes the universe filters.
+        settings: Relative strength settings; the weakest share is as large as the strongest one.
+    """
+    return relative_strength(-returns, trails_benchmark, eligible, settings)

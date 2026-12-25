@@ -9,7 +9,7 @@ import pandas as pd
 
 from stock_scanner.numeric import without_rounding_errors
 from stock_scanner.rating import MAX_RATING
-from stock_scanner.signals.definitions import SIGNALS, SignalGroup
+from stock_scanner.signals.definitions import SIGNALS, WARNINGS, SignalGroup
 from stock_scanner.strategies import Strategy
 
 NO_SUBJECT = -1
@@ -24,6 +24,7 @@ class SubjectKind(StrEnum):
     BASELINE = "baseline"
     BENCHMARK = "benchmark"
     SIGNAL = "signal"
+    WARNING = "warning"
     GROUPS = "groups"
     BAND = "band"
 
@@ -32,8 +33,8 @@ class SubjectKind(StrEnum):
 class Subject:
     """Something the backtest has statistics for.
 
-    `key` tells the subjects of a kind apart: the signal id, the groups of a combination
-    (`group_key`), or the strategy and lower limit of a rating band (`band_key`).
+    `key` tells the subjects of a kind apart: the id of the signal or warning sign, the groups of a
+    combination (`group_key`), or the strategy and lower limit of a rating band (`band_key`).
     """
 
     kind: SubjectKind
@@ -59,6 +60,11 @@ class Partition:
 def signal_subjects() -> list[Subject]:
     """Return one subject per signal, in the order of the registry."""
     return [Subject(SubjectKind.SIGNAL, signal) for signal in SIGNALS]
+
+
+def warning_subjects() -> list[Subject]:
+    """Return one subject per warning sign, in the order of the registry."""
+    return [Subject(SubjectKind.WARNING, sign) for sign in WARNINGS]
 
 
 def group_key(groups: set[SignalGroup]) -> str:
@@ -114,11 +120,18 @@ def baseline_partition(eligible: pd.DataFrame) -> Partition:
     return Partition([BASELINE], np.zeros(eligible.shape, dtype=np.int8))
 
 
-def signal_partitions(active: Mapping[str, pd.DataFrame]) -> list[Partition]:
-    """Return one partition per signal, because several can be active on a stock-day."""
+def sign_partitions(
+    subjects: Iterable[Subject], active: Mapping[str, pd.DataFrame]
+) -> list[Partition]:
+    """Return one partition per sign, because several can be active on a stock-day.
+
+    Args:
+        subjects: Signals or warning signs.
+        active: Boolean frames, dates x tickers, by the id of the sign.
+    """
     return [
         Partition([subject], np.where(active[subject.key], 0, NO_SUBJECT).astype(np.int8))
-        for subject in signal_subjects()
+        for subject in subjects
     ]
 
 

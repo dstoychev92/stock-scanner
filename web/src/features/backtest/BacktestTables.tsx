@@ -55,7 +55,14 @@ export function BacktestTables({
     kind === "groups"
       ? inKind.filter(({ statistic }) => statistic.cases > 0)
       : inKind
-  const shown = [...references, ...listed].map(({ statistic }) => statistic)
+  const warnings =
+    kind === "signals"
+      ? all.filter(({ subject }) => subject.kind === "warning")
+      : []
+  const warningKind = meta.sign_kinds.find(({ id }) => id === "warning")
+  const shown = [...references, ...listed, ...warnings].map(
+    ({ statistic }) => statistic
+  )
   const rows =
     sortBy === null && kind === "groups"
       ? sortRows(listed, "cases", true)
@@ -200,6 +207,12 @@ export function BacktestTables({
                 kind === "signals" ? "Signal" : "Groups with an active signal"
               }
               rows={rows}
+              morePart={
+                warningKind && {
+                  ...warningKind,
+                  rows: sortRows(warnings, sortBy, descending),
+                }
+              }
               {...table}
             />
           )}

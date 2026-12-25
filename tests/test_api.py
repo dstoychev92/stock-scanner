@@ -33,7 +33,7 @@ from stock_scanner.pipeline import run_pipeline
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.rating import rating_color
 from stock_scanner.scan import EXCLUSION_REASONS, ScanResult
-from stock_scanner.signals.definitions import SIGNALS, SignalGroup
+from stock_scanner.signals.definitions import SIGNALS, WARNINGS, SignalGroup
 from stock_scanner.signals.engine import DETAIL_COLUMNS
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
@@ -124,9 +124,14 @@ def test_meta_is_in_step_with_the_definitions(client: TestClient, small: Setting
         assert TIES_TEXT in entry["description"]
     assert meta["best_strategy"]["none"] == NO_STRATEGY_TEXT
     assert [
-        (signal["id"], signal["group"], signal["name"], signal["description"])
+        (signal["id"], signal["kind"], signal["group"], signal["name"], signal["description"])
         for signal in meta["signals"]
-    ] == [(entry.id, entry.group, entry.name, entry.description) for entry in SIGNALS.values()]
+    ] == [
+        *((sign.id, "good", sign.group, sign.name, sign.description) for sign in SIGNALS.values()),
+        *((sign.id, "warning", None, sign.name, sign.description) for sign in WARNINGS.values()),
+    ]
+    assert [entry["id"] for entry in meta["sign_kinds"]] == ["good", "warning"]
+    assert "change no rating" in meta["sign_kinds"][1]["description"]
 
     def ids(key: str) -> list[str]:
         assert all(item["name"] for item in meta[key])
@@ -332,9 +337,15 @@ def test_backtest(client: TestClient, small: Settings) -> None:
     assert [measure["id"] for measure in body["measures"]] == list(BandMeasure)
 
     subjects = {(subject["kind"], subject["key"]): subject for subject in body["subjects"]}
-    assert len(subjects) == len(body["subjects"]) == 2 + len(SIGNALS) + 64 + 30
+    assert len(subjects) == len(body["subjects"]) == 2 + len(SIGNALS) + len(WARNINGS) + 64 + 30
     assert subjects["baseline", "all"]["name"] == "Baseline (all rated stocks)"
     assert subjects["signal", "T1"]["signal"] == "T1"
+    assert subjects["warning", "W4"]["signal"] == "W4"
+    assert subjects["warning", "W4"]["name"] == "Breakdown"
+    # One sentence per sign, and none for anything else.
+    for (kind, _), subject in subjects.items():
+        assert (subject["past"] is not None) == (kind in ("signal", "warning"))
+    assert "in the 20 sessions after this sign" in subjects["signal", "T1"]["past"]
     band = subjects["band", "long_term:90"]
     assert (band["name"], band["strategy"], band["signal"]) == ("90 to 100", "long_term", None)
 

@@ -266,6 +266,7 @@ def _entry(past: PastAssessment, settings: Settings) -> HistoryEntryOut:
         adjustment=entry.adjustment,
         not_rated=[exclusion_text(reason) for reason in entry.exclusion_reasons],
         signals=list(entry.signals),
+        warnings=None if entry.warnings is None else list(entry.warnings),
         outlook=None if past.outlook is None else _outlook(past.outlook, settings),
         no_outlook=NOT_WRITTEN_TEXT if ratings and past.outlook is None else None,
         outcomes=[_outcome(later) for later in past.outcomes],

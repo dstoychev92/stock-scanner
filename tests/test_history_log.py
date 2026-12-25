@@ -117,6 +117,7 @@ def test_a_top_stock_is_a_complete_snapshot(bench: Bench) -> None:
     assert row.quality is not None
     assert entry.quality == row.quality.quality.rating
     assert (entry.group_scores, entry.signals) == (row.group_scores, tuple(row.signals))
+    assert entry.warnings == ()
     assert entry.exclusion_reasons == ()
     level = invalidation_level(row.close, row.signals, row.details, bench.settings.signals)
     assert (level and level.price) == (entry.invalidation and entry.invalidation.price)

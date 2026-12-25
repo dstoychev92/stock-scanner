@@ -1,5 +1,8 @@
 import type { Earnings, Meta } from "@/api/types"
+import { WarningMark } from "@/components/SignBadge"
+import { WARNING_COLORS } from "@/components/signTag"
 import { formatSessionDate, formatSessionsAway } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
 import { RowHint } from "./RowHint"
 
@@ -8,7 +11,7 @@ interface EarningsTagProps {
   meta: Meta
 }
 
-/** The flag of a stock that reports earnings soon; nothing for all others. */
+/** The flag of a stock that reports earnings soon, as a warning; nothing for all others. */
 export function EarningsTag({ earnings, meta }: EarningsTagProps) {
   if (!earnings?.soon || earnings.date === null || earnings.sessions === null) {
     return null
@@ -18,7 +21,10 @@ export function EarningsTag({ earnings, meta }: EarningsTagProps) {
   return (
     <RowHint
       label={`${id}: ${name}, ${when}`}
-      className="shrink-0 border border-foreground/60 px-1 text-[10px] leading-3.5 font-semibold"
+      className={cn(
+        WARNING_COLORS,
+        "inline-flex shrink-0 items-center gap-0.5 px-1 text-[10px] leading-4 font-semibold"
+      )}
       text={
         <>
           <p>
@@ -28,6 +34,7 @@ export function EarningsTag({ earnings, meta }: EarningsTagProps) {
         </>
       }
     >
+      <WarningMark />
       {id}
     </RowHint>
   )

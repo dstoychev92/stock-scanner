@@ -100,6 +100,8 @@ cache_dir = "data/cache/yfinance"   # yfinance's own time zone and cookie cache
 
 # Buy signals. "Sessions" are the stock's own daily bars. "Within the last N
 # sessions" includes the current one. Tolerances and shares are fractions: 0.02 is 2%.
+# The warning signs W1 to W7 are the mirror images of T1, T2, T4, B1, B2, V2 and R1. Each uses the
+# numbers of its signal, so they have none of their own.
 [signals]
 sma_short = 20               # simple moving averages used by several signals
 sma_medium = 50

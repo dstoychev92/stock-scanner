@@ -14,7 +14,9 @@ from stock_scanner.backtest.subjects import (
     band_partition,
     baseline_partition,
     group_partition,
-    signal_partitions,
+    sign_partitions,
+    signal_subjects,
+    warning_subjects,
 )
 from stock_scanner.config import Settings
 
@@ -37,7 +39,8 @@ def run_backtest(analysis: UniverseAnalysis, settings: Settings) -> BacktestResu
     baseline = baseline_partition(analysis.signals.eligible)
     every_subject = [
         baseline,
-        *signal_partitions(analysis.signals.active),
+        *sign_partitions(signal_subjects(), analysis.signals.active),
+        *sign_partitions(warning_subjects(), analysis.signals.warnings),
         group_partition(analysis.groups),
         *bands.values(),
     ]

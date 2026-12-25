@@ -103,21 +103,21 @@ uv run python -m stock_scanner.cli prices status      # what is cached, stale, t
     --tickers "AAPL,SPY"        # list these tickers one by one
 uv run python -m stock_scanner.cli universe refresh   # update the index member lists
     --index NAME                # only this index
-uv run python -m stock_scanner.cli signals show       # current signals and values
+uv run python -m stock_scanner.cli signals show       # current signals, warning signs and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
 uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log, company profiles
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
     --no-company                # download no company figures, profiles, earnings dates or news
     --no-explain                # write no explanations
-uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table
+uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table; warning signs behind a line after the signals
     --top N                     # number of stocks
     --sort best                 # by the best strategy (the default), or short_term, medium_term, long_term
     --date YYYY-MM-DD           # the newest scan of that date
 uv run python -m stock_scanner.cli backtest run       # backtest the cached prices and store it, no scan
     --preset NAME               # another preset than the configured one
 uv run python -m stock_scanner.cli backtest show      # the latest stored backtest as a table
-    --kind signals              # or groups (combinations) or ratings (bands of the strategies, with both validation numbers)
+    --kind signals              # with the warning signs in a part of their own, or groups (combinations) or ratings (bands of the strategies, with both validation numbers)
     --horizon 20                # sessions after the day of the signal: 5, 20 or 60, for ratings also 252; without it ratings are shown at the horizons of each strategy
     --regime all                # or market_high, market_low: days by market conditions
     --date YYYY-MM-DD           # the newest backtest as of that date
@@ -228,11 +228,14 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/eligibility.py`: the universe filters per day, and which of
   them a ticker fails.
 - `stock_scanner/signals/definitions.py`: the registry of signals: id, group,
-  name, description.
-- `stock_scanner/signals/rules.py`: one function per signal.
+  name, description. `WARNINGS` is the registry of the warning signs, apart from it: they are
+  only shown. Nothing that rates, groups, learns or explains may use them
+  (`tests/test_warnings_display_only.py`). `SIGN_KINDS` names the two kinds.
+- `stock_scanner/signals/rules.py`: one function per signal and per warning sign. A warning sign
+  is the rule of a good sign on mirrored prices, with the same settings.
 - `stock_scanner/signals/engine.py`: all signals of one ticker or of the whole
   universe, for every day of the history, and the names of the values behind
-  them (`details`). No look-ahead: a value on a day uses
+  them (`details`). The warning signs are in `warnings`, never in `active`. No look-ahead: a value on a day uses
   only bars up to that day; `tests/test_universe_signals.py` checks it.
 - `stock_scanner/strategies.py`: the registry of the strategies (short-, medium-, long-term), of
   their components and of the orders of the list: names and descriptions. The weights, signals and
@@ -304,7 +307,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   with the comparison with the baseline and the correlation of the rating bands,
   `run.py` puts it together (each strategy is checked at its own `check_horizons`; one that is not
   in `[backtest] horizons` has figures for the bands of these strategies only),
-  `texts.py` names, sentences and the notes that every
+  `texts.py` names, sentences (also what followed a sign, `sign_past_text`) and the notes that every
   display must show. Figures whose `enough_cases` is false are stored, but a display must
   not show them.
 - `stock_scanner/chance/`: the "chance of gain", a probability by a model that code fits to past
@@ -438,7 +441,10 @@ In `web/src/`:
   A row of a rated stock shows one rating, `StrategyCell.tsx`, and expands on a click, Enter or
   Space (`ExpandButton.tsx`) to `ExpandedRow.tsx`; a row of an excluded stock opens the details.
   `StrategyLines.tsx` shows the three strategies there and in the details, with `StrategyChip.tsx`,
-  `RatingBar.tsx`, `RatingChange.tsx` and `StrategyChecklist.tsx`; its button "How to act" opens the details
+  `RatingBar.tsx`, `RatingChange.tsx` and `StrategyChecklist.tsx`. `SignalTags.tsx` shows the badges of
+  the signs in one line, the good ones first; a "+n" with a warning behind it is itself a warning.
+  `RatingBreakdown.tsx` lists all signs in the details, by group and the warning signs apart, with
+  `SignList.tsx`. The button "How to act" opens the details
   at the plan of the strategy, as a step that the back button takes back. A rating never stands without
   the mark of the backtest visible beside it. Each stock of the table is its own `tbody`, whose
   height is measured while it is expanded. `currentRow.ts` tells the parts of a row whether the
@@ -483,7 +489,9 @@ In `web/src/`:
   `lightweight-charts`, which is loaded when the first stock is selected; its
   colours are in `chartColors.ts`. The levels of a plan are lines with names at their right end, and
   the price scale is widened to hold them.
-- `components/`: shared pieces, among them `Notes.tsx`, the notes under every display of
+- `components/`: shared pieces, among them `SignBadge.tsx` with `signTag.ts`, the badge of a sign
+  (green, or red with a triangle: never by colour alone), `SignText.tsx`, its tooltip with what
+  followed in the past, `Notes.tsx`, the notes under every display of
   statistics, `PageSection.tsx`, a titled section of a page of statistics,
   `FiguresOrReason.tsx`, a table or why there is none yet, and `LogSourceTag.tsx`, the mark of what a check on demand logged; `components/ui/` comes from shadcn/ui, without its
   shadows and with the colours of `index.css`.

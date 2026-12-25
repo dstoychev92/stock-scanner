@@ -179,6 +179,7 @@ def _entry_columns(entry: LogEntry) -> dict[str, object]:
         "headlines": _to_json([asdict(headline) for headline in entry.headlines]),
         **({} if written is None else _explanation_columns(written)),
         **({} if entry.chance is None else _chance_columns(entry.chance)),
+        "warnings": None if entry.warnings is None else _to_json(entry.warnings),
         "check_parts": None if entry.check is None else entry.check.parts.model_dump_json(),
         "check_reactions": None
         if entry.check is None
@@ -251,6 +252,7 @@ def _to_entry(row: Row) -> LogEntry:
         explanation=None if row["explanation"] is None else _to_explanation(row),
         check=None if row["check_parts"] is None else _to_check(row),
         chance=None if row["chance_model_id"] is None else _to_chance(row),
+        warnings=None if row["warnings"] is None else tuple(json.loads(row["warnings"])),
         id=row["id"],
     )
 

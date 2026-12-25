@@ -16,6 +16,7 @@ import type {
   Rating,
   Scan,
   ScanStatus,
+  SignalInfo,
 } from "@/api/types"
 import { AppRoutes } from "@/app/AppRoutes"
 
@@ -33,6 +34,17 @@ function component(id: string, name: string, signals: string[]) {
     mode: "any" as const,
     signals,
   }
+}
+
+/** A good sign, or a warning if it belongs to no group. */
+function sign(
+  id: string,
+  group: SignalInfo["group"],
+  name: string,
+  description: string
+): SignalInfo {
+  const kind = group === null ? "warning" : "good"
+  return { id, kind, group, name, description }
 }
 
 export const META: Meta = {
@@ -240,10 +252,16 @@ export const META: Meta = {
     { id: "relative_strength", name: "Relative strength" },
   ],
   signals: [
-    { id: "T1", group: "trend", name: "Uptrend", description: "Going up." },
-    { id: "T2", group: "trend", name: "Cross", description: "Crossed." },
-    { id: "P1", group: "pullback", name: "Dip", description: "Dipped." },
-    { id: "V1", group: "volume", name: "Heavy", description: "Much traded." },
+    sign("T1", "trend", "Uptrend", "Going up."),
+    sign("T2", "trend", "Cross", "Crossed."),
+    sign("P1", "pullback", "Dip", "Dipped."),
+    sign("V1", "volume", "Heavy", "Much traded."),
+    sign("W1", null, "Downtrend", "Going down."),
+    sign("W2", null, "Breakdown", "Broke down."),
+  ],
+  sign_kinds: [
+    { id: "good", name: "Good signs", description: "They make the ratings." },
+    { id: "warning", name: "Warning signs", description: "Only shown." },
   ],
   details: [
     { id: "sma20", name: "20-day average", kind: "price" },

@@ -15,7 +15,12 @@ export interface ScannerView {
   /** A part of a ticker or company name. */
   search: string
   sector: string | null
+  /** Only stocks with an active signal of this group. Not together with the next two. */
   group: SignalGroup | null
+  /** Only stocks with this warning sign, by its id. */
+  warning: string | null
+  /** Only stocks without any warning sign. */
+  withoutWarnings: boolean
   bestStrategy: StrategyFilter | null
   /** Applies to the rating ranked by. */
   minRating: number
@@ -35,6 +40,8 @@ export const NO_FILTERS = {
   search: "",
   sector: null,
   group: null,
+  warning: null,
+  withoutWarnings: false,
   bestStrategy: null,
   minRating: 0,
   withExplanation: false,
@@ -65,6 +72,12 @@ export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {
   const sortBy = known(params.get("sort"), Object.keys(DESCENDING_FIRST))
   const direction = params.get("dir")
   const column = (sortBy as SortColumn | null) ?? "rating"
+  const group =
+    meta.signal_groups.find(({ id }) => id === params.get("group"))?.id ?? null
+  const withoutWarnings = group === null && params.get("warnings") === "none"
+  const warning = meta.signals.find(
+    ({ id, kind }) => kind === "warning" && id === params.get("warning")
+  )
   return {
     rankBy:
       meta.orders.find(({ id }) => id === params.get("rank"))?.id ??
@@ -74,9 +87,10 @@ export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {
       direction === null ? DESCENDING_FIRST[column] : direction === "desc",
     search: params.get("q") ?? "",
     sector: params.get("sector"),
-    group:
-      meta.signal_groups.find(({ id }) => id === params.get("group"))?.id ??
-      null,
+    group,
+    // The three are choices of one filter, so of an address with several only one counts.
+    warning: group === null && !withoutWarnings ? (warning?.id ?? null) : null,
+    withoutWarnings,
     bestStrategy:
       strategyFilters(meta).find(({ id }) => id === params.get("strategy"))
         ?.id ?? null,
@@ -107,6 +121,8 @@ export function viewToUrl(view: ScannerView, meta: Meta): URLSearchParams {
   add("q", view.search, view.search !== "")
   add("sector", view.sector)
   add("group", view.group)
+  add("warning", view.warning)
+  add("warnings", "none", view.withoutWarnings)
   add("strategy", view.bestStrategy)
   add("min", String(view.minRating), view.minRating > 0)
   add("explained", "1", view.withExplanation)

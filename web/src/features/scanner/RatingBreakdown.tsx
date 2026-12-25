@@ -2,7 +2,8 @@ import type { Meta, ScanRow } from "@/api/types"
 import { Hint } from "@/components/Hint"
 import { ScoreBar } from "@/components/ScoreBar"
 import { formatScore } from "@/lib/format"
-import { cn } from "@/lib/utils"
+
+import { SignList } from "./SignList"
 
 interface RatingBreakdownProps {
   row: ScanRow
@@ -21,45 +22,36 @@ export function RatingBreakdown({ row, meta }: RatingBreakdownProps) {
               name={group.name}
               score={row.group_scores[group.id] ?? null}
             />
-            <ul className="flex flex-wrap gap-x-3">
-              {meta.signals
-                .filter((signal) => signal.group === group.id)
-                .map(({ id, name, description }) => {
-                  const isActive = row.signals.includes(id)
-                  return (
-                    <li
-                      key={id}
-                      className={cn(
-                        "flex items-baseline gap-1 text-xs",
-                        !isActive && "text-muted-foreground"
-                      )}
-                    >
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "size-1.5 self-center rounded-full border border-current",
-                          isActive && "bg-current"
-                        )}
-                      />
-                      <Hint
-                        text={description}
-                        className={cn(
-                          "no-underline",
-                          isActive && "font-medium"
-                        )}
-                      >
-                        {id} {name}
-                      </Hint>
-                      <span className="sr-only">
-                        {isActive ? "active" : "not active"}
-                      </span>
-                    </li>
-                  )
-                })}
-            </ul>
+            <SignList
+              signs={meta.signals.filter((sign) => sign.group === group.id)}
+              active={row.signals}
+            />
           </li>
         ))}
       </ul>
+    </section>
+  )
+}
+
+/** Which warning signs are there today. They belong to no group and change no rating. */
+export function WarningSigns({ row, meta }: RatingBreakdownProps) {
+  const kind = meta.sign_kinds.find(({ id }) => id === "warning")
+  if (!kind) return null
+  return (
+    <section aria-label={kind.name} className="flex flex-col gap-2">
+      <h3 className="font-semibold">
+        <Hint text={kind.description}>{kind.name}</Hint>
+      </h3>
+      {row.warnings === null ? (
+        <p className="text-muted-foreground">
+          Warning signs were not stored with this scan.
+        </p>
+      ) : (
+        <SignList
+          signs={meta.signals.filter((sign) => sign.kind === kind.id)}
+          active={row.warnings}
+        />
+      )}
     </section>
   )
 }

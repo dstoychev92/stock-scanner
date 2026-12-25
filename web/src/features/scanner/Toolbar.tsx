@@ -1,4 +1,4 @@
-import { Search } from "lucide-react"
+import { Search, X } from "lucide-react"
 
 import type { Meta } from "@/api/types"
 import { Choice } from "@/components/Choice"
@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
@@ -20,6 +22,8 @@ import { rankedBy, type ScannerView, strategyFilters } from "./view"
 
 // The select needs a value for "no filter", and no sector or group is called this.
 const ALL = "*"
+// Beside the ids of the signal groups and of the warning signs.
+const WITHOUT_WARNINGS = "none"
 
 interface ToolbarProps {
   meta: Meta
@@ -110,7 +114,9 @@ export function Toolbar({
       <FilterSelect
         label="Sector"
         all="All sectors"
-        options={sectors.map((sector) => ({ id: sector, name: sector }))}
+        parts={[
+          { options: sectors.map((sector) => ({ id: sector, name: sector })) },
+        ]}
         value={view.sector}
         onChange={(sector) => {
           onChange({ sector })
@@ -118,12 +124,31 @@ export function Toolbar({
       />
       {!view.showExcluded && (
         <FilterSelect
-          label="Signal group"
+          label="Signals"
           all="Any signals"
-          options={meta.signal_groups}
-          value={view.group}
-          onChange={(group) => {
-            onChange({ group })
+          parts={meta.sign_kinds.map(({ id, name }) => ({
+            name,
+            options:
+              id === "warning"
+                ? [
+                    { id: WITHOUT_WARNINGS, name: "No warning signs" },
+                    ...meta.signals.filter(({ kind }) => kind === id),
+                  ]
+                : meta.signal_groups,
+          }))}
+          value={
+            view.withoutWarnings
+              ? WITHOUT_WARNINGS
+              : (view.group ?? view.warning)
+          }
+          onChange={(chosen) => {
+            const group = meta.signal_groups.find(({ id }) => id === chosen)
+            const withoutWarnings = chosen === WITHOUT_WARNINGS
+            onChange({
+              group: group?.id ?? null,
+              warning: group || withoutWarnings ? null : chosen,
+              withoutWarnings,
+            })
           }}
         />
       )}
@@ -131,7 +156,7 @@ export function Toolbar({
         <FilterSelect
           label="Best strategy"
           all="Any strategy"
-          options={strategyFilters(meta)}
+          parts={[{ options: strategyFilters(meta) }]}
           value={view.bestStrategy}
           onChange={(bestStrategy) => {
             onChange({ bestStrategy })
@@ -180,12 +205,13 @@ export function Toolbar({
         )}
         {isFiltered && (
           <Button
-            size="sm"
+            size="icon-sm"
             variant="ghost"
             aria-label="Clear filters"
+            title="Clear filters"
             onClick={onClear}
           >
-            Clear
+            <X aria-hidden />
           </Button>
         )}
       </div>
@@ -197,7 +223,8 @@ interface FilterSelectProps<T extends string> {
   label: string
   /** The name of the choice that filters nothing. */
   all: string
-  options: { id: T; name: string }[]
+  /** The other choices, in parts that may have a heading. */
+  parts: { name?: string; options: { id: T; name: string }[] }[]
   value: T | null
   onChange: (value: T | null) => void
 }
@@ -205,10 +232,11 @@ interface FilterSelectProps<T extends string> {
 function FilterSelect<T extends string>({
   label,
   all,
-  options,
+  parts,
   value,
   onChange,
 }: FilterSelectProps<T>) {
+  const options = parts.flatMap((part) => part.options)
   return (
     <Select
       value={value ?? ALL}
@@ -219,17 +247,25 @@ function FilterSelect<T extends string>({
       <SelectTrigger
         size="sm"
         aria-label={label}
-        className="max-w-48 text-[13px]"
+        // The full name of a choice that is cut off.
+        title={options.find(({ id }) => id === value)?.name}
+        // So narrow that the toolbar stays on one row at 1600 px with a filter set.
+        className="max-w-36 text-[13px]"
       >
         {/* A sector from an old link may not be in this scan. */}
         <SelectValue placeholder={value} />
       </SelectTrigger>
       <SelectContent position="popper">
         <SelectItem value={ALL}>{all}</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.id} value={option.id}>
-            {option.name}
-          </SelectItem>
+        {parts.map((part, index) => (
+          <SelectGroup key={index} className="p-0">
+            {part.name && <SelectLabel>{part.name}</SelectLabel>}
+            {part.options.map((option) => (
+              <SelectItem key={option.id} value={option.id}>
+                {option.name}
+              </SelectItem>
+            ))}
+          </SelectGroup>
         ))}
       </SelectContent>
     </Select>

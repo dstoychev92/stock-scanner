@@ -18,7 +18,7 @@ import { Risks } from "./ExplanationParts"
 import { HistorySection } from "./HistorySection"
 import { isOfAnotherDay } from "./isOfAnotherDay"
 import { NewsSection } from "./NewsSection"
-import { RatingBreakdown } from "./RatingBreakdown"
+import { RatingBreakdown, WarningSigns } from "./RatingBreakdown"
 import { type CasesView, SimilarCases } from "./SimilarCases"
 import { StrategyRatings } from "./StrategyRatings"
 
@@ -114,6 +114,7 @@ export function StockDetails({
         planLevels={isPlanDrawn ? plan?.levels : undefined}
       />
       <RatingBreakdown row={row} meta={meta} />
+      <WarningSigns row={row} meta={meta} />
       <CompanyQuality row={row} meta={meta} explanation={explanation} />
       <StockChanceSection
         ticker={row.ticker}

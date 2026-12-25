@@ -21,6 +21,7 @@ import { LONG_TERM_STOCK, STOCKS } from "@/test/fakeStocks"
 vi.mock("./chart/PriceChart", () => ({ PriceChart: () => <p>the chart</p> }))
 
 const user = userEvent.setup()
+const GOOD = META.signals.filter(({ kind }) => kind === "good")
 
 beforeEach(() => {
   // jsdom has no layout: without a height no row would be in view.
@@ -179,20 +180,70 @@ describe("the table", () => {
   async function openWithSignals(count: number) {
     const [first, ...others] = STOCKS.rows
     if (!first) throw new Error("no stocks")
-    const extra = Array.from(
-      { length: count - META.signals.length },
-      (_, index) => ({
-        id: `M${index + 1}`,
-        group: "momentum" as const,
-        name: `Name of M${index + 1}`,
-        description: "",
-      })
-    )
-    const signals = [...META.signals, ...extra]
+    const extra = Array.from({ length: count - GOOD.length }, (_, index) => ({
+      id: `M${index + 1}`,
+      kind: "good" as const,
+      group: "momentum" as const,
+      name: `Name of M${index + 1}`,
+      description: "",
+    }))
+    const signals = [...GOOD, ...extra]
     const all = { ...first, signals: signals.map(({ id }) => id) }
     await open("", { ...STOCKS, rows: [all, ...others] }, { ...META, signals })
     return signals
   }
+
+  it("adds what followed the sign in the past", async () => {
+    await open()
+    // The backtest is loaded for the marks of the ratings too.
+    await within(row("AAA")).findByRole("link", { name: /by the backtest/ })
+    await user.hover(within(row("AAA")).getByText("P1"))
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Dip. Dipped.After P1."
+    )
+  })
+
+  it("tells warning signs from good ones by colour and by form", async () => {
+    await open()
+    const badges = within(row("CCC")).getAllByRole("listitem")
+    expect(badges.map((badge) => badge.textContent)).toEqual([
+      "T1",
+      "Warning sign W1",
+    ])
+    const good = within(row("CCC")).getByText("T1")
+    const warning = within(row("CCC")).getByText("W1")
+    expect(good).toHaveClass("bg-sign-good", "text-sign-good-foreground")
+    expect(warning).toHaveClass(
+      "bg-sign-warning",
+      "text-sign-warning-foreground"
+    )
+    expect(within(good).queryByTestId("warning-mark")).toBeNull()
+    expect(within(warning).getByTestId("warning-mark")).toBeInTheDocument()
+    await user.hover(warning)
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Downtrend. Going down."
+    )
+  })
+
+  it("says when no sign is active", async () => {
+    await open()
+    expect(
+      within(row("BBB")).getByRole("img", { name: "No active sign" })
+    ).toHaveTextContent("–")
+  })
+
+  it("shows a scan from before the warning signs", async () => {
+    const rows = STOCKS.rows.map((stock) => ({ ...stock, warnings: null }))
+    await open("?stock=CCC", { ...STOCKS, rows })
+    expect(
+      within(row("CCC"))
+        .getAllByRole("listitem")
+        .map((tag) => tag.textContent)
+    ).toEqual(["T1"])
+    expect(
+      within(details("CCC")).getByRole("region", { name: "Warning signs" })
+    ).toHaveTextContent("Warning signs were not stored with this scan.")
+  })
 
   it("has room for the tags of nine signals", async () => {
     const signals = await openWithSignals(9)
@@ -206,7 +257,7 @@ describe("the table", () => {
     const signals = await openWithSignals(10)
     expect(within(row("AAA")).getAllByRole("listitem")).toHaveLength(9)
     const more = within(row("AAA")).getByRole("button", {
-      name: "+2 more signals",
+      name: "+2 more signs",
     })
     // The rows are not tab stops, except the selected one.
     expect(more).toHaveAttribute("tabindex", "-1")
@@ -219,6 +270,34 @@ describe("the table", () => {
     for (const { id, name } of signals) {
       expect(list).toHaveTextContent(`${id} ${name}`)
     }
+  })
+
+  it("says that warning signs are behind the +n", async () => {
+    const [first, ...others] = STOCKS.rows
+    if (!first) throw new Error("no stocks")
+    const extra = GOOD.map((sign) => ({ ...sign, id: `M${sign.id[0]}` }))
+    const signals = [...GOOD, ...extra.slice(0, 3), ...META.signals.slice(4)]
+    const busy = {
+      ...first,
+      signals: signals
+        .filter(({ kind }) => kind === "good")
+        .map(({ id }) => id),
+      warnings: ["W1", "W2"],
+    }
+    await open("", { ...STOCKS, rows: [busy, ...others] }, { ...META, signals })
+    // Seven good ones, and no room for both warnings.
+    expect(within(row("AAA")).getAllByRole("listitem")).toHaveLength(8)
+    const more = within(row("AAA")).getByRole("button", {
+      name: "+2 more signs, with warning signs",
+    })
+    expect(more).toHaveClass("bg-sign-warning")
+    expect(within(more).getByTestId("warning-mark")).toBeInTheDocument()
+    act(() => {
+      more.focus()
+    })
+    const list = await screen.findByRole("tooltip")
+    expect(list).toHaveTextContent("W1 Downtrend")
+    expect(list).toHaveTextContent("W2 Breakdown")
   })
 
   it("says how many stocks are signs-only", async () => {
@@ -316,6 +395,9 @@ describe("the table", () => {
     const flags = within(table()).getAllByRole("button", { name: /^EARN/ })
     expect(flags).toHaveLength(1)
     const [flag] = flags
+    // In the colour and form of a warning.
+    expect(flag).toHaveClass("bg-sign-warning")
+    expect(flag?.querySelector("svg")).not.toBeNull()
     expect(row("AAA")).toContainElement(flag ?? null)
     expect(flag).toHaveAccessibleName(
       "EARN: Earnings report soon, Thu, 24 Dec 2026, in 3 sessions"
@@ -406,9 +488,75 @@ describe("the filters", () => {
 
   it("choose a group with an active signal", async () => {
     await open()
-    await choose("Signal group", "Trend")
+    await choose("Signals", "Trend")
     expect(tickers()).toEqual(["AAA", "CCC"])
-    await choose("Signal group", "Breakout")
+    await choose("Signals", "Breakout")
+    expect(tickers()).toEqual([])
+  })
+
+  it("choose a warning sign, or the stocks without any", async () => {
+    await open()
+    await user.click(screen.getByRole("combobox", { name: "Signals" }))
+    const part = await screen.findByRole("group", { name: "Warning signs" })
+    expect(
+      within(part)
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+    ).toEqual(["No warning signs", "Downtrend", "Breakdown"])
+    await user.click(within(part).getByRole("option", { name: "Downtrend" }))
+    expect(tickers()).toEqual(["CCC", "BRK.B"])
+    await expectAddress("?warning=W1")
+
+    // One filter: each choice replaces the one before.
+    const filter = screen.getByRole("combobox", { name: "Signals" })
+    await choose("Signals", "No warning signs")
+    expect(tickers()).toEqual(["AAA", "BBB"])
+    expect(filter).toHaveTextContent("No warning signs")
+    await expectAddress("?warnings=none")
+    await choose("Signals", "Trend")
+    expect(tickers()).toEqual(["AAA", "CCC"])
+    await expectAddress("?group=trend")
+    await choose("Signals", "No warning signs")
+    await choose("Signals", "Breakdown")
+    expect(tickers()).toEqual(["BRK.B"])
+    await expectAddress("?warning=W2")
+    await choose("Signals", "No warning signs")
+    await choose("Signals", "Any signals")
+    expect(tickers()).toHaveLength(4)
+    await expectAddress("")
+    await choose("Signals", "No warning signs")
+    await user.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(tickers()).toHaveLength(4)
+    await expectAddress("")
+  })
+
+  it("read the warning signs from the address", async () => {
+    await open("?warnings=none&warning=W1")
+    expect(screen.getByRole("combobox", { name: "Signals" })).toHaveTextContent(
+      "No warning signs"
+    )
+    expect(tickers()).toEqual(["AAA", "BBB"])
+    cleanup()
+    await open("?group=trend&warnings=none")
+    expect(screen.getByRole("combobox", { name: "Signals" })).toHaveTextContent(
+      "Trend"
+    )
+    expect(tickers()).toEqual(["AAA", "CCC"])
+    cleanup()
+    // A good sign is no choice of its own.
+    await open("?warning=T1")
+    expect(tickers()).toHaveLength(4)
+    cleanup()
+    await open("?warning=W2")
+    expect(screen.getByRole("combobox", { name: "Signals" })).toHaveTextContent(
+      "Breakdown"
+    )
+    expect(tickers()).toEqual(["BRK.B"])
+  })
+
+  it("do not take an older scan for one without warning signs", async () => {
+    const rows = STOCKS.rows.map((stock) => ({ ...stock, warnings: null }))
+    await open("?warnings=none", { ...STOCKS, rows })
     expect(tickers()).toEqual([])
   })
 
@@ -457,7 +605,7 @@ describe("the filters", () => {
     await rankBy("Medium-term")
     await user.type(search(), "a")
     await choose("Sector", "Energy")
-    await choose("Signal group", "Volume")
+    await choose("Signals", "Volume")
     await user.type(minimum(), "30")
     expect(tickers()).toEqual(["AAA"])
     expect(count()).toBe("1 of 4")
@@ -721,9 +869,9 @@ describe("the address", () => {
     expect(screen.getByRole("combobox", { name: "Sector" })).toHaveTextContent(
       "Energy"
     )
-    expect(
-      screen.getByRole("combobox", { name: "Signal group" })
-    ).toHaveTextContent("Volume")
+    expect(screen.getByRole("combobox", { name: "Signals" })).toHaveTextContent(
+      "Volume"
+    )
     expect(minimum()).toHaveValue(20)
     expect(
       within(screen.getByRole("region", { name: "Filters" })).getByRole(
@@ -817,6 +965,7 @@ describe("the details", () => {
       "How to act",
       "Price chart",
       "Signals by group",
+      "Warning signs",
       "Company quality",
       "Chance of gain (evidence)",
       "Earnings",
@@ -831,6 +980,24 @@ describe("the details", () => {
       within(breakdown).getByRole("button", { name }).closest("li")
     expect(signal("T1 Uptrend")).toHaveTextContent(/Uptrendactive$/)
     expect(signal("T2 Cross")).toHaveTextContent(/not active$/)
+    expect(within(breakdown).getByText("T1")).toHaveClass("bg-sign-good")
+    expect(within(breakdown).getByText("T2")).toHaveClass("bg-muted")
+  })
+
+  it("show the warning signs apart from the groups", async () => {
+    await open("?stock=CCC")
+    const part = within(
+      within(details("CCC")).getByRole("region", { name: "Warning signs" })
+    )
+    const [active, other] = part.getAllByRole("listitem")
+    expect(active).toHaveTextContent(/^W1 Downtrendactive$/)
+    expect(part.getByText("W1")).toHaveClass("bg-sign-warning")
+    expect(other).toHaveTextContent(/^W2 Breakdownnot active$/)
+    expect(part.getByText("W2")).toHaveClass("bg-muted")
+    act(() => {
+      part.getByRole("button", { name: "Warning signs" }).focus()
+    })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Only shown.")
   })
 
   it("explain a rating on keyboard focus", async () => {

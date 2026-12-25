@@ -1,14 +1,22 @@
 """Subjects, the statistics of labelled cases, and how the results are named."""
 
 from dataclasses import replace
+from datetime import UTC, date, datetime
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from stock_scanner.backtest.result import BacktestDefinition, BandMeasure, Regime
+from stock_scanner.backtest.result import (
+    BacktestDefinition,
+    BacktestResult,
+    BandMeasure,
+    Regime,
+    Statistic,
+)
 from stock_scanner.backtest.stats import (
     Cases,
+    Summary,
     rank_correlation,
     rank_correlation_between,
     summarise,
@@ -25,12 +33,15 @@ from stock_scanner.backtest.subjects import (
     group_key,
     group_partition,
     group_subjects,
-    signal_partitions,
+    sign_partitions,
+    signal_subjects,
     stock_subjects,
+    warning_subjects,
 )
 from stock_scanner.backtest.texts import (
     measure_name,
     regime_name,
+    sign_past_text,
     subject_name,
     todays_regime_name,
     too_few_cases_text,
@@ -139,8 +150,10 @@ def test_group_combinations_are_complete() -> None:
     assert group_key({SignalGroup.VOLUME, SignalGroup.TREND}) == "trend+volume"
 
 
-def test_signal_partitions() -> None:
-    partitions = signal_partitions(active_on_one_day({"A": ["B1", "V1"], "B": ["V1"]}))
+def test_sign_partitions() -> None:
+    partitions = sign_partitions(
+        signal_subjects(), active_on_one_day({"A": ["B1", "V1"], "B": ["V1"]})
+    )
     found = {partition.subjects[0].key: partition.labels[0].tolist() for partition in partitions}
     assert list(found) == list(SIGNALS)
     assert found["B1"] == [0, NO_SUBJECT]
@@ -217,6 +230,7 @@ def test_validation_sentences() -> None:
 
 def test_other_names() -> None:
     assert subject_name(Subject(SubjectKind.SIGNAL, "B1"), DEFINITION) == "Breakout"
+    assert subject_name(warning_subjects()[3], DEFINITION) == "Breakdown"
     assert "Baseline" in subject_name(BASELINE, DEFINITION)
     assert "SPY" in subject_name(BENCHMARK, DEFINITION)
     assert [regime_name(regime, DEFINITION) for regime in Regime] == [
@@ -235,3 +249,54 @@ def test_other_names() -> None:
         "return over QQQ in the same days",
     ]
     assert too_few_cases_text(DEFINITION) == "fewer than 30 cases"
+
+
+@pytest.mark.parametrize(
+    ("own", "usual", "sentence"),
+    [
+        (0.0044, 0.0104, "rose 0.44% {after}, against 1.04% for all stocks."),
+        (0.0161, 0.0104, "rose 1.61% {after}, against 1.04% for all stocks."),
+        (-0.003, 0.0104, "fell 0.30% {after}, while all stocks rose 1.04%."),
+        (-0.003, -0.0125, "fell 0.30% {after}, against 1.25% for all stocks."),
+        (0.003, -0.0125, "rose 0.30% {after}, while all stocks fell 1.25%."),
+        (0.00004, 0.0104, "did not move {after}, while all stocks rose 1.04%."),
+        # Halves round away from zero, as everywhere.
+        (0.00125, 0.0104, "rose 0.13% {after}, against 1.04% for all stocks."),
+    ],
+)
+def test_what_followed_a_sign(own: float, usual: float, sentence: str) -> None:
+    sign = warning_subjects()[0]
+    result = backtest_of({sign: (30, own), BASELINE: (5000, usual)})
+    expected = sentence.format(after="on average in the 20 sessions after this sign")
+    assert sign_past_text(result, sign, 20) == f"In the past, stocks {expected}"
+
+
+def test_what_followed_a_sign_with_few_cases_or_none() -> None:
+    sign, other = warning_subjects()[:2]
+    result = backtest_of({sign: (29, 0.77), BASELINE: (5000, 0.01)})
+    assert sign_past_text(result, sign, 20) == (
+        "In the past there were fewer than 30 cases of this sign, too few to say what followed it."
+    )
+    # A backtest from before the sign existed, and a horizon that it does not have.
+    assert sign_past_text(result, other, 20) is None
+    assert sign_past_text(result, sign, 10) is None
+
+
+def backtest_of(figures: dict[Subject, tuple[int, float]]) -> BacktestResult:
+    """A backtest over 20 sessions with the cases and the mean return of some subjects."""
+    return BacktestResult(
+        as_of=date(2024, 6, 14),
+        created_at=datetime(2024, 6, 15, tzinfo=UTC),
+        preset="small",
+        definition=DEFINITION,
+        statistics=[
+            Statistic(
+                subject,
+                20,
+                Regime.ALL,
+                Summary(cases, 9, mean, *[None] * 6),
+                cases >= DEFINITION.min_cases,
+            )
+            for subject, (cases, mean) in figures.items()
+        ],
+    )

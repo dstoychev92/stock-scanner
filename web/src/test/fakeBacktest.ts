@@ -29,6 +29,8 @@ const SUBJECTS: [Subject, cases: number, mean: number][] = [
   [signal("T2", "Cross"), 29, 0.77],
   [signal("P1", "Dip"), 500, 0.0204],
   [signal("V1", "Heavy"), 700, 0.0031],
+  [warning("W1", "Downtrend"), 600, 0.0218],
+  [warning("W2", "Breakdown"), 12, 0.77],
   [subject("groups", "none", "No active signal"), 5000, 0.016],
   [subject("groups", "trend", "Trend"), 40, 0.0074],
   [subject("groups", "volume", "Volume"), 12, 0.77],
@@ -48,11 +50,15 @@ const SUBJECTS: [Subject, cases: number, mean: number][] = [
 const EXTRA = { 5: 0.1, market_high: 0.2, market_low: 0.4 }
 
 function subject(kind: Subject["kind"], key: string, name: string): Subject {
-  return { kind, key, name, signal: null, strategy: null }
+  return { kind, key, name, signal: null, strategy: null, past: null }
 }
 
 function signal(id: string, name: string): Subject {
-  return { ...subject("signal", id, name), signal: id }
+  return { ...subject("signal", id, name), signal: id, past: `After ${id}.` }
+}
+
+function warning(id: string, name: string): Subject {
+  return { ...signal(id, name), kind: "warning" }
 }
 
 function band(strategy: Strategy, lower: number): Subject {

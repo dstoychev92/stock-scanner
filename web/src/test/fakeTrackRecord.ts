@@ -274,6 +274,7 @@ export const ENTRY: HistoryEntry = {
   adjustment: -10,
   not_rated: [],
   signals: ["T1"],
+  warnings: null,
   outlook: {
     ...OUTLOOK,
     outlook: { ...OUTLOOK.outlook, horizon_sessions: 5 },

@@ -68,6 +68,8 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
     view.sector !== null ||
     (!view.showExcluded &&
       (view.group !== null ||
+        view.warning !== null ||
+        view.withoutWarnings ||
         view.bestStrategy !== null ||
         view.minRating > 0 ||
         view.withExplanation))

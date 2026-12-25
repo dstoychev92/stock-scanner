@@ -23,6 +23,10 @@
   --color-ring: var(--ring);
   --color-selected: var(--selected);
   --color-chip-foreground: var(--chip-foreground);
+  --color-sign-good: var(--sign-good);
+  --color-sign-good-foreground: var(--sign-good-foreground);
+  --color-sign-warning: var(--sign-warning);
+  --color-sign-warning-foreground: var(--sign-warning-foreground);
   --color-above: var(--above);
   --color-below: var(--below);
   --radius-sm: calc(var(--radius) - 2px);
@@ -55,6 +59,11 @@
      colours of the ratings. */
   --above: #2a78d6;
   --below: #c2560c;
+  /* Badges of good signs and of warnings. Quieter than the colours of the ratings. */
+  --sign-good: oklch(0.94 0.055 150);
+  --sign-good-foreground: oklch(0.4 0.1 150);
+  --sign-warning: oklch(0.94 0.035 25);
+  --sign-warning-foreground: oklch(0.47 0.17 27);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -76,6 +85,10 @@
     --ring: oklch(0.68 0.14 255);
     --above: #4a94ec;
     --below: #d9722e;
+    --sign-good: oklch(0.3 0.055 150);
+    --sign-good-foreground: oklch(0.85 0.12 150);
+    --sign-warning: oklch(0.31 0.08 25);
+    --sign-warning-foreground: oklch(0.84 0.09 22);
   }
 }
 

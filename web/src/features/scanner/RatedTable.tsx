@@ -225,9 +225,7 @@ function ratedColumns(
     {
       id: "signals",
       header: "Signals",
-      cell: ({ row }) => (
-        <SignalTags signals={meta.signals} active={row.original.signals} />
-      ),
+      cell: ({ row }) => <SignsCell row={row.original} meta={meta} />,
       meta: { className: "hidden w-52 @6xl:table-cell" },
     },
     {
@@ -239,6 +237,24 @@ function ratedColumns(
       meta: { className: "w-15 text-right" },
     },
   ]
+}
+
+/** The active signs, the good ones first; a dash without any. */
+function SignsCell({ row, meta }: { row: ScanRow; meta: Meta }) {
+  const active = [...row.signals, ...(row.warnings ?? [])]
+  if (active.length === 0) {
+    return (
+      <span
+        role="img"
+        aria-label="No active sign"
+        title="No active sign"
+        className="text-muted-foreground"
+      >
+        {DASH}
+      </span>
+    )
+  }
+  return <SignalTags signals={meta.signals} active={active} />
 }
 
 /** The quality rating and how many figures it is made of; a dash without any. */

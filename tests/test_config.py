@@ -59,6 +59,8 @@ def test_local_file_overrides_only_its_own_keys(tmp_path: Path, settings: Settin
         '[strategies.short_term.components.uptrend]\nsignals = ["T9"]\n',
         '[strategies.short_term.components.uptrend]\nsignals = ["T1", "T1"]\n',
         "[strategies.short_term.components.uptrend]\nsignals = []\n",
+        # A warning sign is no part of a rating.
+        '[strategies.short_term.components.uptrend]\nsignals = ["W1"]\n',
         '[strategies.short_term.components.uptrend]\nmode = "most"\n',
         "[strategies.short_term.components.uptrend]\nweight = -1\n",
         "[strategies.short_term.components]\nentry_trigger.weight = 0\nuptrend.weight = 0\n"

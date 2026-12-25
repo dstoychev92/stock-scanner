@@ -28,7 +28,7 @@ from stock_scanner.pipeline import JobPhase
 from stock_scanner.plans.plan import LevelId
 from stock_scanner.plans.rules import NoPlanReason, StopAdjustment
 from stock_scanner.plans.simulation import ExitReason
-from stock_scanner.signals.definitions import SignalGroup
+from stock_scanner.signals.definitions import SignalGroup, SignKind
 from stock_scanner.signals.engine import DetailKind
 from stock_scanner.strategies import ListOrder, Strategy
 from stock_scanner.track_record.outlooks import NotCounted, OutlookState
@@ -65,10 +65,11 @@ class SignalGroupInfo(BaseModel):
 
 
 class SignalInfo(BaseModel):
-    """A buy signal."""
+    """A buy signal, which is a good sign, or a warning sign, which belongs to no group."""
 
     id: str
-    group: SignalGroup
+    kind: SignKind
+    group: SignalGroup | None
     name: str
     description: str
 
@@ -133,6 +134,12 @@ class StrategyInfo(DescribedName):
     quality_weight: float
     check_horizons: list[int]
     components: list[ComponentInfo]
+
+
+class SignKindInfo(DescribedName):
+    """A kind of signs, with what they are called together and what holds for all of them."""
+
+    id: SignKind
 
 
 class OrderInfo(DescribedName):
@@ -317,6 +324,7 @@ class MetaResponse(BaseModel):
     news: str
     news_shown: int
     signal_groups: list[SignalGroupInfo]
+    sign_kinds: list[SignKindInfo]
     signals: list[SignalInfo]
     details: list[DetailInfo]
     exclusion_reasons: list[NamedItem]
@@ -338,12 +346,14 @@ class SubjectRef(BaseModel):
 class SubjectInfo(SubjectRef):
     """Something the backtest has statistics for.
 
-    `signal` is the id of the signal and `strategy` that of a rating band; null for others.
+    `signal` is the id of the signal or warning sign and `strategy` that of a rating band; null for
+    others. `past` says in a sentence what followed the sign on average, at the default horizon.
     """
 
     name: str
     signal: str | None
     strategy: Strategy | None
+    past: str | None
 
 
 class BacktestDefinitionOut(BaseModel):
@@ -621,7 +631,8 @@ class ScanRowOut(BaseModel):
     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
     the band of its signs for each strategy, then its active signals. `quality` is null without
     usable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,
-    else null.
+    else null. `warnings` are the active warning signs, which change no rating; null in a scan from
+    before there were any.
     `invalidation` is null without a support below the close, `explanation` if none was ever
     asked for.
     """
@@ -634,6 +645,7 @@ class ScanRowOut(BaseModel):
     ratings: RatingsOut
     group_scores: dict[str, float | None]
     signals: list[str]
+    warnings: list[str] | None
     details: dict[str, float | bool | None]
     backtest_subjects: list[SubjectRef]
     quality: QualityOut | None
@@ -926,13 +938,15 @@ class CheckQualityOut(BaseModel):
 class CheckedStockOut(BaseModel):
     """The ratings of a checked stock and what belongs to them, as in `ScanRowOut`.
 
-    `best_strategy` is null if none fits, and in checks from before the strategies.
+    `best_strategy` is null if none fits, and in checks from before the strategies. `warnings` is
+    null in checks from before the warning signs.
     """
 
     ratings: list[CheckRatingOut]
     best_strategy: Strategy | None
     chance: ChanceOut | None
     signals: list[str]
+    warnings: list[str] | None
     invalidation: InvalidationLevelOut | None
     quality: CheckQualityOut | None
     no_quality_reason: str | None
@@ -1287,8 +1301,8 @@ class HistoryEntryOut(BaseModel):
 
     `group` says whether it was a top stock. `ratings` is empty if it was not rated, for the
     reasons in `not_rated`. `best_strategy` is null if none fitted, and in entries from before the
-    strategies. `adjustment` is null without an explanation; then `no_outlook`
-    says so for a rated stock.
+    strategies, `warnings` if it was not rated, and in entries from before the warning signs.
+    `adjustment` is null without an explanation; then `no_outlook` says so for a rated stock.
     """
 
     id: int
@@ -1302,6 +1316,7 @@ class HistoryEntryOut(BaseModel):
     adjustment: int | None
     not_rated: list[str]
     signals: list[str]
+    warnings: list[str] | None
     outlook: LoggedOutlookOut | None
     no_outlook: str | None
     outcomes: list[HorizonOutcomeOut]

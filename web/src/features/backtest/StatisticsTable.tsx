@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react"
 
 import type { Meta } from "@/api/types"
+import { Hint } from "@/components/Hint"
 import { DASH } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -37,6 +38,8 @@ interface StatisticsTableProps {
   references: SubjectRow[]
   /** In the order to show. */
   rows: SubjectRow[]
+  /** More rows under a heading of their own, in the order to show. */
+  morePart?: { name: string; description: string; rows: SubjectRow[] }
   /** The range of the bars, by column. */
   scales: Partial<Record<ColumnId, Scale>>
   sortBy: ColumnId | null
@@ -54,6 +57,7 @@ export function StatisticsTable({
   columns,
   references,
   rows,
+  morePart,
   scales,
   sortBy,
   descending,
@@ -128,6 +132,22 @@ export function StatisticsTable({
             <Row key={subjectId(row.subject)} row={row} {...cells} />
           ))}
         </tbody>
+        {morePart && morePart.rows.length > 0 && (
+          <tbody>
+            <tr style={{ height: ROW_HEIGHT }}>
+              <th
+                scope="rowgroup"
+                colSpan={columns.length + 1}
+                className="border-b px-2 pt-3 text-left font-semibold"
+              >
+                <Hint text={morePart.description}>{morePart.name}</Hint>
+              </th>
+            </tr>
+            {morePart.rows.map((row) => (
+              <Row key={subjectId(row.subject)} row={row} {...cells} />
+            ))}
+          </tbody>
+        )}
       </table>
     </div>
   )

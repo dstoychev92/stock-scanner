@@ -1,4 +1,4 @@
-"""Computes the indicators and signals of one ticker and of the whole universe."""
+"""Computes the indicators, signals and warning signs of one ticker and of the whole universe."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -13,7 +13,15 @@ from stock_scanner.config import RelativeStrengthSettings, Settings, SignalSetti
 from stock_scanner.eligibility import is_eligible
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.signals import rules
-from stock_scanner.signals.definitions import SIGNALS, TICKER_SIGNALS, UNIVERSE_SIGNAL
+from stock_scanner.signals.definitions import (
+    SIGNALS,
+    TICKER_SIGNALS,
+    TICKER_WARNINGS,
+    UNIVERSE_SIGNAL,
+    UNIVERSE_WARNING,
+    WARNINGS,
+    YEAR_LOW_WARNING,
+)
 
 DETAIL_COLUMNS = [
     "sma20",
@@ -78,10 +86,12 @@ class SignalFrame:
             with one of them (B1 if both), else NaN. `m3_above_zero` is NA before the
             first MACD cross. `low_since_swing_low` is the lowest low from the bar of the
             latest confirmed swing low through the day itself.
+        warnings: Like `active`, for the warning signs.
     """
 
     active: pd.DataFrame
     details: pd.DataFrame
+    warnings: pd.DataFrame
 
 
 @dataclass(frozen=True)
@@ -95,8 +105,9 @@ class UniverseSignals:
         latest_details: One row per ticker: `last_date` and the detail values there.
         above_sma_medium: Boolean, dates x tickers: close above the medium average.
         above_sma_long: Boolean, dates x tickers: close above the long average.
-        year_low: Boolean, dates x tickers: a new 52-week closing low. Like `active`,
-            these three are not filtered by eligibility.
+            Like `active`, these two are not filtered by eligibility.
+        warnings: Like `active`, for the warning signs; W7 is the one that knows eligibility. They
+            are apart from the signals because no rating may use them.
     """
 
     active: dict[str, pd.DataFrame]
@@ -104,11 +115,19 @@ class UniverseSignals:
     latest_details: pd.DataFrame
     above_sma_medium: pd.DataFrame
     above_sma_long: pd.DataFrame
-    year_low: pd.DataFrame
+    warnings: dict[str, pd.DataFrame]
+
+    @property
+    def year_low(self) -> pd.DataFrame:
+        """Boolean, dates x tickers: a new 52-week closing low, which the market conditions count.
+
+        Not filtered by eligibility.
+        """
+        return self.warnings[YEAR_LOW_WARNING]
 
 
 def compute_signals(bars: pd.DataFrame, settings: Settings) -> SignalFrame:
-    """Compute every signal of one ticker that needs only its own bars.
+    """Compute every signal and warning sign of one ticker that needs only its own bars.
 
     Args:
         bars: Adjusted bars, oldest first, as `adjusted_bars` returns them.
@@ -167,7 +186,17 @@ def compute_signals(bars: pd.DataFrame, settings: Settings) -> SignalFrame:
             "low_since_swing_low": indicators.lowest_since_swing_low(bars["low"], swing_lows),
         }
     )[DETAIL_COLUMNS]
-    return SignalFrame(active, details)
+    warnings = pd.DataFrame(
+        {
+            "W1": rules.downtrend(close, sma_medium, sma_long, config.trend),
+            "W2": rules.death_cross(sma_medium, sma_long, config.trend),
+            "W3": rules.weekly_downtrend(close, config.trend),
+            "W4": rules.breakdown(close, volume, config.breakout),
+            "W5": rules.year_low(close, config.breakout),
+            "W6": rules.down_volume_dominates(close, volume, config.volume),
+        }
+    )[TICKER_WARNINGS]
+    return SignalFrame(active, details, warnings)
 
 
 def compute_universe_signals(
@@ -177,7 +206,7 @@ def compute_universe_signals(
     details_until: date | None = None,
     peers: pd.DataFrame | None = None,
 ) -> UniverseSignals:
-    """Compute all signals of all tickers on all dates.
+    """Compute all signals and warning signs of all tickers on all dates.
 
     Args:
         bars_by_ticker: Bars per ticker as `PriceStore.load_many` returns them. Every
@@ -193,11 +222,12 @@ def compute_universe_signals(
     dates = _all_dates(bars_by_ticker)
     shape = (len(dates), len(tickers))
     active = {signal: np.zeros(shape, dtype=bool) for signal in TICKER_SIGNALS}
+    warnings = {sign: np.zeros(shape, dtype=bool) for sign in TICKER_WARNINGS}
     eligible = np.zeros(shape, dtype=bool)
     beats_benchmark = np.zeros(shape, dtype=bool)
+    trails_benchmark = np.zeros(shape, dtype=bool)
     above_medium = np.zeros(shape, dtype=bool)
     above_long = np.zeros(shape, dtype=bool)
-    year_low = np.zeros(shape, dtype=bool)
     returns = np.full(shape, np.nan)
     latest: dict[str, list[object]] = {}
 
@@ -211,15 +241,18 @@ def compute_universe_signals(
         signals = compute_signals(bars, settings)
         for signal, values in active.items():
             values[rows, column] = signals.active[signal].to_numpy()
+        for sign, values in warnings.items():
+            values[rows, column] = signals.warnings[sign].to_numpy()
         eligible[rows, column] = is_eligible(bars, settings.universe.filters).to_numpy()
         returns[rows, column] = indicators.return_over(
             bars["close"], strength.rank_sessions
         ).to_numpy()
-        beats_benchmark[rows, column] = _beats_benchmark(bars["close"], benchmark_close, strength)
+        own, market = _returns_beside_benchmark(bars["close"], benchmark_close, strength)
+        beats_benchmark[rows, column] = own > market
+        trails_benchmark[rows, column] = own < market
         close, details = bars["close"], signals.details
         above_medium[rows, column] = (close > details["sma50"]).to_numpy()
         above_long[rows, column] = (close > details["sma200"]).to_numpy()
-        year_low[rows, column] = rules.year_low(close, settings.signals.breakout).to_numpy()
         known = details if details_until is None else details.loc[: pd.Timestamp(details_until)]
         if not known.empty:
             latest[ticker] = _latest_details(known)
@@ -229,11 +262,14 @@ def compute_universe_signals(
 
     frames = {signal: frame(values) for signal, values in active.items()}
     ranked = pd.DataFrame(index=dates) if peers is None else peers.reindex(dates)
+    all_returns = frame(returns).join(ranked)
+    takes_part = frame(eligible).join(ranked.notna())
     frames[UNIVERSE_SIGNAL] = rules.relative_strength(
-        frame(returns).join(ranked),
-        frame(beats_benchmark).join(ranked.notna()),
-        frame(eligible).join(ranked.notna()),
-        strength,
+        all_returns, frame(beats_benchmark).join(ranked.notna()), takes_part, strength
+    )[tickers]
+    warning_frames = {sign: frame(values) for sign, values in warnings.items()}
+    warning_frames[UNIVERSE_WARNING] = rules.relative_weakness(
+        all_returns, frame(trails_benchmark).join(ranked.notna()), takes_part, strength
     )[tickers]
     return UniverseSignals(
         active={signal: frames[signal] for signal in SIGNALS},
@@ -245,7 +281,7 @@ def compute_universe_signals(
         .astype({"m3_above_zero": "boolean"}),
         above_sma_medium=frame(above_medium),
         above_sma_long=frame(above_long),
-        year_low=frame(year_low),
+        warnings={sign: warning_frames[sign] for sign in WARNINGS},
     )
 
 
@@ -282,15 +318,19 @@ def _all_dates(bars_by_ticker: Mapping[str, pd.DataFrame]) -> pd.DatetimeIndex:
     return dates
 
 
-def _beats_benchmark(
+def _returns_beside_benchmark(
     close: pd.Series, benchmark_close: pd.Series, settings: RelativeStrengthSettings
-) -> np.ndarray:
-    """Compare returns between the same two dates: the ticker's own sessions count."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the returns of a stock and of the benchmark that are compared.
+
+    Both are between the same two dates: the ticker's own sessions count.
+    """
     benchmark = benchmark_close.reindex(close.index)
     sessions = settings.benchmark_sessions
     return (
-        indicators.return_over(close, sessions) > indicators.return_over(benchmark, sessions)
-    ).to_numpy()
+        indicators.return_over(close, sessions).to_numpy(),
+        indicators.return_over(benchmark, sessions).to_numpy(),
+    )
 
 
 def _latest_details(details: pd.DataFrame) -> list[object]:
