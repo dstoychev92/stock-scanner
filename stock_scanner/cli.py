@@ -5,6 +5,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import pandas as pd
@@ -175,6 +176,32 @@ from stock_scanner.plans.texts import (
     fits_text,
     plan_lines,
 )
+from stock_scanner.portfolio import texts as portfolio_texts
+from stock_scanner.portfolio.export import (
+    POSITIONS_FILE,
+    TRANSACTIONS_FILE,
+    positions_csv,
+    transactions_csv,
+)
+from stock_scanner.portfolio.money import PER_SHARE_DECIMALS, plain_number, rounded_decimal
+from stock_scanner.portfolio.plan_status import level_sentence, plan_sentences
+from stock_scanner.portfolio.positions import Movement
+from stock_scanner.portfolio.record import local_day, record_transaction
+from stock_scanner.portfolio.snapshot import PurchaseSnapshot, ShownRating
+from stock_scanner.portfolio.summary import Totals
+from stock_scanner.portfolio.transactions import (
+    TransactionError,
+    TransactionForm,
+    TransactionKind,
+)
+from stock_scanner.portfolio.view import (
+    PortfolioView,
+    PositionView,
+    PurchaseView,
+    load_adjusted_transactions,
+    load_portfolio,
+    load_stock,
+)
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.store import PriceStore
@@ -242,7 +269,13 @@ from stock_scanner.track_record.texts import (
     missing_figures,
     model_name,
 )
-from stock_scanner.universe import UNIVERSE_DIR, find_member, preset_members, unique_tickers
+from stock_scanner.universe import (
+    UNIVERSE_DIR,
+    canonical_ticker,
+    find_member,
+    preset_members,
+    unique_tickers,
+)
 from stock_scanner.universe_refresh import MemberListSource, WikipediaSource, refresh_member_lists
 
 
@@ -263,7 +296,7 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
     groups = parser.add_subparsers(
         required=True,
-        metavar="{prices,universe,signals,scan,backtest,chance,company,explain,check,history,track,app,api}",
+        metavar="{prices,universe,signals,scan,backtest,chance,company,explain,check,history,track,portfolio,app,api}",
     )
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
@@ -449,6 +482,10 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     record = tracks.add_parser("show", help="show the track record")
     record.set_defaults(command=_track_show)
 
+    _add_portfolio_commands(
+        groups.add_parser("portfolio", help="what you bought and sold; it is only recorded")
+    )
+
     app = groups.add_parser("app", help="start the app and open it in the browser")
     app.add_argument("--port", type=int, default=settings.app.port)
     app.add_argument("--no-browser", action="store_true", help="only start the server")
@@ -459,6 +496,46 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     schema.add_argument("--out", type=Path, required=True, help="file to write")
     schema.set_defaults(command=_api_schema)
     return parser
+
+
+def _add_portfolio_commands(portfolio: argparse.ArgumentParser) -> None:
+    commands = portfolio.add_subparsers(required=True)
+    everything = commands.add_parser("show", help="show all positions and the totals")
+    everything.set_defaults(command=_portfolio_show)
+    single = commands.add_parser("position", help="show the positions of one stock in full")
+    single.add_argument("--ticker", required=True)
+    single.set_defaults(command=_portfolio_position)
+    for kind, summary in (
+        (TransactionKind.BUY, "record a purchase that you made"),
+        (TransactionKind.SELL, "record a sale that you made"),
+    ):
+        entry = commands.add_parser(kind, help=summary)
+        entry.add_argument("--ticker", required=True)
+        entry.add_argument("--date", type=date.fromisoformat, help="YYYY-MM-DD; today if omitted")
+        entry.add_argument("--price", type=_decimal, required=True, help="price per share")
+        size = entry.add_mutually_exclusive_group(required=True)
+        size.add_argument("--shares", type=_decimal, help="number of shares")
+        size.add_argument("--amount", type=_decimal, help="money for the shares, without fees")
+        entry.add_argument("--fees", type=_decimal, default=Decimal(0))
+        entry.add_argument("--note", default="")
+        if kind is TransactionKind.BUY:
+            entry.add_argument(
+                "--strategy",
+                type=Strategy,
+                choices=list(Strategy),
+                help="the strategy that you bought it for; its plan is followed",
+            )
+        entry.set_defaults(command=_portfolio_record, kind=kind, strategy=None)
+    export = commands.add_parser("export", help="write everything to two CSV files")
+    export.add_argument("--out", type=Path, required=True, help="folder for the files")
+    export.set_defaults(command=_portfolio_export)
+
+
+def _decimal(text: str) -> Decimal:
+    try:
+        return Decimal(text)
+    except InvalidOperation:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
 
 
 def _prices_update(settings: Settings, options: argparse.Namespace) -> int:
@@ -2083,6 +2160,276 @@ def _print_adjustments(record: AdjustmentRecord, min_cases: int) -> None:
 
 def _few(enough: bool, min_cases: int) -> str:
     return "" if enough else few_cases_text(min_cases)
+
+
+def _portfolio_record(settings: Settings, options: argparse.Namespace) -> int:
+    moment = utc_now()
+    form = TransactionForm(
+        day=options.date or local_day(moment),
+        price=options.price,
+        shares=options.shares,
+        amount=options.amount,
+        fees=options.fees,
+        note=options.note,
+    )
+    try:
+        recorded = record_transaction(
+            options.ticker,
+            options.kind,
+            form,
+            settings,
+            moment,
+            strategy=options.strategy,
+            directory=UNIVERSE_DIR,
+        )
+    except TransactionError as error:
+        print(error)
+        return 1
+    own = recorded.entry.transaction
+    what = "purchase" if own.kind is TransactionKind.BUY else "sale"
+    print(
+        f"Recorded {what} {own.id}: {own.ticker}, {plain_number(own.shares)} shares at "
+        f"{plain_number(own.price)} on {own.day}, {_amount(own.money)} with fees"
+    )
+    if recorded.snapshot is not None:
+        _print_snapshot(recorded.snapshot, own.day)
+    return 0
+
+
+def _portfolio_show(settings: Settings, options: argparse.Namespace) -> int:
+    view = load_portfolio(settings, utc_now())
+    if not view.positions and not view.broken:
+        print("Nothing is recorded yet.")
+        return 0
+    print(f"Portfolio on {view.today}, in {settings.market.currency}")
+    if view.open_positions:
+        print("\nOpen positions")
+        _print_open_positions(view.open_positions)
+    if view.closed_positions:
+        print("\nClosed positions")
+        _print_closed_positions(view.closed_positions)
+    for entry in view.broken:
+        print(f"\nNOTE: {entry.problem}")
+    _print_totals(view.totals, settings.universe.benchmark)
+    _print_position_notices(view)
+    _print_portfolio_notes(settings)
+    return 0
+
+
+def _print_open_positions(entries: Sequence[PositionView]) -> None:
+    headings = ["shares", "average", "cost", "price", "of", "value", "result", "in %", "realised"]
+    headings += ["days", "index", "to index"]
+    rows = {}
+    for entry in entries:
+        position, valuation = entry.position, entry.figures.valuation
+        rows[_row_name(entry)] = [
+            plain_number(rounded_decimal(position.shares, PER_SHARE_DECIMALS)),
+            _amount(position.average_cost, PER_SHARE_DECIMALS),
+            _amount(position.cost_basis),
+            "-" if valuation is None else _amount(valuation.price),
+            "-" if valuation is None else str(valuation.day),
+            _amount(valuation and valuation.value),
+            _change(valuation and valuation.unrealised),
+            _share(valuation and valuation.unrealised_return),
+            _change(position.realised if position.sales else None),
+            str(entry.days_held),
+            _share(entry.figures.index.plain_return),
+            _change(entry.figures.index.difference),
+        ]
+    _print_table(headings, rows)
+
+
+def _print_closed_positions(entries: Sequence[PositionView]) -> None:
+    headings = ["bought", "sold", "days", "cost", "proceeds", "realised", "in %", "index"]
+    rows = {}
+    for entry in entries:
+        position = entry.position
+        rows[_row_name(entry)] = [
+            str(position.opened_on),
+            str(position.closed_on),
+            str(entry.days_held),
+            _amount(position.total_cost),
+            _amount(position.total_proceeds),
+            _change(position.realised),
+            _share(position.realised_return),
+            _share(entry.figures.index.plain_return),
+            _change(entry.figures.index.difference),
+        ]
+    _print_table([*headings, "to index"], rows)
+
+
+def _row_name(entry: PositionView) -> str:
+    """Return a name of a position that no other one has: a stock can have several."""
+    return f"{entry.position.ticker} (position {entry.position.id})"
+
+
+def _print_totals(totals: Totals, benchmark: str) -> None:
+    print("\nTotals")
+    print(f"  Invested:          {_amount(totals.invested)}")
+    print(f"  Current value:     {_amount(totals.value)}")
+    print(f"  Unrealised result: {_change(totals.unrealised)} ({_share(totals.unrealised_return)})")
+    print(f"  Realised result:   {_change(totals.realised)}")
+    figures = totals.index.figures
+    if figures is not None:
+        print(
+            f"  Same money in {benchmark}: {_change(figures.result)}; "
+            f"difference {_change(totals.index.difference)}"
+        )
+    for text in totals.left_out:
+        print(f"  {text}")
+
+
+def _print_position_notices(view: PortfolioView) -> None:
+    lines = [
+        f"  {entry.position.ticker}: {notice}"
+        for entry in view.positions
+        for notice in entry.notices
+    ]
+    if lines:
+        print("\nAbout the positions")
+        print("\n".join(dict.fromkeys(lines)))
+
+
+def _print_portfolio_notes(settings: Settings) -> None:
+    print("\nNotes")
+    for note in portfolio_texts.portfolio_notes(settings):
+        print(f"  {note}")
+
+
+def _portfolio_position(settings: Settings, options: argparse.Namespace) -> int:
+    ticker = canonical_ticker(options.ticker)
+    view = load_stock(ticker, settings, utc_now())
+    for entry in view.broken:
+        print(entry.problem)
+        for own in entry.transactions:
+            typed = own.transaction
+            print(
+                f"  {typed.id}: {typed.kind} {typed.day}, {plain_number(typed.shares)} at "
+                f"{plain_number(typed.price)}"
+            )
+    if not view.positions:
+        if not view.broken:
+            print(f"Nothing is recorded for {ticker}.")
+        return 1
+    for entry in view.positions:
+        _print_position(entry, settings)
+    _print_portfolio_notes(settings)
+    return 0
+
+
+def _print_position(entry: PositionView, settings: Settings) -> None:
+    position = entry.position
+    state = "open" if position.is_open else f"closed on {position.closed_on}"
+    print(f"=== {entry.name} ({position.ticker}), position {position.id}, {state} ===")
+    print_table = _print_open_positions if position.is_open else _print_closed_positions
+    print_table([entry])
+    print("\nTransactions, in today's shares")
+    _print_table(
+        ["shares", "price", "fees", "money", "result", "shares after", "cost after", "average"],
+        {_movement_name(own): _movement_cells(own) for own in position.movements},
+    )
+    for notice in entry.notices:
+        print(f"  {notice}")
+    index = entry.figures.index
+    if index.figures is not None:
+        figures = index.figures
+        print(
+            f"\nSame money in {settings.universe.benchmark} until {index.until}: "
+            f"paid in {_amount(figures.paid_in)}, paid out {_amount(figures.paid_out)}, "
+            f"worth {_amount(figures.value)}, result {_change(figures.result)}"
+        )
+    if index.problem is not None:
+        print(index.problem)
+    for purchase in entry.purchases:
+        _print_purchase(purchase)
+    if entry.ratings_now is not None:
+        now = entry.ratings_now
+        ratings = _shown_ratings(now.ratings) or portfolio_texts.NOT_RATED_NOW_TEXT
+        print(f"\nRatings now ({now.scan_date or 'no scan'}): {ratings}")
+
+
+def _movement_name(movement: Movement) -> str:
+    own = movement.transaction
+    return f"{own.id} {own.kind} {own.day}"
+
+
+def _movement_cells(movement: Movement) -> list[str]:
+    entry, own = movement.entry, movement.transaction
+    return [
+        plain_number(rounded_decimal(entry.shares, PER_SHARE_DECIMALS)),
+        _amount(entry.price, PER_SHARE_DECIMALS),
+        _amount(own.fees),
+        _amount(own.money),
+        _change(movement.realised),
+        plain_number(rounded_decimal(movement.shares, PER_SHARE_DECIMALS)),
+        _amount(movement.cost),
+        _amount(movement.average_cost, PER_SHARE_DECIMALS),
+    ]
+
+
+def _print_purchase(purchase: PurchaseView) -> None:
+    own = purchase.movement.transaction
+    print(f"\nPurchase {own.id} on {own.day}")
+    _print_snapshot(purchase.snapshot, own.day)
+    level = purchase.level
+    if level is not None:
+        print(f"  {level_sentence(level)}")
+    if purchase.plan is not None:
+        print(f"  {PLAN_NAMES[purchase.plan.strategy]}, set from the price paid:")
+        for sentence in plan_sentences(purchase.plan, own.day):
+            print(f"    {sentence}")
+
+
+def _print_snapshot(snapshot: PurchaseSnapshot, bought: date) -> None:
+    if snapshot.scan_date is None:
+        print("  No scan was stored when it was recorded.")
+        return
+    ratings = _shown_ratings(snapshot.ratings) or "not rated"
+    print(f"  Scan of {snapshot.scan_date}: {ratings}")
+    if snapshot.ratings:
+        warnings = "unknown" if snapshot.warnings is None else " ".join(snapshot.warnings) or "none"
+        print(f"  Best strategy: {_strategy_name(snapshot.best_strategy)}")
+        print(f"  Good signs: {' '.join(snapshot.signals) or 'none'}; warning signs: {warnings}")
+    if snapshot.outlook is not None:
+        mark = f"{SAMPLE_MARKER} " if snapshot.outlook.is_sample else ""
+        print(f"  {OUTLOOK_TITLE}: {mark}{outlook_text(snapshot.outlook.outlook)}")
+    note = portfolio_texts.snapshot_date_text(snapshot.scan_date, bought)
+    if note is not None:
+        print(f"  {note}")
+
+
+def _shown_ratings(ratings: Mapping[Strategy, ShownRating]) -> str:
+    return ", ".join(
+        f"{STRATEGIES[strategy].name} {rounded(rating.final):.0f}"
+        + (f" (news {rating.adjustment:+d})" if rating.adjustment else "")
+        for strategy, rating in ratings.items()
+    )
+
+
+def _portfolio_export(settings: Settings, options: argparse.Namespace) -> int:
+    decimals = settings.portfolio.share_decimals
+    view = load_portfolio(settings, utc_now())
+    files = {
+        TRANSACTIONS_FILE: transactions_csv(load_adjusted_transactions(settings), decimals),
+        POSITIONS_FILE: positions_csv(view, settings.universe.benchmark, decimals),
+    }
+    options.out.mkdir(parents=True, exist_ok=True)
+    for name, content in files.items():
+        (options.out / name).write_text(content, encoding="utf-8")
+        print(f"Wrote {options.out / name}")
+    return 0
+
+
+def _amount(value: Decimal | None, decimals: int = 2, sign: str = "") -> str:
+    return "-" if value is None else f"{rounded_decimal(value, decimals):{sign},.{decimals}f}"
+
+
+def _change(value: Decimal | None) -> str:
+    return _amount(value, sign="+")
+
+
+def _share(fraction: Decimal | None) -> str:
+    return "-" if fraction is None else f"{rounded_decimal(100 * fraction):+.2f}%"
 
 
 def _app(settings: Settings, options: argparse.Namespace) -> int:
