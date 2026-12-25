@@ -23,7 +23,7 @@ from stock_scanner.explain.texts import SAMPLE_MARKER
 from tests.check_helpers import FRIDAY_EVENING, GOOD_CHECK, STORY, THURSDAY, CheckWorld
 from tests.test_anthropic_model import adapter, message
 
-PINNED_PROMPT = ("1", "51a3ac3f2645cfb06affd08bc7de96095e1da72a5eb1293fd535a5dc4d99d81d")
+PINNED_PROMPT = ("2", "63cb44d79ee6f688755123bb69f3eb14e39341c00d62a6e4caeed1928233cf70")
 
 
 @pytest.fixture
@@ -35,7 +35,7 @@ def document() -> CheckInput:
         news={"N1": STORY},
         base_rates={},
         invalidation=None,
-        buy_ratings={},
+        ratings={},
     )
     return CheckInput(stock, frozenset([THURSDAY]))
 

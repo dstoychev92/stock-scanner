@@ -142,9 +142,10 @@ def test_a_check_rates_like_the_scan_of_the_same_date(world: CheckWorld) -> None
     assert rated is not None
     assert rated.signals == row.signals
     assert rated.group_scores == row.group_scores
-    for variant, rating in row.ratings.items():
-        assert rated.ratings[variant].timing == rating.timing
-        assert rated.ratings[variant].buy == rating.buy
+    for strategy, rating in row.ratings.items():
+        assert rated.ratings[strategy].signs == rating.signs
+        assert rated.ratings[strategy].rating == rating.rating
+    assert rated.best_strategy == row.best_strategy
     assert rated.quality == row.quality.quality.rating
 
 
@@ -171,8 +172,8 @@ def test_every_stock_ranks_as_in_the_whole_market(world: CheckWorld) -> None:
         [[alone], excluded] = rate_stocks(analysis, settings)
         assert excluded == []
         assert (alone.signals, alone.details) == (row.signals, row.details)
-        for variant, rating in row.ratings.items():
-            assert alone.ratings[variant].timing_change == rating.timing_change
+        for strategy, rating in row.ratings.items():
+            assert alone.ratings[strategy].signs_change == rating.signs_change
 
 
 def test_a_recent_check_is_used_again(world: CheckWorld) -> None:

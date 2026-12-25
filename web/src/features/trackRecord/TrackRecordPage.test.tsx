@@ -209,8 +209,8 @@ it("shows what followed the news adjustments", async () => {
   await open(SCORED)
   await waitFor(() => {
     expect(rows("News adjustment: rank correlations")).toEqual([
-      ["All groups", "40", "+0.10", "+0.25", ""],
-      ["Best entry", "40", "unknown", "-0.05", ""],
+      ["Long-term", "40", "+0.10", "+0.25", ""],
+      ["Medium-term", "40", "unknown", "-0.05", ""],
     ])
   })
   expect(rows("News adjustment")).toEqual([

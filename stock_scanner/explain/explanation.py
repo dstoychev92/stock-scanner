@@ -55,7 +55,7 @@ class News(Record):
 
 
 class NewsAdjustment(Record):
-    """The points that the news adds to every buy rating; `source` is None for 0 points."""
+    """The points that the news adds to every rating; `source` is None for 0 points."""
 
     points: int
     reason: str
@@ -87,7 +87,10 @@ class Invalidation(Record):
 
 
 class Explanation(Record):
-    """The explanation of one stock. `ratings` holds the buy ratings by variant."""
+    """The explanation of one stock. `ratings` holds its ratings by strategy.
+
+    In one from before the strategies they are retired ratings (`RETIRED_RATINGS`).
+    """
 
     why_now: str
     company_quality: str

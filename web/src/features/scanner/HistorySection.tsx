@@ -76,7 +76,7 @@ function Entry({ entry, meta }: { entry: HistoryEntry; meta: Meta }) {
       {entry.not_rated.map((reason) => (
         <p key={reason}>Not rated: {reason}</p>
       ))}
-      <Ratings entry={entry} meta={meta} />
+      <Ratings entry={entry} />
       {outlook && (
         <div>
           <p className="flex flex-wrap items-center gap-x-1.5">
@@ -99,28 +99,30 @@ function Entry({ entry, meta }: { entry: HistoryEntry; meta: Meta }) {
   )
 }
 
-/** The final buy ratings; the base and the points of the news where these changed it. */
-function Ratings({ entry, meta }: { entry: HistoryEntry; meta: Meta }) {
+/** The final ratings; the base and the points of the news where these changed it. */
+function Ratings({ entry }: { entry: HistoryEntry }) {
   const { ratings, adjustment } = entry
-  if (ratings === null) return null
+  if (ratings.length === 0) return null
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1">
-      {meta.variants.map(({ id, name }) => (
-        <li key={id} className="flex items-center gap-1.5 tabular-nums">
-          <span>
-            {name}
-            {adjustment !== null &&
-              adjustment !== 0 &&
-              `: base ${formatScore(ratings[id].base)}, news ${formatAdjustment(adjustment)}, final`}
-          </span>
-          <RatingChip
-            label={`${name}, final`}
-            value={ratings[id].final}
-            color={ratings[id].color}
-            isTimingOnly={entry.timing_only}
-          />
-        </li>
-      ))}
+      {ratings.map(
+        ({ id, name, base, final, color, signs_only: signsOnly }) => (
+          <li key={id} className="flex items-center gap-1.5 tabular-nums">
+            <span>
+              {name}
+              {adjustment !== null &&
+                adjustment !== 0 &&
+                `: base ${formatScore(base)}, news ${formatAdjustment(adjustment)}, final`}
+            </span>
+            <RatingChip
+              label={`${name}, final`}
+              value={final}
+              color={color}
+              isSignsOnly={signsOnly}
+            />
+          </li>
+        )
+      )}
     </ul>
   )
 }

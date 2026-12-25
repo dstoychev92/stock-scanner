@@ -367,15 +367,30 @@ describe("a written check", () => {
       "The setup fails on a close below 1,201.46 (20-day average)."
     )
     const chip = within(section("Ratings")).getByRole("img", {
-      name: /^All groups: 71 of 100/,
+      name: /^Long-term: 71 of 100/,
     })
     expect(chip).toHaveStyle({ backgroundColor: "rgb(1, 200, 90)" })
-    expect(section("Ratings")).toHaveTextContent("71.4, with a timing of 60.2")
+    expect(section("Ratings")).toHaveTextContent("71.4, with signs of 60.2")
+    expect(section("Ratings")).toHaveTextContent("Strategy: Long-term")
     expect(section("Ratings")).toHaveTextContent(
       "88.2, from figures downloaded"
     )
     expect(section("Active signals")).toHaveTextContent("T1UptrendP1Dip")
     expect(screen.getByText("Thu, 24 Dec 2026")).toBeVisible()
+  })
+
+  it("names the retired ratings of an older check", async () => {
+    const [rating] = CACHED.rated?.ratings ?? []
+    if (!CACHED.rated || !rating) throw new Error("no ratings")
+    const name = "Best entry (retired on 2026-12-25)"
+    const old = { ...rating, id: "best_entry", name }
+    await show({
+      ...CACHED,
+      rated: { ...CACHED.rated, best_strategy: null, ratings: [old] },
+    })
+    expect(section("Ratings")).toHaveTextContent(name)
+    // Nothing is known about the strategies of that day.
+    expect(section("Ratings")).not.toHaveTextContent("Strategy")
   })
 
   it("marks a sample once", async () => {
@@ -392,7 +407,7 @@ describe("a written check", () => {
       rated: CACHED.rated && {
         ...CACHED.rated,
         quality: null,
-        timing_only_reason: "It is not in the preset.",
+        no_quality_reason: "It is not in the preset.",
       },
     })
     expect(section("Ratings")).toHaveTextContent(

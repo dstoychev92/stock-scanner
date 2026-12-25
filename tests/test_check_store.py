@@ -1,12 +1,15 @@
 """The storage of checks: complete, and closed to every change."""
 
+import json
 import sqlite3
 from contextlib import closing
 
 import pytest
 
+from stock_scanner.check.result import StockCheck
 from stock_scanner.locks import LockHeldError, file_lock
 from stock_scanner.storage.check_store import CheckStore
+from stock_scanner.strategies import rating_name
 from tests.check_helpers import CheckWorld
 
 
@@ -64,3 +67,23 @@ def test_locks(world: CheckWorld) -> None:
     with file_lock(path):
         assert (is_free(shared=True), is_free(shared=False)) == (False, False)
     assert is_free(shared=False)
+
+
+def test_a_check_from_before_the_strategies_stays_readable(world: CheckWorld) -> None:
+    check = world.check().check
+    stored = json.loads(check.model_dump_json())
+    old = {"timing": 40.0, "buy": 46.0, "timing_only": False}
+    stored["rated"]["ratings"] = {"all_groups": old, "best_entry": {**old, "buy": 52.0}}
+    stored["rated"]["timing_only_reason"] = stored["rated"].pop("no_quality_reason")
+    del stored["rated"]["best_strategy"]
+    rated = StockCheck.model_validate(stored).rated
+    assert rated is not None
+    assert {name: (entry.signs, entry.rating) for name, entry in rated.ratings.items()} == {
+        "all_groups": (40.0, 46.0),
+        "best_entry": (40.0, 52.0),
+    }
+    assert (rated.best_strategy, rated.no_quality_reason) == (None, None)
+    assert [rating_name(name) for name in rated.ratings] == [
+        "All groups (retired on 2026-12-25)",
+        "Best entry (retired on 2026-12-25)",
+    ]

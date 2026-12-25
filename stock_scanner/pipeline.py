@@ -15,7 +15,6 @@ from stock_scanner.analysis import UniverseAnalysis, analyse_universe
 from stock_scanner.api_keys import ApiKeyError, read_api_key
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.backtest.run import run_backtest
-from stock_scanner.backtest.weight_study import WeightStudy, run_weight_study
 from stock_scanner.chance.fit import ChanceModel, fit_model, has_enough_history, is_due, is_usable
 from stock_scanner.chance.score import DayFeatures, StockChance, day_features, rate_chances
 from stock_scanner.chance.texts import chance_failed_text
@@ -174,7 +173,7 @@ def run_pipeline(
     notices.
 
     The scan is stored before the long download of company figures. If that brings new
-    figures, the same timing ratings are combined with them and stored as a second scan. So it is
+    figures, the same signs are combined with them and stored as a second scan. So it is
     on a day on which the model of the chance of gain is fitted again: until then the scan shows
     the chances by the model before, if that can still be used.
     The explanations are about the final scan. Outcomes are filled in before them, because an
@@ -319,11 +318,11 @@ class _PipelineRun:
         return update
 
     def _rate(self, scan: ScanResult) -> ScanResult:
-        """Combine the timing ratings of a scan with the company figures stored by now."""
+        """Combine the signs of a scan with the company figures stored by now."""
         moment = self._now()
         with closing(CompanyStore(self._settings.storage.app_db)) as store:
             quality = scan_quality(store, self._sectors, self._settings, moment, self._changes_from)
-        return rate_scan(scan, quality, self._settings.rating, moment)
+        return rate_scan(scan, quality, self._settings.strategies, moment)
 
     def _store(self, scan: ScanResult) -> tuple[ScanResult, int]:
         """Add the earnings dates known by now to a scan and store it."""
@@ -600,23 +599,6 @@ def score_chances(settings: Settings) -> ChanceScoring:
             settings,
             MarketCalendar(settings.market),
         )
-
-
-def study_weights(
-    settings: Settings, preset: str | None = None, directory: Path = UNIVERSE_DIR
-) -> WeightStudy:
-    """Run the weight study of a preset on the cached prices. Nothing is stored.
-
-    Args:
-        settings: Application settings.
-        preset: Preset name; the configured one if omitted.
-        directory: Folder with the member lists.
-
-    Raises:
-        ScanError: If the cache does not hold what an analysis needs.
-        StudyError: If the history is too short.
-    """
-    return run_weight_study(_analyse(settings, preset, directory), settings)
 
 
 def _analyse(settings: Settings, preset: str | None, directory: Path) -> UniverseAnalysis:

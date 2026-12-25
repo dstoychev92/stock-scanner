@@ -39,13 +39,13 @@ from stock_scanner.config import Settings, load_settings
 from stock_scanner.history.entry import LogSource
 from stock_scanner.numeric import rounded
 from stock_scanner.pipeline import JobPhase, fit_chance, run_pipeline
-from stock_scanner.rating import TimingVariant
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage import app_store
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.chance_store import ChanceStore
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.sqlite import open_database
+from stock_scanner.strategies import Strategy
 from tests.chance_helpers import FITTED, brief, quick, random_market, random_model
 from tests.check_helpers import STORY, CheckWorld
 from tests.helpers import FakeProvider, scan_bars, tune
@@ -215,7 +215,7 @@ def test_a_database_of_version_11_keeps_its_scans(
     with closing(AppStore(path)) as store:
         store.save_scan(small_scan[0])
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 13
         assert connection.execute("SELECT DISTINCT chance FROM scan_results").fetchall() == [
             (None,)
         ]
@@ -367,7 +367,7 @@ def test_api_with_a_model(client: TestClient, short: Settings, tmp_path: Path) -
     row = client.get("/api/scan/latest").json()["rows"][0]
     # The list says nothing about the chance.
     assert not [name for name in row if "chance" in name]
-    assert set(row["ratings"]) == set(TimingVariant)
+    assert set(row["ratings"]) == set(Strategy)
     answer = client.get("/api/stocks/AAA/chance").json()
     shown = answer["chance"]
     assert set(shown) == {"span", "span_name", "horizons"}
@@ -418,8 +418,8 @@ def test_api_shows_the_whole_check(model: ChanceModel, client: TestClient, short
 
 def test_meta(client: TestClient, short: Settings) -> None:
     meta = client.get("/api/meta").json()
-    assert meta["default_variant"] == "all_groups"
-    assert [entry["name"] for entry in meta["variants"]] == ["All groups", "Best entry"]
+    assert meta["default_order"] == "best"
+    assert [entry["id"] for entry in meta["strategies"]] == list(Strategy)
     assert EVIDENCE_NOTE in meta["chance"]["description"]
     assert [entry["id"] for entry in meta["chance"]["features"]] == list(feature_registry(short))
     assert [entry["horizon"] for entry in meta["chance"]["spans"]] == [1, 2, 3, 5]

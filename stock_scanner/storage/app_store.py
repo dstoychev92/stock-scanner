@@ -22,7 +22,6 @@ from stock_scanner.chance.score import HorizonChance, StockChance
 from stock_scanner.company.figures import FigureScope, ReportingPeriods
 from stock_scanner.market_conditions import MarketDay
 from stock_scanner.quality import CompanyQuality, DatedQuality, FigureScore
-from stock_scanner.rating import TimingVariant
 from stock_scanner.scan import (
     ExcludedStock,
     NextEarnings,
@@ -32,6 +31,15 @@ from stock_scanner.scan import (
     StockRating,
 )
 from stock_scanner.storage.sqlite import insert_rows, open_database
+from stock_scanner.strategies import Strategy
+from stock_scanner.texts import (
+    NO_BACKTEST_YET_TEXT,
+    NO_SCAN_TEXT,
+    OLD_BACKTEST_TEXT,
+    OLD_SCAN_TEXT,
+    old_backtest_text,
+    old_scan_text,
+)
 
 # The rules for changing these steps are in `open_database`.
 _MIGRATIONS = [
@@ -410,6 +418,20 @@ ALTER TABLE history_log ADD COLUMN chance_model_id INTEGER REFERENCES chance_mod
 ALTER TABLE history_log ADD COLUMN chance_span TEXT;
 ALTER TABLE history_log ADD COLUMN chance_horizons TEXT;
 """,
+    # The strategy ratings, in place of the two ratings before them, whose columns stay for the
+    # rows that have them. `ratings` holds one document by strategy: what a rating is made of
+    # depends on the settings, so it does not fit into columns. A scan without `min_rating` and a
+    # backtest without `check_horizons` were stored before this step.
+    """
+ALTER TABLE scan_runs ADD COLUMN min_rating REAL;
+ALTER TABLE scan_results ADD COLUMN ratings TEXT;
+ALTER TABLE scan_results ADD COLUMN best_strategy TEXT;
+
+ALTER TABLE backtest_runs ADD COLUMN check_horizons TEXT;
+
+ALTER TABLE history_log ADD COLUMN ratings TEXT;
+ALTER TABLE history_log ADD COLUMN best_strategy TEXT;
+""",
 ]
 
 
@@ -424,7 +446,7 @@ def open_app_database(path: Path) -> sqlite3.Connection:
 
 @dataclass(frozen=True)
 class ScanRun:
-    """One stored scan without its stocks."""
+    """One stored scan without its stocks. `min_rating` is None if it has no strategy ratings."""
 
     id: int
     scan_date: date
@@ -433,10 +455,16 @@ class ScanRun:
     counts: ScanCounts
     market: MarketDay
     change_sessions: int
+    min_rating: float | None
 
 
 class AppStore:
-    """Adds and reads the application's records."""
+    """Adds and reads the application's records.
+
+    Scans and backtests from before the strategy ratings stay in the file, but nothing here returns
+    them except `scan_runs`: without the ratings there is nothing to show. `has_old_scan` and
+    `has_old_backtest` tell them from a file that never had any.
+    """
 
     def __init__(self, path: Path) -> None:
         """Open the database file, creating or migrating it if needed.
@@ -461,6 +489,7 @@ class AppStore:
             "excluded_by_reason": _to_json(result.counts.excluded_by_reason),
             "market": _to_json(asdict(result.market)),
             "change_sessions": result.change_sessions,
+            "min_rating": result.min_rating,
         }
         with self._connection as connection:
             run_id = int(insert_rows(connection, "scan_runs", [run]) or 0)
@@ -485,11 +514,27 @@ class AppStore:
     def find_run(self, scan_date: date | None = None) -> ScanRun | None:
         """Return the newest run, of a date or of all, without its stocks; None if none is."""
         row = self._connection.execute(
-            "SELECT * FROM scan_runs WHERE :day IS NULL OR scan_date = :day"
-            " ORDER BY id DESC LIMIT 1",
+            "SELECT * FROM scan_runs WHERE min_rating IS NOT NULL"
+            " AND (:day IS NULL OR scan_date = :day) ORDER BY id DESC LIMIT 1",
             {"day": scan_date.isoformat() if scan_date else None},
         ).fetchone()
         return None if row is None else _to_run(row)
+
+    def has_old_scan(self, scan_date: date | None = None) -> bool:
+        """Return whether a scan, of a date or of any, is from before the strategy ratings."""
+        return self._has_old("scan_runs", "min_rating", "scan_date", scan_date)
+
+    def has_old_backtest(self, as_of: date | None = None) -> bool:
+        """Return whether a backtest, of a date or of any, is from before the strategy ratings."""
+        return self._has_old("backtest_runs", "check_horizons", "as_of_date", as_of)
+
+    def _has_old(self, table: str, column: str, day_column: str, day: date | None) -> bool:
+        row = self._connection.execute(
+            f"SELECT 1 FROM {table} WHERE {column} IS NULL"
+            f" AND (:day IS NULL OR {day_column} = :day) LIMIT 1",
+            {"day": day.isoformat() if day else None},
+        ).fetchone()
+        return row is not None
 
     def has_stock(self, run_id: int, ticker: str) -> bool:
         """Return whether a stock is in a run, rated or excluded."""
@@ -529,6 +574,7 @@ class AppStore:
             "preset": result.preset,
             **asdict(definition),
             "horizons": _to_json(definition.horizons),
+            "check_horizons": _to_json(definition.check_horizons),
         }
         with self._connection as connection:
             run_id = int(insert_rows(connection, "backtest_runs", [run]) or 0)
@@ -576,8 +622,8 @@ class AppStore:
     def _backtest_run(self, as_of: date | None) -> sqlite3.Row | None:
         """Return the row of the newest backtest, of a date or of all."""
         return self._connection.execute(
-            "SELECT * FROM backtest_runs WHERE :day IS NULL OR as_of_date = :day"
-            " ORDER BY id DESC LIMIT 1",
+            "SELECT * FROM backtest_runs WHERE check_horizons IS NOT NULL"
+            " AND (:day IS NULL OR as_of_date = :day) ORDER BY id DESC LIMIT 1",
             {"day": as_of.isoformat() if as_of else None},
         ).fetchone()
 
@@ -592,6 +638,10 @@ class AppStore:
             preset=run["preset"],
             definition=BacktestDefinition(
                 horizons=tuple(json.loads(run["horizons"])),
+                check_horizons={
+                    Strategy(name): tuple(horizons)
+                    for name, horizons in json.loads(run["check_horizons"]).items()
+                },
                 band_width=run["band_width"],
                 min_cases=run["min_cases"],
                 market_threshold=run["market_threshold"],
@@ -615,6 +665,7 @@ class AppStore:
             counts=run.counts,
             market=run.market,
             change_sessions=run.change_sessions,
+            min_rating=run.min_rating,
             rows=[
                 _to_scan_row(stock, with_chance=with_chances)
                 for stock in stocks
@@ -624,17 +675,26 @@ class AppStore:
         )
 
 
+def no_scan_text(store: AppStore, scan_date: date | None = None) -> str:
+    """Return why `find_run` finds no scan, of a date or at all."""
+    if store.has_old_scan(scan_date):
+        return OLD_SCAN_TEXT if scan_date is None else old_scan_text(scan_date)
+    return NO_SCAN_TEXT if scan_date is None else f"No scan is stored for {scan_date}."
+
+
+def no_backtest_text(store: AppStore, as_of: date | None = None) -> str:
+    """Return why there is no backtest to show, of a date or at all."""
+    if store.has_old_backtest(as_of):
+        return OLD_BACKTEST_TEXT if as_of is None else old_backtest_text(as_of)
+    return NO_BACKTEST_YET_TEXT if as_of is None else f"No backtest is stored for {as_of}."
+
+
 def _to_json(value: object) -> str:
     """Write a value as JSON; dates and times in it become ISO texts."""
     return json.dumps(value, allow_nan=False, default=lambda moment: moment.isoformat())
 
 
 def _row_columns(row: ScanRow) -> dict[str, object]:
-    ratings = {
-        f"{variant}_{name}": value
-        for variant, rating in row.ratings.items()
-        for name, value in _rating_columns(rating).items()
-    }
     return {
         "ticker": row.ticker,
         "name": row.name,
@@ -642,19 +702,16 @@ def _row_columns(row: ScanRow) -> dict[str, object]:
         "close": row.close,
         "eligible": True,
         "exclusion_reasons": _to_json([]),
-        **ratings,
+        "ratings": _to_json({name: asdict(rating) for name, rating in row.ratings.items()}),
+        "best_strategy": row.best_strategy,
         "group_scores": _to_json(row.group_scores),
         "signals": _to_json(row.signals),
         "details": _to_json(row.details),
         "quality": None if row.quality is None else _to_json(asdict(row.quality)),
-        "timing_only_reason": row.timing_only_reason,
+        "timing_only_reason": row.no_quality_reason,
         "earnings": None if row.earnings is None else _to_json(asdict(row.earnings)),
         "chance": None if row.chance is None else _to_json(asdict(row.chance)),
     }
-
-
-def _rating_columns(rating: StockRating) -> dict[str, object]:
-    return {**asdict(rating), "contributions": _to_json(rating.contributions)}
 
 
 def _excluded_columns(stock: ExcludedStock) -> dict[str, object]:
@@ -702,6 +759,7 @@ def _to_run(row: sqlite3.Row) -> ScanRun:
         ),
         market=MarketDay(**json.loads(row["market"])),
         change_sessions=row["change_sessions"],
+        min_rating=row["min_rating"],
     )
 
 
@@ -711,12 +769,15 @@ def _to_scan_row(row: sqlite3.Row, *, with_chance: bool) -> ScanRow:
         name=row["name"],
         sector=row["sector"],
         close=row["close"],
-        ratings={str(variant): _to_rating(row, variant) for variant in TimingVariant},
+        ratings={
+            name: StockRating(**rating) for name, rating in json.loads(row["ratings"]).items()
+        },
+        best_strategy=row["best_strategy"],
         group_scores=json.loads(row["group_scores"]),
         signals=json.loads(row["signals"]),
         details=json.loads(row["details"]),
         quality=None if row["quality"] is None else _to_quality(json.loads(row["quality"])),
-        timing_only_reason=row["timing_only_reason"],
+        no_quality_reason=row["timing_only_reason"],
         earnings=None if row["earnings"] is None else _to_earnings(json.loads(row["earnings"])),
         chance=_to_chance(json.loads(row["chance"])) if with_chance and row["chance"] else None,
     )
@@ -752,21 +813,6 @@ def _to_chance(document: dict[str, Any]) -> StockChance:
 
 def _to_day(text: str | None) -> date | None:
     return None if text is None else date.fromisoformat(text)
-
-
-def _to_rating(row: sqlite3.Row, variant: TimingVariant) -> StockRating:
-    contributions = row[f"{variant}_contributions"]
-    return StockRating(
-        timing=row[f"{variant}_timing"],
-        buy=row[f"{variant}_buy"],
-        timing_only=bool(row[f"{variant}_timing_only"]),
-        timing_change=row[f"{variant}_timing_change"],
-        buy_change=row[f"{variant}_buy_change"],
-        contributions=None if contributions is None else json.loads(contributions),
-        entry_group=row[f"{variant}_entry_group"],
-        timing_points=row[f"{variant}_timing_points"],
-        quality_points=row[f"{variant}_quality_points"],
-    )
 
 
 def _to_excluded(row: sqlite3.Row) -> ExcludedStock:

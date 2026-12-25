@@ -8,21 +8,27 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.schema import MAX_PROBABILITY, MAX_RISKS, MIN_PROBABILITY, MIN_RISKS
 
 # Stored with every explanation. Change it with every change of the text below.
-PROMPT_VERSION = "2"
+PROMPT_VERSION = "3"
 
 READER = """\
 # The reader
 
-One private investor who does their own research and holds stocks for weeks. Write plain \
-language and short sentences. Explain a technical term in a few words when you use it. Do not \
-recommend buying or selling, and give no financial advice.
+One private investor who does their own research and looks for trades of three kinds: \
+short-term, medium-term and long-term ones, from days up to more than a year. Each strategy rating \
+in the input is a checklist for one of these kinds. Write plain language and short \
+sentences. Explain a technical term in a few words when you use it. Do not recommend buying or \
+selling, and give no financial advice.
 
 """
 
 INPUT_PARTS = """\
-- close, ratings: the price, and the ratings from 0 to 100 computed in code. There are two buy \
-ratings, each made of a timing rating (price signals) and the quality rating (company figures). \
-"timing_only" means that there is no quality rating.
+- close, ratings: the price, and the ratings from 0 to 100 computed in code. There is one rating \
+for each of three strategies, which differ in how long a stock is held. Each is a checklist of \
+good signs for that kind of trade, not a probability. "signs" is the part from price signals, \
+made of "components"; the rest is the quality rating (company figures), which counts more the \
+longer the strategy. "points" are what a component or the quality adds to the rating. \
+"signs_only" means that the quality rating is missing in it. "best_strategy" is the one with the \
+highest rating; null if no strategy fits the stock.
 - active_signals, indicators: which price signals are active today, and the values behind them.
 - invalidation: the price below which the setup has failed, computed in code; null if there is \
 none.
@@ -33,9 +39,10 @@ means that none is known, not that there is none.
 is the middle.
 - backtest: what happened after past cases. "references" are all rated stocks (the baseline) and \
 the market index. "this_stock_today" has the past cases that share something with this stock \
-today: its combination of signal groups, its rating bands, each active signal. Figures based on \
-too few cases are left out. "rating_checks" say whether higher ratings were followed by better \
-results. "notes" are the limits of these statistics.
+today: its combination of signal groups, the band of its signs for each strategy, each active \
+signal. Figures based on too few cases are left out. "rating_checks" say for each strategy, at \
+the horizons it is meant for, whether higher ratings were followed by better results. "notes" are \
+the limits of these statistics.
 - outlook: the horizons you can choose from, and the base rate for each: how often past cases \
 like this one ended above and below. "fallback" means that all stock-days are counted, because \
 too few had the same signal groups.
@@ -47,7 +54,8 @@ null if nothing was written. "outcome" says how that outlook ended; null means t
 known. One wrong outlook proves little: an outlook of 65% is expected to fail about one time \
 in three. If "is_sample" is true, the assessment is a stand-in that code derived from the base \
 rate. It is not your earlier view or that of any model, so do not refer to it as one and draw \
-nothing from it. Use the history to say what has changed since then, where that matters.
+nothing from it. Older entries can have ratings that are retired; do not compare them with those \
+of today. Use the history to say what has changed since then, where that matters.
 
 """
 
@@ -81,7 +89,8 @@ def answer_parts(settings: Settings) -> str:
     """Return what belongs into each part of an explanation."""
     horizons = ", ".join(str(horizon) for horizon in settings.backtest.horizons)
     return f"""\
-- why_now: why the stock qualifies today, from its active signals and values.
+- why_now: why the best strategy fits the stock today, from its active signals and values; if \
+none fits, what is missing.
 - company_quality: what the company figures say, and how many were available.
 - what_to_expect: the backtest statistics in plain words. Compare them with the baseline and \
 give the number of cases. Where a rating check says that the backtest did not confirm a rating, \
@@ -115,8 +124,8 @@ cryptocurrency or another company with the same symbol. Ignore those and do not 
 claims empty.
 - Otherwise summarise the relevant items. Every statement about the news is a claim with the ids \
 of the items it rests on, at least one. Cite ids only, never addresses.
-- news_adjustment changes the buy rating by points, a whole number from {explain.adjustment_min} \
-to {explain.adjustment_max}, because of the news alone. Use 0 when there is no relevant news or \
-when it does not change the picture. Give the reason in one sentence. news_id is the one item \
-that the adjustment relies on, and null when points is 0.
+- news_adjustment changes each strategy rating by the same points, a whole number from \
+{explain.adjustment_min} to {explain.adjustment_max}, because of the news alone. Use 0 \
+when there is no relevant news or when it does not change the picture. Give the reason in one \
+sentence. news_id is the one item that the adjustment relies on, and null when points is 0.
 """

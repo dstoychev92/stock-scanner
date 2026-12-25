@@ -313,18 +313,18 @@ def test_company_phases_in_order(
     assert second == result.scan
     with closing(AppStore(small.storage.app_db)) as store:
         assert store.latest_scan() == second
-    assert (first.timing_only, second.timing_only) == (True, False)
-    assert second.timing_only_count == 0
+    assert (first.signs_only, second.signs_only) == (True, False)
+    assert second.signs_only_count == 0
     for scan in (first, second):
         earnings = {row.ticker: row.earnings for row in scan.rows}
         assert (earnings["AAA"].sessions, earnings["AAA"].soon) == (3, True)  # over Juneteenth
         assert (earnings["BBB"].sessions, earnings["BBB"].soon) == (8, False)
         assert earnings["CCC"].date is None
-    timing = [
-        {row.ticker: row.ratings["all_groups"].timing for row in scan.rows}
+    signs = [
+        {row.ticker: row.ratings["long_term"].signs for row in scan.rows}
         for scan in (first, second)
     ]
-    assert timing[0] == timing[1]
+    assert signs[0] == signs[1]
 
 
 def test_fresh_figures_are_used_at_once_and_not_downloaded_again(
@@ -352,7 +352,7 @@ def test_without_a_key_the_run_completes(small: Settings, tmp_path: Path) -> Non
     assert notice.endswith("were not downloaded. NAME is not set.")
     assert notice in recorder.events
     assert not COMPANY_PHASES & {event for event in recorder.events if type(event) is JobPhase}
-    assert result.scan.timing_only
+    assert result.scan.signs_only
     assert result.backtest_run_id == 1
 
 
@@ -379,7 +379,7 @@ def test_a_key_that_is_refused_during_the_refresh(small: Settings, tmp_path: Pat
     [notice] = result.notices
     assert "stopped early, after 1 stocks. Reason: bad key." in notice
     # What did arrive is used.
-    assert (result.run_id, result.scan.timing_only_count) == (2, 2)
+    assert (result.run_id, result.scan.signs_only_count) == (2, 2)
 
 
 def test_failures_become_notices(small: Settings, tmp_path: Path) -> None:

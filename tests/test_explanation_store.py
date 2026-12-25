@@ -141,7 +141,6 @@ def test_a_database_of_version_6_keeps_its_rows(tmp_path: Path) -> None:
     assert store.day_totals() == []
     store.close()
     backtests = AppStore(path)
-    result = backtests.latest_backtest()
+    assert backtests.latest_backtest() is None
+    assert backtests.has_old_backtest(date(2024, 6, 14))
     backtests.close()
-    assert result is not None
-    assert result.preset == "small"

@@ -41,7 +41,7 @@ def nothing_logged_text(settings: Settings) -> str:
     """Return why the log may have nothing about a stock."""
     return (
         "Nothing is logged about this stock yet. A scan run logs the top "
-        f"{settings.company.enrich.top} stocks of each rating, and goes on logging a stock for "
+        f"{settings.company.enrich.top} stocks of each strategy, and goes on logging a stock for "
         f"{settings.history.track_sessions} sessions after it was last one of them. A check on "
         "demand is logged once it is written."
     )

@@ -83,7 +83,7 @@ def _why_now(document: dict[str, Any]) -> str:
 def _company_quality(document: dict[str, Any]) -> str:
     quality = document["company_quality"]
     if quality is None or quality["rating"] is None:
-        return document["ratings"]["timing_only_reason"] or "There is no quality rating."
+        return document["ratings"]["no_quality_reason"] or "There is no quality rating."
     return (
         f"The quality rating is {quality['rating']} of 100, from {quality['figures_available']} "
         f"of {quality['figures_total']} figures."

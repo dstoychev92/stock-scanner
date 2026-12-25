@@ -36,7 +36,7 @@ from tests.helpers import tune
 SmallScan = tuple[ScanResult, BacktestResult]
 
 # The version of the instructions, and the SHA-256 of their text with the default settings.
-PINNED_PROMPT = ("2", "f582fa350033150e3b2f25a71421e1f83c1dd9f1f3f35763390d2425471559d4")
+PINNED_PROMPT = ("3", "631dd0e92bac747d75cfa1e399fbc8e0cde47684df2c05970878147a4c424908")
 
 
 @pytest.fixture
@@ -51,8 +51,8 @@ def test_a_good_answer(stock: StockInput, settings: Settings) -> None:
     assert (source.id, source.headline, source.link) == ("N1", "Headline 7", "https://news/7")
     assert source.date.isoformat() == "2026-12-22"
     assert explanation.news_adjustment.source == source
-    rating = explanation.ratings["best_entry"]
-    assert (rating.base, rating.adjustment, rating.final) == (47.5, -10, 37.5)
+    rating = explanation.ratings["medium_term"]
+    assert (rating.base, rating.adjustment, rating.final) == pytest.approx((190 / 3, -10, 160 / 3))
     assert explanation.outlook.base_rate == stock.base_rates[20]
     assert explanation.invalidation.price is None
     assert outlook_text(explanation.outlook) == (
@@ -62,7 +62,7 @@ def test_a_good_answer(stock: StockInput, settings: Settings) -> None:
         "33.3% of 93 cases, from all stock-days, because too few had the same active signal groups."
     )
     assert adjustment_text(rating, explanation) == (
-        "Base 47.5, news -10: The order is small, final 37.5"
+        "Base 63.3, news -10: The order is small, final 53.3"
     )
 
 

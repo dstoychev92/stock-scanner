@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from stock_scanner.analysis import UniverseAnalysis
-from stock_scanner.backtest.outcomes import Outcomes, exit_rows, universe_outcomes
+from stock_scanner.backtest.outcomes import Outcomes, universe_outcomes
 from stock_scanner.backtest.regimes import regime_days
 from stock_scanner.backtest.result import BacktestDefinition, Regime, Statistic
 from stock_scanner.backtest.stats import Cases, summarise
@@ -58,10 +58,6 @@ class CaseSource:
         outcomes = universe_outcomes(itself, self.benchmark, self.benchmark.index, horizon)
         return _cases(outcomes, np.ones((len(self.benchmark), 1), dtype=bool))
 
-    def exits(self, cases: Cases, horizon: int) -> np.ndarray:
-        """Return the row of the date on which the window of each stock case ends."""
-        return exit_rows(self.bars, self.dates, horizon)[cases.rows, cases.columns]
-
 
 def case_source(analysis: UniverseAnalysis, settings: Settings) -> CaseSource:
     """Return the source of the cases as of the date of an analysis.
@@ -78,6 +74,7 @@ def case_source(analysis: UniverseAnalysis, settings: Settings) -> CaseSource:
     return CaseSource(
         definition=BacktestDefinition(
             horizons=tuple(config.horizons),
+            check_horizons=settings.strategies.check_horizons,
             band_width=config.band_width,
             min_cases=config.min_cases,
             market_threshold=config.market_threshold,

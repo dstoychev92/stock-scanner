@@ -1,6 +1,6 @@
 /** The parts of a written explanation, for the details of a stock and for a check. */
 
-import type { Explanation, Meta, TimingVariant } from "@/api/types"
+import type { Explanation, Meta } from "@/api/types"
 import { Hint } from "@/components/Hint"
 import { RatingChip } from "@/components/RatingChip"
 import { formatAdjustment, formatLocalTime, formatScore } from "@/lib/format"
@@ -88,7 +88,7 @@ export function WrittenBy({
 
 interface NewsAdjustmentProps extends PartProps {
   /** The ratings that are adjusted. */
-  rated: Record<TimingVariant, { timing_only: boolean }>
+  rated: Readonly<Partial<Record<string, { signs_only: boolean }>>>
 }
 
 /** Each buy rating before and after the news; only a sentence if the news changes nothing. */
@@ -111,23 +111,23 @@ export function NewsAdjustment({
     <div className="flex flex-col gap-1">
       <p>{name}</p>
       <ul className="flex flex-col gap-1">
-        {meta.variants.map(({ id, name: variant }) => {
-          const rating = explanation.ratings[id]
-          return (
-            <li key={id} className="flex items-center gap-1.5 tabular-nums">
-              <span>
-                {variant}: base {formatScore(rating.base)}, news{" "}
-                {formatAdjustment(rating.adjustment)}, final
-              </span>
-              <RatingChip
-                label={`${variant}, final`}
-                value={rating.final}
-                color={rating.color}
-                isTimingOnly={rated[id].timing_only}
-              />
-            </li>
-          )
-        })}
+        {explanation.ratings.map((rating) => (
+          <li
+            key={rating.id}
+            className="flex items-center gap-1.5 tabular-nums"
+          >
+            <span>
+              {rating.name}: base {formatScore(rating.base)}, news{" "}
+              {formatAdjustment(rating.adjustment)}, final
+            </span>
+            <RatingChip
+              label={`${rating.name}, final`}
+              value={rating.final}
+              color={rating.color}
+              isSignsOnly={rated[rating.id]?.signs_only}
+            />
+          </li>
+        ))}
       </ul>
       <div>
         <p>{reason}</p>

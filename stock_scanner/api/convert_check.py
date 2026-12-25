@@ -7,7 +7,6 @@ from stock_scanner.api.schemas import (
     CheckNewsOut,
     CheckQualityOut,
     CheckRatingOut,
-    CheckRatingsOut,
     CheckResponse,
     CheckTopicOut,
     EarningsOut,
@@ -34,6 +33,7 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.sample import without_markers
 from stock_scanner.explain.selection import SAMPLE_PROVIDER
 from stock_scanner.rating import rating_color
+from stock_scanner.strategies import rating_name
 
 
 def stored_check_response(
@@ -80,13 +80,19 @@ def check_response(result: CheckResult, settings: Settings) -> CheckResponse:
 
 def _rated(stock: CheckedStock, settings: Settings) -> CheckedStockOut:
     colors = settings.rating.color
-    ratings = {
-        variant: CheckRatingOut(**rating.model_dump(), color=rating_color(rating.buy, colors))
-        for variant, rating in stock.ratings.items()
-    }
+    ratings = [
+        CheckRatingOut(
+            id=name,
+            name=rating_name(name),
+            **rating.model_dump(),
+            color=rating_color(rating.rating, colors),
+        )
+        for name, rating in stock.ratings.items()
+    ]
     level = stock.invalidation
     return CheckedStockOut(
-        ratings=CheckRatingsOut(**ratings),
+        ratings=ratings,
+        best_strategy=stock.best_strategy,
         chance=chance_out(stock.chance),
         signals=stock.signals,
         invalidation=None if level is None else level_response(level.price, level.name),
@@ -97,7 +103,7 @@ def _rated(stock: CheckedStock, settings: Settings) -> CheckedStockOut:
             color=rating_color(stock.quality, colors),
             fetched_at=stock.quality_from,
         ),
-        timing_only_reason=stock.timing_only_reason,
+        no_quality_reason=stock.no_quality_reason,
         earnings=EarningsOut(
             date=stock.earnings, sessions=stock.earnings_sessions, soon=stock.earnings_soon
         ),

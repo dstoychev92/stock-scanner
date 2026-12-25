@@ -126,7 +126,7 @@
     "/api/scan/runs": {
       "get": {
         "summary": "Scan Runs",
-        "description": "Return all stored scans without their stocks, newest first.",
+        "description": "Return the stored scans that can be shown, without their stocks, newest first.",
         "operationId": "scan_runs",
         "responses": {
           "200": {
@@ -819,6 +819,14 @@
     "schemas": {
       "AdjustedRatingOut": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
           "base": {
             "type": "number",
             "title": "Base"
@@ -838,30 +846,15 @@
         },
         "type": "object",
         "required": [
+          "id",
+          "name",
           "base",
           "adjustment",
           "final",
           "color"
         ],
         "title": "AdjustedRatingOut",
-        "description": "A buy rating with the news adjustment. `color` belongs to `final`."
-      },
-      "AdjustedRatingsOut": {
-        "properties": {
-          "all_groups": {
-            "$ref": "#/components/schemas/AdjustedRatingOut"
-          },
-          "best_entry": {
-            "$ref": "#/components/schemas/AdjustedRatingOut"
-          }
-        },
-        "type": "object",
-        "required": [
-          "all_groups",
-          "best_entry"
-        ],
-        "title": "AdjustedRatingsOut",
-        "description": "Both adjusted buy ratings of a stock, by the id of the variant."
+        "description": "A rating with the news adjustment. `color` belongs to `final`."
       },
       "AdjustmentGroupOut": {
         "properties": {
@@ -966,6 +959,19 @@
             "type": "array",
             "title": "Horizons"
           },
+          "check_horizons": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Strategy"
+            },
+            "type": "object",
+            "title": "Check Horizons"
+          },
           "default_horizon": {
             "type": "integer",
             "title": "Default Horizon"
@@ -990,6 +996,7 @@
         "type": "object",
         "required": [
           "horizons",
+          "check_horizons",
           "default_horizon",
           "band_width",
           "min_cases",
@@ -997,7 +1004,7 @@
           "benchmark"
         ],
         "title": "BacktestDefinitionOut",
-        "description": "What a backtest was made with. Horizons are in sessions, `band_width` in points."
+        "description": "What a backtest was made with. Horizons are in sessions, `band_width` in points.\n\n`check_horizons` are those at which the rating of each strategy is checked. For one that is not\nin `horizons` there are only figures of the bands of these strategies and of the references."
       },
       "BacktestResponse": {
         "properties": {
@@ -1080,7 +1087,7 @@
           "checks"
         ],
         "title": "BacktestResponse",
-        "description": "A stored backtest. `too_few_cases` is shown in place of missing figures.\n\n`checks` holds every variant, horizon and regime; `notes` belong to every display."
+        "description": "A stored backtest. `too_few_cases` is shown in place of missing figures.\n\n`checks` holds every strategy at its check horizons and every regime; `notes` belong to\nevery display."
       },
       "BandMeasure": {
         "type": "string",
@@ -1256,7 +1263,7 @@
         "title": "BaseRateRecordOut",
         "description": "The base rate alone for one horizon. `missing` is set if none is scored."
       },
-      "BuyRatingInfo": {
+      "BestStrategyInfo": {
         "properties": {
           "name": {
             "type": "string",
@@ -1266,43 +1273,73 @@
             "type": "string",
             "title": "Description"
           },
-          "timing_weight": {
-            "type": "number",
-            "title": "Timing Weight"
-          },
-          "quality_weight": {
-            "type": "number",
-            "title": "Quality Weight"
-          },
-          "change": {
+          "none": {
             "type": "string",
-            "title": "Change"
-          },
-          "timing_only": {
-            "$ref": "#/components/schemas/DescribedName"
-          },
-          "all_timing_only": {
-            "type": "string",
-            "title": "All Timing Only"
-          },
-          "check_scope": {
-            "type": "string",
-            "title": "Check Scope"
+            "title": "None"
           }
         },
         "type": "object",
         "required": [
           "name",
           "description",
-          "timing_weight",
-          "quality_weight",
-          "change",
-          "timing_only",
-          "all_timing_only",
-          "check_scope"
+          "none"
         ],
-        "title": "BuyRatingInfo",
-        "description": "What a buy rating is made of.\n\nThe weights are shares of 1. `change` explains its change, `timing_only` the mark of a\nstock without a quality rating, `all_timing_only` that of a scan without any.\n`check_scope` says what the check of a rating covers."
+        "title": "BestStrategyInfo",
+        "description": "The strategy that fits a stock best; `none` is for a stock that none fits."
+      },
+      "BestStrategyOut": {
+        "properties": {
+          "strategy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Strategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "rating",
+          "color",
+          "rank",
+          "position"
+        ],
+        "title": "BestStrategyOut",
+        "description": "The strategy that fits a stock best, with its rating; both and `color` null if none does.\n\n`rank` and `position` are those in the order by the best strategy, which every stock has."
       },
       "CalibrationBandOut": {
         "properties": {
@@ -2400,49 +2437,42 @@
       },
       "CheckRatingOut": {
         "properties": {
-          "timing": {
-            "type": "number",
-            "title": "Timing"
+          "id": {
+            "type": "string",
+            "title": "Id"
           },
-          "buy": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "rating": {
             "type": "number",
-            "title": "Buy"
+            "title": "Rating"
           },
           "color": {
             "type": "string",
             "title": "Color"
           },
-          "timing_only": {
+          "signs": {
+            "type": "number",
+            "title": "Signs"
+          },
+          "signs_only": {
             "type": "boolean",
-            "title": "Timing Only"
+            "title": "Signs Only"
           }
         },
         "type": "object",
         "required": [
-          "timing",
-          "buy",
+          "id",
+          "name",
+          "rating",
           "color",
-          "timing_only"
+          "signs",
+          "signs_only"
         ],
         "title": "CheckRatingOut",
-        "description": "A buy rating without a news adjustment, and its timing part. `color` belongs to `buy`."
-      },
-      "CheckRatingsOut": {
-        "properties": {
-          "all_groups": {
-            "$ref": "#/components/schemas/CheckRatingOut"
-          },
-          "best_entry": {
-            "$ref": "#/components/schemas/CheckRatingOut"
-          }
-        },
-        "type": "object",
-        "required": [
-          "all_groups",
-          "best_entry"
-        ],
-        "title": "CheckRatingsOut",
-        "description": "Both ratings of a checked stock, by the id of the variant."
+        "description": "A rating without a news adjustment, and its part from the price signals."
       },
       "CheckRequest": {
         "properties": {
@@ -2672,7 +2702,21 @@
       "CheckedStockOut": {
         "properties": {
           "ratings": {
-            "$ref": "#/components/schemas/CheckRatingsOut"
+            "items": {
+              "$ref": "#/components/schemas/CheckRatingOut"
+            },
+            "type": "array",
+            "title": "Ratings"
+          },
+          "best_strategy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Strategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "chance": {
             "anyOf": [
@@ -2711,7 +2755,7 @@
               }
             ]
           },
-          "timing_only_reason": {
+          "no_quality_reason": {
             "anyOf": [
               {
                 "type": "string"
@@ -2720,7 +2764,7 @@
                 "type": "null"
               }
             ],
-            "title": "Timing Only Reason"
+            "title": "No Quality Reason"
           },
           "earnings": {
             "$ref": "#/components/schemas/EarningsOut"
@@ -2729,15 +2773,16 @@
         "type": "object",
         "required": [
           "ratings",
+          "best_strategy",
           "chance",
           "signals",
           "invalidation",
           "quality",
-          "timing_only_reason",
+          "no_quality_reason",
           "earnings"
         ],
         "title": "CheckedStockOut",
-        "description": "The rating of a checked stock and what belongs to it, as in `ScanRowOut`."
+        "description": "The ratings of a checked stock and what belongs to them, as in `ScanRowOut`.\n\n`best_strategy` is null if none fits, and in checks from before the strategies."
       },
       "CompanyFactOut": {
         "properties": {
@@ -2995,6 +3040,75 @@
         "title": "CompanyStatusResponse",
         "description": "What is stored about the companies of the preset.\n\n`due` counts the stocks whose figures are missing or old enough to be downloaded again.\n`oldest` and `newest` are download times. `notice` says in words what is missing and\nwhat the next scan will do about it; null if nothing is."
       },
+      "ComponentInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "weight": {
+            "type": "number",
+            "title": "Weight"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ComponentMode"
+          },
+          "signals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "id",
+          "weight",
+          "mode",
+          "signals"
+        ],
+        "title": "ComponentInfo",
+        "description": "One part of the signs in a strategy rating.\n\nIts score is 100 as soon as one of the `signals` is active (`any`), or the share of them that\nis active (`share`). `weight` is its share in the signs part; the weights add up to 1."
+      },
+      "ComponentMode": {
+        "type": "string",
+        "enum": [
+          "any",
+          "share"
+        ],
+        "title": "ComponentMode",
+        "description": "How the signals of a component become its score from 0 to 100."
+      },
+      "ComponentScoreOut": {
+        "properties": {
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "points": {
+            "type": "number",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score",
+          "points"
+        ],
+        "title": "ComponentScoreOut",
+        "description": "The score of a component, 0 to 100, and the points that it adds to the rating."
+      },
       "DayGroup": {
         "type": "string",
         "enum": [
@@ -3104,33 +3218,6 @@
         ],
         "title": "EarningsOut",
         "description": "The next earnings report after the scan date; `date` is null if none is known.\n\n`sessions` counts from the scan date: 1 is the next session. `soon` is the earnings flag."
-      },
-      "EntryScoreInfo": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "groups": {
-            "items": {
-              "$ref": "#/components/schemas/SignalGroup"
-            },
-            "type": "array",
-            "title": "Groups"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "groups"
-        ],
-        "title": "EntryScoreInfo",
-        "description": "The extra group score that is the highest score of `groups`."
       },
       "ErrorResponse": {
         "properties": {
@@ -3398,7 +3485,11 @@
             "$ref": "#/components/schemas/NewsAdjustmentOut"
           },
           "ratings": {
-            "$ref": "#/components/schemas/AdjustedRatingsOut"
+            "items": {
+              "$ref": "#/components/schemas/AdjustedRatingOut"
+            },
+            "type": "array",
+            "title": "Ratings"
           }
         },
         "type": "object",
@@ -4014,18 +4105,21 @@
             "title": "Close"
           },
           "ratings": {
+            "items": {
+              "$ref": "#/components/schemas/LoggedRatingOut"
+            },
+            "type": "array",
+            "title": "Ratings"
+          },
+          "best_strategy": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/LoggedRatingsOut"
+                "$ref": "#/components/schemas/Strategy"
               },
               {
                 "type": "null"
               }
             ]
-          },
-          "timing_only": {
-            "type": "boolean",
-            "title": "Timing Only"
           },
           "adjustment": {
             "anyOf": [
@@ -4090,7 +4184,7 @@
           "source",
           "close",
           "ratings",
-          "timing_only",
+          "best_strategy",
           "adjustment",
           "not_rated",
           "signals",
@@ -4099,7 +4193,7 @@
           "outcomes"
         ],
         "title": "HistoryEntryOut",
-        "description": "What was known and said about a stock at one time.\n\n`group` says whether it was a top stock. `ratings` is null if it was not rated, for the\nreasons in `not_rated`. `adjustment` is null without an explanation; then `no_outlook`\nsays so for a rated stock."
+        "description": "What was known and said about a stock at one time.\n\n`group` says whether it was a top stock. `ratings` is empty if it was not rated, for the\nreasons in `not_rated`. `best_strategy` is null if none fitted, and in entries from before the\nstrategies. `adjustment` is null without an explanation; then `no_outlook`\nsays so for a rated stock."
       },
       "HorizonChanceOut": {
         "properties": {
@@ -4363,6 +4457,17 @@
         "title": "LevelsOut",
         "description": "The price levels known on the last bar."
       },
+      "ListOrder": {
+        "type": "string",
+        "enum": [
+          "best",
+          "short_term",
+          "medium_term",
+          "long_term"
+        ],
+        "title": "ListOrder",
+        "description": "What a list of rated stocks can be ordered by, the highest rating first."
+      },
       "LogSource": {
         "type": "string",
         "enum": [
@@ -4537,6 +4642,14 @@
       },
       "LoggedRatingOut": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
           "base": {
             "type": "number",
             "title": "Base"
@@ -4548,33 +4661,23 @@
           "color": {
             "type": "string",
             "title": "Color"
+          },
+          "signs_only": {
+            "type": "boolean",
+            "title": "Signs Only"
           }
         },
         "type": "object",
         "required": [
+          "id",
+          "name",
           "base",
           "final",
-          "color"
+          "color",
+          "signs_only"
         ],
         "title": "LoggedRatingOut",
-        "description": "A buy rating before and after the news adjustment. `color` belongs to `final`."
-      },
-      "LoggedRatingsOut": {
-        "properties": {
-          "all_groups": {
-            "$ref": "#/components/schemas/LoggedRatingOut"
-          },
-          "best_entry": {
-            "$ref": "#/components/schemas/LoggedRatingOut"
-          }
-        },
-        "type": "object",
-        "required": [
-          "all_groups",
-          "best_entry"
-        ],
-        "title": "LoggedRatingsOut",
-        "description": "Both logged buy ratings of a stock, by the id of the variant."
+        "description": "A logged rating without and with the news adjustment. `color` belongs to `final`."
       },
       "MarketOut": {
         "properties": {
@@ -4683,21 +4786,31 @@
             "type": "string",
             "title": "Disclaimer"
           },
-          "variants": {
+          "strategies": {
             "items": {
-              "$ref": "#/components/schemas/VariantInfo"
+              "$ref": "#/components/schemas/StrategyInfo"
             },
             "type": "array",
-            "title": "Variants"
+            "title": "Strategies"
           },
-          "default_variant": {
-            "$ref": "#/components/schemas/TimingVariant"
+          "best_strategy": {
+            "$ref": "#/components/schemas/BestStrategyInfo"
+          },
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/OrderInfo"
+            },
+            "type": "array",
+            "title": "Orders"
+          },
+          "default_order": {
+            "$ref": "#/components/schemas/ListOrder"
+          },
+          "rating": {
+            "$ref": "#/components/schemas/RatingInfo"
           },
           "chance": {
             "$ref": "#/components/schemas/ChanceInfo"
-          },
-          "buy_rating": {
-            "$ref": "#/components/schemas/BuyRatingInfo"
           },
           "quality": {
             "$ref": "#/components/schemas/DescribedName"
@@ -4747,9 +4860,6 @@
             "type": "array",
             "title": "Signal Groups"
           },
-          "entry_score": {
-            "$ref": "#/components/schemas/EntryScoreInfo"
-          },
           "signals": {
             "items": {
               "$ref": "#/components/schemas/SignalInfo"
@@ -4796,10 +4906,12 @@
         "type": "object",
         "required": [
           "disclaimer",
-          "variants",
-          "default_variant",
+          "strategies",
+          "best_strategy",
+          "orders",
+          "default_order",
+          "rating",
           "chance",
-          "buy_rating",
           "quality",
           "company_figures",
           "figure_scopes",
@@ -4811,7 +4923,6 @@
           "news",
           "news_shown",
           "signal_groups",
-          "entry_score",
           "signals",
           "details",
           "exclusion_reasons",
@@ -4964,7 +5075,7 @@
           "source"
         ],
         "title": "NewsAdjustmentOut",
-        "description": "The points that the news adds to both buy ratings; `source` is null for 0 points."
+        "description": "The points that the news adds to every rating; `source` is null for 0 points."
       },
       "NewsClaimOut": {
         "properties": {
@@ -5126,6 +5237,29 @@
         ],
         "title": "NotCountedOut",
         "description": "Why an outlook does not count for an AI model: a short mark and a sentence."
+      },
+      "OrderInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ListOrder"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "id"
+        ],
+        "title": "OrderInfo",
+        "description": "What the list of stocks can be ordered by: the best strategy, or one of them."
       },
       "OutlookComparisonOut": {
         "properties": {
@@ -5390,12 +5524,16 @@
       },
       "RatingCheckOut": {
         "properties": {
-          "variant": {
-            "$ref": "#/components/schemas/TimingVariant"
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
           },
           "horizon": {
             "type": "integer",
             "title": "Horizon"
+          },
+          "is_main": {
+            "type": "boolean",
+            "title": "Is Main"
           },
           "regime": {
             "$ref": "#/components/schemas/Regime"
@@ -5421,8 +5559,9 @@
         },
         "type": "object",
         "required": [
-          "variant",
+          "strategy",
           "horizon",
+          "is_main",
           "regime",
           "outcome",
           "label",
@@ -5430,12 +5569,17 @@
           "validations"
         ],
         "title": "RatingCheckOut",
-        "description": "Whether the backtest confirms a rating, by all measures together."
+        "description": "Whether the backtest confirms the rating of a strategy, by all measures together.\n\n`is_main` marks the horizon whose result stands beside the rating."
       },
       "RatingCorrelationOut": {
         "properties": {
-          "variant": {
-            "$ref": "#/components/schemas/TimingVariant"
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
           },
           "cases": {
             "type": "integer",
@@ -5470,14 +5614,58 @@
         },
         "type": "object",
         "required": [
-          "variant",
+          "id",
+          "name",
           "cases",
           "base",
           "final",
           "enough_cases"
         ],
         "title": "RatingCorrelationOut",
-        "description": "The rank correlation of the return with a buy rating before and after the news.\n\nFrom -1 to 1; null with too few cases to compute it."
+        "description": "The rank correlation of the return with a rating before and after the news.\n\nFrom -1 to 1; null with too few cases to compute it."
+      },
+      "RatingInfo": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "parts": {
+            "type": "string",
+            "title": "Parts"
+          },
+          "signs": {
+            "type": "string",
+            "title": "Signs"
+          },
+          "change": {
+            "type": "string",
+            "title": "Change"
+          },
+          "signs_only": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "all_signs_only": {
+            "type": "string",
+            "title": "All Signs Only"
+          },
+          "check_scope": {
+            "type": "string",
+            "title": "Check Scope"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "parts",
+          "signs",
+          "change",
+          "signs_only",
+          "all_signs_only",
+          "check_scope"
+        ],
+        "title": "RatingInfo",
+        "description": "The fixed texts around the strategy ratings.\n\n`description` belongs to every display of them. `signs` names the part from the price signals,\n`change` explains the change of a rating, `signs_only` is the mark of one that lacks company\nquality, `all_signs_only` that of a scan without any. `check_scope` says what the check of a\nrating covers."
       },
       "RatingOut": {
         "properties": {
@@ -5485,23 +5673,27 @@
             "type": "integer",
             "title": "Rank"
           },
-          "timing": {
-            "type": "number",
-            "title": "Timing"
+          "position": {
+            "type": "integer",
+            "title": "Position"
           },
-          "buy": {
+          "rating": {
             "type": "number",
-            "title": "Buy"
+            "title": "Rating"
           },
           "color": {
             "type": "string",
             "title": "Color"
           },
-          "timing_only": {
+          "signs": {
+            "type": "number",
+            "title": "Signs"
+          },
+          "signs_only": {
             "type": "boolean",
-            "title": "Timing Only"
+            "title": "Signs Only"
           },
-          "timing_change": {
+          "signs_change": {
             "anyOf": [
               {
                 "type": "number"
@@ -5510,9 +5702,9 @@
                 "type": "null"
               }
             ],
-            "title": "Timing Change"
+            "title": "Signs Change"
           },
-          "buy_change": {
+          "rating_change": {
             "anyOf": [
               {
                 "type": "number"
@@ -5521,88 +5713,56 @@
                 "type": "null"
               }
             ],
-            "title": "Buy Change"
+            "title": "Rating Change"
           },
-          "contributions": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "number"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Contributions"
-          },
-          "entry_group": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SignalGroup"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "timing_points": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Timing Points"
+          "components": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ComponentScoreOut"
+            },
+            "type": "object",
+            "title": "Components"
           },
           "quality_points": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "number",
             "title": "Quality Points"
           }
         },
         "type": "object",
         "required": [
           "rank",
-          "timing",
-          "buy",
+          "position",
+          "rating",
           "color",
-          "timing_only",
-          "timing_change",
-          "buy_change",
-          "contributions",
-          "entry_group",
-          "timing_points",
+          "signs",
+          "signs_only",
+          "signs_change",
+          "rating_change",
+          "components",
           "quality_points"
         ],
         "title": "RatingOut",
-        "description": "One variant of a stock's rating.\n\n`color` belongs to `buy`, and so does `rank`: 1 is the highest rating of the scan, and\nequal ratings share the better rank. The changes are over the scan's `change_sessions`.\n\n`contributions` are the points that each part adds to `timing`, by the id of a signal\ngroup or of the entry score; null in scans stored before they were recorded.\n`entry_group` is the group that gave the entry score, the first one if several are\nequal; null for a variant without an entry score.\n\n`timing_points` and `quality_points` add up to `buy`. The second is null if the rating is\n`timing_only`, and both are in scans stored before they were recorded."
+        "description": "The rating of a stock for one strategy.\n\n`rank` is 1 for the highest rating of the scan, and equal ratings share the better rank.\n`position` is the place in the list ordered by this rating, which no two stocks share: it also\ndecides between equal ratings. `signs` is the part from the price signals on its own,\n`signs_only` tells that company quality should be in the rating but is missing. The changes are\nover the scan's `change_sessions`. `components` are by the ids in `StrategyInfo`. Their\npoints and `quality_points` add up to `rating`."
       },
       "RatingsOut": {
         "properties": {
-          "all_groups": {
+          "short_term": {
             "$ref": "#/components/schemas/RatingOut"
           },
-          "best_entry": {
+          "medium_term": {
+            "$ref": "#/components/schemas/RatingOut"
+          },
+          "long_term": {
             "$ref": "#/components/schemas/RatingOut"
           }
         },
         "type": "object",
         "required": [
-          "all_groups",
-          "best_entry"
+          "short_term",
+          "medium_term",
+          "long_term"
         ],
         "title": "RatingsOut",
-        "description": "Both ratings of a stock, by the id of the variant."
+        "description": "The ratings of a stock, by the id of the strategy."
       },
       "ReactionMoveOut": {
         "properties": {
@@ -5836,13 +5996,17 @@
             "type": "integer",
             "title": "Change Sessions"
           },
-          "timing_only": {
-            "type": "boolean",
-            "title": "Timing Only"
+          "min_rating": {
+            "type": "number",
+            "title": "Min Rating"
           },
-          "timing_only_count": {
+          "signs_only": {
+            "type": "boolean",
+            "title": "Signs Only"
+          },
+          "signs_only_count": {
             "type": "integer",
-            "title": "Timing Only Count"
+            "title": "Signs Only Count"
           },
           "market": {
             "$ref": "#/components/schemas/MarketOut"
@@ -5879,15 +6043,16 @@
           "preset",
           "counts",
           "change_sessions",
-          "timing_only",
-          "timing_only_count",
+          "min_rating",
+          "signs_only",
+          "signs_only_count",
           "market",
           "market_regime",
           "rows",
           "excluded"
         ],
         "title": "ScanResponse",
-        "description": "A stored scan. `rows` are sorted by the default rating, highest first.\n\n`market_regime` is the backtest's regime that the scan date belongs to; null if the\nmarket conditions are unknown. `timing_only` tells that no stock has a quality rating,\n`timing_only_count` how many have none."
+        "description": "A stored scan. `rows` are in the default order.\n\n`market_regime` is the backtest's regime that the scan date belongs to; null if the\nmarket conditions are unknown. `signs_only` tells that the ratings of all stocks lack company\nquality, `signs_only_count` of how many they do. `min_rating` is the rating from which on a\nstrategy fitted a stock."
       },
       "ScanRowOut": {
         "properties": {
@@ -5906,6 +6071,9 @@
           "close": {
             "type": "number",
             "title": "Close"
+          },
+          "best": {
+            "$ref": "#/components/schemas/BestStrategyOut"
           },
           "ratings": {
             "$ref": "#/components/schemas/RatingsOut"
@@ -5965,7 +6133,7 @@
               }
             ]
           },
-          "timing_only_reason": {
+          "no_quality_reason": {
             "anyOf": [
               {
                 "type": "string"
@@ -5974,7 +6142,7 @@
                 "type": "null"
               }
             ],
-            "title": "Timing Only Reason"
+            "title": "No Quality Reason"
           },
           "earnings": {
             "anyOf": [
@@ -6013,19 +6181,20 @@
           "name",
           "sector",
           "close",
+          "best",
           "ratings",
           "group_scores",
           "signals",
           "details",
           "backtest_subjects",
           "quality",
-          "timing_only_reason",
+          "no_quality_reason",
           "earnings",
           "invalidation",
           "explanation"
         ],
         "title": "ScanRowOut",
-        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each timing rating, then its active signals. `quality` is null without\nusable company figures, `earnings` in scans stored before it was recorded.\n`timing_only_reason` is a sentence for stocks without a quality rating, else null.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for."
+        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nthe band of its signs for each strategy, then its active signals. `quality` is null without\nusable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,\nelse null.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for."
       },
       "ScanRunOut": {
         "properties": {
@@ -6433,7 +6602,7 @@
           "benchmark_mean_return"
         ],
         "title": "StatisticOut",
-        "description": "The figures of one subject; returns, drops and shares are fractions.\n\nAll figures are null without enough cases. `mean_over_baseline` is against the\nbaseline of the same horizon and regime. The comparisons with the benchmark are null\nfor the benchmark itself, and in backtests stored before they were recorded."
+        "description": "The figures of one subject; returns, drops and shares are fractions.\n\nAll figures are null without enough cases. `mean_over_baseline` is against the\nbaseline of the same horizon and regime. The comparisons with the benchmark are null\nfor the benchmark itself."
       },
       "StockChanceResponse": {
         "properties": {
@@ -6593,6 +6762,65 @@
         "title": "StoredCheckResponse",
         "description": "The newest stored check of a stock. Without one, `empty` says so."
       },
+      "Strategy": {
+        "type": "string",
+        "enum": [
+          "short_term",
+          "medium_term",
+          "long_term"
+        ],
+        "title": "Strategy",
+        "description": "The kinds of trades that a stock is rated for, the shortest first."
+      },
+      "StrategyInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "holding_time": {
+            "type": "string",
+            "title": "Holding Time"
+          },
+          "quality_weight": {
+            "type": "number",
+            "title": "Quality Weight"
+          },
+          "check_horizons": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Check Horizons"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentInfo"
+            },
+            "type": "array",
+            "title": "Components"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "id",
+          "holding_time",
+          "quality_weight",
+          "check_horizons",
+          "components"
+        ],
+        "title": "StrategyInfo",
+        "description": "A strategy and how it is rated.\n\n`quality_weight` is the share of company quality in the rating. The backtest checks the rating\nat the `check_horizons`, in sessions; the first one gives the mark beside a rating."
+      },
       "SubjectInfo": {
         "properties": {
           "kind": {
@@ -6617,10 +6845,10 @@
             ],
             "title": "Signal"
           },
-          "variant": {
+          "strategy": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/TimingVariant"
+                "$ref": "#/components/schemas/Strategy"
               },
               {
                 "type": "null"
@@ -6634,10 +6862,10 @@
           "key",
           "name",
           "signal",
-          "variant"
+          "strategy"
         ],
         "title": "SubjectInfo",
-        "description": "Something the backtest has statistics for.\n\n`signal` is the id of the signal and `variant` the rating of a band; null for others."
+        "description": "Something the backtest has statistics for.\n\n`signal` is the id of the signal and `strategy` that of a rating band; null for others."
       },
       "SubjectKind": {
         "type": "string",
@@ -6707,15 +6935,6 @@
         ],
         "title": "TimeSpanInfo",
         "description": "A time span of the chance of gain; `horizon` is its length in sessions."
-      },
-      "TimingVariant": {
-        "type": "string",
-        "enum": [
-          "all_groups",
-          "best_entry"
-        ],
-        "title": "TimingVariant",
-        "description": "The two ways to combine the signal groups."
       },
       "TrackRecordResponse": {
         "properties": {
@@ -6931,29 +7150,6 @@
         ],
         "title": "ValidationOut",
         "description": "The rank correlation of the rating bands with one measure, from -1 to 1."
-      },
-      "VariantInfo": {
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/TimingVariant"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "description"
-        ],
-        "title": "VariantInfo",
-        "description": "One of the two ratings."
       },
       "Verdict": {
         "type": "string",

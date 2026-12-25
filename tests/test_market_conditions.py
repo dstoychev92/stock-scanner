@@ -10,7 +10,7 @@ import pytest
 from stock_scanner.config import Settings
 from stock_scanner.market_conditions import COMPONENTS, market_conditions, market_day
 from stock_scanner.prices.store import PriceStore
-from stock_scanner.rating import group_scores, timing_ratings
+from stock_scanner.rating import signs_ratings
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from tests.helpers import bars_from_closes, tune
 from tests.test_universe_signals import random_bars
@@ -212,14 +212,13 @@ def test_no_look_ahead(settings: Settings) -> None:
         past = {ticker: raw.loc[:last] for ticker, raw in bars.items()}
         signals = compute_universe_signals(past, benchmark.loc[:last], settings)
         market = market_conditions(signals, benchmark.loc[:last], vix.loc[:last], settings)
-        weights = settings.rating.group_weights
-        return market, timing_ratings(group_scores(signals.active), signals.eligible, weights)
+        return market, signs_ratings(signals.active, signals.eligible, settings.strategies)
 
     full_market, full_ratings = compute(700)
     assert full_market["score"].nunique() > 50
     for end in [*range(260, 700, 40), 401, 501]:
         market, ratings = compute(end)
         pd.testing.assert_series_equal(market.iloc[-1], full_market.iloc[end - 1])
-        for variant, frame in ratings.items():
-            assert full_ratings[variant].notna().any(axis=None)
-            pd.testing.assert_series_equal(frame.iloc[-1], full_ratings[variant].iloc[end - 1])
+        for strategy, frame in ratings.items():
+            assert full_ratings[strategy].notna().any(axis=None)
+            pd.testing.assert_series_equal(frame.iloc[-1], full_ratings[strategy].iloc[end - 1])

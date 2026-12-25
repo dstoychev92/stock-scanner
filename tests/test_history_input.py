@@ -41,9 +41,10 @@ def test_an_entry_in_the_document(small_scan: SmallScan, settings: Settings) -> 
     assert shown == {
         "scan_date": "2024-05-15",
         "close": 123.46,
-        "buy_ratings": [
-            {"rating": "All groups", "base": 50.0, "news_adjustment": -10, "final": 40.0},
-            {"rating": "Best entry", "base": 60.0, "news_adjustment": -10, "final": 50.0},
+        "ratings": [
+            {"rating": "Short-term", "base": 50.0, "news_adjustment": -10, "final": 40.0},
+            {"rating": "Medium-term", "base": 60.0, "news_adjustment": -10, "final": 50.0},
+            {"rating": "Long-term", "base": 70.0, "news_adjustment": -10, "final": 60.0},
         ],
         "not_rated_because": [],
         "active_signals": ["T1", "V1"],
@@ -81,7 +82,7 @@ def test_only_earlier_dates_limited_and_newest_first(
         assert [entry["scan_date"] for entry in shown] == [
             str(days_before(count)) for count in (1, 3, 5, 7, 9)
         ]
-        assert shown[0]["buy_ratings"][0]["base"] == 70.0
+        assert shown[0]["ratings"][0]["base"] == 70.0
 
         # Logging the day itself, or a later one, changes nothing in its document.
         store.add_entries([log_entry(), log_entry(day=DAY + timedelta(days=3))])
@@ -106,7 +107,7 @@ def test_samples_are_marked(small_scan: SmallScan, settings: Settings, tmp_path:
         missing, marked = history_of(small_scan, settings, store)[0]
     assert marked["assessment"]["is_sample"] is True
     assert marked["assessment"]["outcome"] is None
-    assert (missing["assessment"], missing["buy_ratings"]) == (None, [])
+    assert (missing["assessment"], missing["ratings"]) == (None, [])
     assert missing["not_rated_because"] == ["Not among the scanned stocks"]
     assert '"is_sample" is true' in system_prompt(settings)
 

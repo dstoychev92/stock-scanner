@@ -114,7 +114,7 @@ BASE_RATE_FORECAST_TEXT = (
 )
 ADJUSTMENT_GROUP_NAMES = {-1: "Below zero", 0: "Zero", 1: "Above zero"}
 CORRELATION_TEXT = (
-    "The rank correlation of the return with the buy rating before and after the news adjustment. "
+    "The rank correlation of the return with the rating before and after the news adjustment. "
     "+1 means that higher ratings always did better. The adjustments helped if the final rating "
     "has the higher one."
 )

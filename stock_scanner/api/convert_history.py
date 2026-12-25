@@ -1,7 +1,6 @@
 """Turns the history log and the track record into the JSON shapes."""
 
 from collections.abc import Sequence
-from dataclasses import asdict
 
 from stock_scanner.api.convert import log_source_response, outlook_response
 from stock_scanner.api.convert_figures import (
@@ -21,7 +20,6 @@ from stock_scanner.api.schemas import (
     LoggedOutlookOut,
     LoggedOutlooksResponse,
     LoggedRatingOut,
-    LoggedRatingsOut,
     ModelRecordOut,
     NotCountedOut,
     OutlookComparisonOut,
@@ -44,6 +42,8 @@ from stock_scanner.history.texts import (
 )
 from stock_scanner.history.timeline import HorizonOutcome, PastAssessment
 from stock_scanner.rating import rating_color
+from stock_scanner.strategies import rating_name
+from stock_scanner.track_record.figures import RatingCorrelation
 from stock_scanner.track_record.outlooks import LoggedOutlook, NotCounted
 from stock_scanner.track_record.record import AdjustmentRecord, ModelRecord, TrackRecord
 from stock_scanner.track_record.texts import (
@@ -163,7 +163,7 @@ def _adjustment(record: AdjustmentRecord, settings: Settings) -> AdjustmentRecor
             )
             for group in record.groups
         ],
-        correlations=[RatingCorrelationOut(**asdict(entry)) for entry in record.correlations],
+        correlations=[_correlation(entry) for entry in record.correlations],
         correlation_text=CORRELATION_TEXT,
         missing=missing_response(record.counts, "news adjustments by AI models", settings),
     )
@@ -230,16 +230,30 @@ def stock_history_response(
     )
 
 
+def _correlation(entry: RatingCorrelation) -> RatingCorrelationOut:
+    return RatingCorrelationOut(
+        id=entry.rating,
+        name=rating_name(entry.rating),
+        cases=entry.cases,
+        base=entry.base,
+        final=entry.final,
+        enough_cases=entry.enough_cases,
+    )
+
+
 def _entry(past: PastAssessment, settings: Settings) -> HistoryEntryOut:
     entry = past.entry
-    ratings = {
-        variant: LoggedRatingOut(
+    ratings = [
+        LoggedRatingOut(
+            id=name,
+            name=rating_name(name),
             base=rating.base,
             final=rating.final,
             color=rating_color(rating.final, settings.rating.color),
+            signs_only=rating.signs_only,
         )
-        for variant, rating in entry.ratings.items()
-    }
+        for name, rating in entry.ratings.items()
+    ]
     return HistoryEntryOut(
         id=entry.id,
         scan_date=entry.scan_date,
@@ -247,8 +261,8 @@ def _entry(past: PastAssessment, settings: Settings) -> HistoryEntryOut:
         group=group_text(entry),
         source=log_source_response(entry.source),
         close=entry.close,
-        ratings=LoggedRatingsOut(**ratings) if ratings else None,
-        timing_only=entry.timing_only,
+        ratings=ratings,
+        best_strategy=entry.best_strategy,
         adjustment=entry.adjustment,
         not_rated=[exclusion_text(reason) for reason in entry.exclusion_reasons],
         signals=list(entry.signals),

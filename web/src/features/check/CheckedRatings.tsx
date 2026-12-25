@@ -14,36 +14,54 @@ interface CheckedRatingsProps {
 export function CheckedRatings({ rated, meta }: CheckedRatingsProps) {
   const { quality } = rated
   const active = meta.signals.filter(({ id }) => rated.signals.includes(id))
+  const best = meta.strategies.find(({ id }) => id === rated.best_strategy)
+  // A check from before the strategies has retired ratings and says nothing about them.
+  const isByStrategy = meta.strategies.every(({ id }) =>
+    rated.ratings.some((rating) => rating.id === id)
+  )
   return (
     <>
       <section aria-label="Ratings" className="flex flex-col gap-1.5">
         <h3 className="font-semibold">
-          <Hint text={meta.buy_rating.description}>{meta.buy_rating.name}</Hint>
+          <Hint text={meta.rating.description}>Ratings</Hint>
         </h3>
+        {isByStrategy && (
+          <p>
+            <Hint text={meta.best_strategy.description}>
+              {meta.best_strategy.name}
+            </Hint>
+            : {best?.name ?? meta.best_strategy.none}
+          </p>
+        )}
         <ul className="flex flex-col gap-1 tabular-nums">
-          {meta.variants.map(({ id, name, description }) => {
-            const rating = rated.ratings[id]
+          {rated.ratings.map((rating) => {
+            const { id, name } = rating
+            const strategy = meta.strategies.find((entry) => entry.id === id)
             return (
               <li key={id} className="flex items-center gap-2">
-                <span className="w-19 shrink-0">
-                  <Hint text={description}>{name}</Hint>
+                <span className="min-w-22 shrink-0 whitespace-nowrap">
+                  {strategy ? (
+                    <Hint text={strategy.description}>{name}</Hint>
+                  ) : (
+                    name
+                  )}
                 </span>
                 <RatingChip
                   label={name}
-                  value={rating.buy}
+                  value={rating.rating}
                   color={rating.color}
-                  isTimingOnly={rating.timing_only}
+                  isSignsOnly={rating.signs_only}
                 />
                 <span>
-                  {formatPoints(rating.buy)}, with a timing of{" "}
-                  {formatPoints(rating.timing)}
+                  {formatPoints(rating.rating)}, with signs of{" "}
+                  {formatPoints(rating.signs)}
                 </span>
               </li>
             )
           })}
           {quality?.rating != null && (
             <li className="flex items-center gap-2">
-              <span className="w-19 shrink-0">
+              <span className="w-22 shrink-0">
                 <Hint text={meta.quality.description}>{meta.quality.name}</Hint>
               </span>
               <RatingChip
@@ -60,8 +78,8 @@ export function CheckedRatings({ rated, meta }: CheckedRatingsProps) {
             </li>
           )}
         </ul>
-        {rated.timing_only_reason !== null && (
-          <p>No quality rating. {rated.timing_only_reason}</p>
+        {rated.no_quality_reason !== null && (
+          <p>No quality rating. {rated.no_quality_reason}</p>
         )}
       </section>
       <section aria-label="Active signals" className="flex flex-col gap-1">

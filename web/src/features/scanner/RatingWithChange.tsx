@@ -11,38 +11,37 @@ interface RatingWithChangeProps {
   /** The sessions that the change is over. */
   sessions: number
   meta: Meta
-  /** Why the rating is timing-only, if it is. */
-  timingOnlyReason: string | null
+  /** Why there is no quality rating; null if there is one. */
+  noQualityReason: string | null
 }
 
-/** A buy rating on its chip, and how much it changed lately. */
+/** A rating on its chip, and how much it changed lately. */
 export function RatingWithChange({
   label,
   rating,
   sessions,
   meta,
-  timingOnlyReason,
+  noQualityReason,
 }: RatingWithChangeProps) {
   const change =
-    rating.buy_change === null ? UNKNOWN : formatChange(rating.buy_change)
+    rating.rating_change === null ? UNKNOWN : formatChange(rating.rating_change)
   const text = `change over ${sessions} sessions: ${change}`
   const chip = (
     <RatingChip
       label={label}
-      value={rating.buy}
+      value={rating.rating}
       color={rating.color}
-      isTimingOnly={rating.timing_only}
+      isSignsOnly={rating.signs_only}
     />
   )
   return (
     <span className="inline-flex items-center gap-1.5">
-      {rating.timing_only ? (
+      {rating.signs_only ? (
         <RowHint
           className="inline-flex"
           text={
             <span>
-              <strong>{meta.buy_rating.timing_only.name}.</strong>{" "}
-              {timingOnlyReason}
+              <strong>{meta.rating.signs_only.name}.</strong> {noQualityReason}
             </span>
           }
         >
@@ -57,7 +56,7 @@ export function RatingWithChange({
         title={text}
         className="w-9 text-right text-xs text-muted-foreground tabular-nums"
       >
-        {formatChange(rating.buy_change)}
+        {formatChange(rating.rating_change)}
       </span>
     </span>
   )

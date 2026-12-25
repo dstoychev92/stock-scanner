@@ -54,8 +54,8 @@ export function CompanyQuality({
           <p>{explanation.company_quality}</p>
         </ExplainedText>
       )}
-      {row.timing_only_reason !== null && (
-        <p>No quality rating. {row.timing_only_reason}</p>
+      {row.no_quality_reason !== null && (
+        <p>No quality rating. {row.no_quality_reason}</p>
       )}
       {quality && <Figures quality={quality} sector={row.sector} meta={meta} />}
     </section>

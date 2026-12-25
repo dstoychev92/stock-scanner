@@ -18,16 +18,16 @@ from stock_scanner.chance.horizons import TimeSpan
 from stock_scanner.check.result import CheckOrigin, CheckState
 from stock_scanner.company.figures import FigureScope, FigureUnit
 from stock_scanner.company.summary import FactKind
-from stock_scanner.config import ChartInterval, ChartRangeId
+from stock_scanner.config import ChartInterval, ChartRangeId, ComponentMode
 from stock_scanner.explain.explanation import ExplanationState
 from stock_scanner.explain.schema import Direction
 from stock_scanner.history.entry import LogSource
 from stock_scanner.jobs import JobState
 from stock_scanner.market_conditions import FigureKind
 from stock_scanner.pipeline import JobPhase
-from stock_scanner.rating import TimingVariant
 from stock_scanner.signals.definitions import SignalGroup
 from stock_scanner.signals.engine import DetailKind
+from stock_scanner.strategies import ListOrder, Strategy
 from stock_scanner.track_record.outlooks import NotCounted, OutlookState
 
 
@@ -54,27 +54,11 @@ class NamedItem(BaseModel):
     name: str
 
 
-class VariantInfo(BaseModel):
-    """One of the two ratings."""
-
-    id: TimingVariant
-    name: str
-    description: str
-
-
 class SignalGroupInfo(BaseModel):
     """A signal group. The `group_scores` of a stock use its id."""
 
     id: SignalGroup
     name: str
-
-
-class EntryScoreInfo(BaseModel):
-    """The extra group score that is the highest score of `groups`."""
-
-    id: str
-    name: str
-    groups: list[SignalGroup]
 
 
 class SignalInfo(BaseModel):
@@ -121,19 +105,60 @@ class FlagInfo(DescribedName):
     id: str
 
 
-class BuyRatingInfo(DescribedName):
-    """What a buy rating is made of.
+class ComponentInfo(DescribedName):
+    """One part of the signs in a strategy rating.
 
-    The weights are shares of 1. `change` explains its change, `timing_only` the mark of a
-    stock without a quality rating, `all_timing_only` that of a scan without any.
-    `check_scope` says what the check of a rating covers.
+    Its score is 100 as soon as one of the `signals` is active (`any`), or the share of them that
+    is active (`share`). `weight` is its share in the signs part; the weights add up to 1.
     """
 
-    timing_weight: float
+    id: str
+    weight: float
+    mode: ComponentMode
+    signals: list[str]
+
+
+class StrategyInfo(DescribedName):
+    """A strategy and how it is rated.
+
+    `quality_weight` is the share of company quality in the rating. The backtest checks the rating
+    at the `check_horizons`, in sessions; the first one gives the mark beside a rating.
+    """
+
+    id: Strategy
+    holding_time: str
     quality_weight: float
+    check_horizons: list[int]
+    components: list[ComponentInfo]
+
+
+class OrderInfo(DescribedName):
+    """What the list of stocks can be ordered by: the best strategy, or one of them."""
+
+    id: ListOrder
+
+
+class BestStrategyInfo(DescribedName):
+    """The strategy that fits a stock best; `none` is for a stock that none fits."""
+
+    none: str
+
+
+class RatingInfo(BaseModel):
+    """The fixed texts around the strategy ratings.
+
+    `description` belongs to every display of them. `signs` names the part from the price signals,
+    `change` explains the change of a rating, `signs_only` is the mark of one that lacks company
+    quality, `all_signs_only` that of a scan without any. `check_scope` says what the check of a
+    rating covers.
+    """
+
+    description: str
+    parts: str
+    signs: str
     change: str
-    timing_only: DescribedName
-    all_timing_only: str
+    signs_only: DescribedName
+    all_signs_only: str
     check_scope: str
 
 
@@ -245,10 +270,12 @@ class MetaResponse(BaseModel):
     """Names and descriptions for everything the other endpoints refer to by id."""
 
     disclaimer: str
-    variants: list[VariantInfo]
-    default_variant: TimingVariant
+    strategies: list[StrategyInfo]
+    best_strategy: BestStrategyInfo
+    orders: list[OrderInfo]
+    default_order: ListOrder
+    rating: RatingInfo
     chance: ChanceInfo
-    buy_rating: BuyRatingInfo
     quality: DescribedName
     company_figures: list[CompanyFigureInfo]
     figure_scopes: list[NamedItem]
@@ -260,7 +287,6 @@ class MetaResponse(BaseModel):
     news: str
     news_shown: int
     signal_groups: list[SignalGroupInfo]
-    entry_score: EntryScoreInfo
     signals: list[SignalInfo]
     details: list[DetailInfo]
     exclusion_reasons: list[NamedItem]
@@ -282,18 +308,23 @@ class SubjectRef(BaseModel):
 class SubjectInfo(SubjectRef):
     """Something the backtest has statistics for.
 
-    `signal` is the id of the signal and `variant` the rating of a band; null for others.
+    `signal` is the id of the signal and `strategy` that of a rating band; null for others.
     """
 
     name: str
     signal: str | None
-    variant: TimingVariant | None
+    strategy: Strategy | None
 
 
 class BacktestDefinitionOut(BaseModel):
-    """What a backtest was made with. Horizons are in sessions, `band_width` in points."""
+    """What a backtest was made with. Horizons are in sessions, `band_width` in points.
+
+    `check_horizons` are those at which the rating of each strategy is checked. For one that is not
+    in `horizons` there are only figures of the bands of these strategies and of the references.
+    """
 
     horizons: list[int]
+    check_horizons: dict[Strategy, list[int]]
     default_horizon: int
     band_width: int
     min_cases: int
@@ -321,7 +352,7 @@ class StatisticOut(BaseModel):
 
     All figures are null without enough cases. `mean_over_baseline` is against the
     baseline of the same horizon and regime. The comparisons with the benchmark are null
-    for the benchmark itself, and in backtests stored before they were recorded.
+    for the benchmark itself.
     """
 
     subject: SubjectRef
@@ -350,10 +381,14 @@ class ValidationOut(BaseModel):
 
 
 class RatingCheckOut(BaseModel):
-    """Whether the backtest confirms a rating, by all measures together."""
+    """Whether the backtest confirms the rating of a strategy, by all measures together.
 
-    variant: TimingVariant
+    `is_main` marks the horizon whose result stands beside the rating.
+    """
+
+    strategy: Strategy
     horizon: int
+    is_main: bool
     regime: Regime
     outcome: CheckOutcome
     label: str
@@ -364,7 +399,8 @@ class RatingCheckOut(BaseModel):
 class BacktestResponse(BaseModel):
     """A stored backtest. `too_few_cases` is shown in place of missing figures.
 
-    `checks` holds every variant, horizon and regime; `notes` belong to every display.
+    `checks` holds every strategy at its check horizons and every regime; `notes` belong to
+    every display.
     """
 
     as_of: date
@@ -407,33 +443,34 @@ class MarketOut(BaseModel):
     text: str
 
 
+class ComponentScoreOut(BaseModel):
+    """The score of a component, 0 to 100, and the points that it adds to the rating."""
+
+    score: float
+    points: float
+
+
 class RatingOut(BaseModel):
-    """One variant of a stock's rating.
+    """The rating of a stock for one strategy.
 
-    `color` belongs to `buy`, and so does `rank`: 1 is the highest rating of the scan, and
-    equal ratings share the better rank. The changes are over the scan's `change_sessions`.
-
-    `contributions` are the points that each part adds to `timing`, by the id of a signal
-    group or of the entry score; null in scans stored before they were recorded.
-    `entry_group` is the group that gave the entry score, the first one if several are
-    equal; null for a variant without an entry score.
-
-    `timing_points` and `quality_points` add up to `buy`. The second is null if the rating is
-    `timing_only`, and both are in scans stored before they were recorded.
+    `rank` is 1 for the highest rating of the scan, and equal ratings share the better rank.
+    `position` is the place in the list ordered by this rating, which no two stocks share: it also
+    decides between equal ratings. `signs` is the part from the price signals on its own,
+    `signs_only` tells that company quality should be in the rating but is missing. The changes are
+    over the scan's `change_sessions`. `components` are by the ids in `StrategyInfo`. Their
+    points and `quality_points` add up to `rating`.
     """
 
     rank: int
-
-    timing: float
-    buy: float
+    position: int
+    rating: float
     color: str
-    timing_only: bool
-    timing_change: float | None
-    buy_change: float | None
-    contributions: dict[str, float] | None
-    entry_group: SignalGroup | None
-    timing_points: float | None
-    quality_points: float | None
+    signs: float
+    signs_only: bool
+    signs_change: float | None
+    rating_change: float | None
+    components: dict[str, ComponentScoreOut]
+    quality_points: float
 
 
 class FigureScoreOut(BaseModel):
@@ -528,19 +565,33 @@ class ChanceOut(BaseModel):
 
 
 class RatingsOut(BaseModel):
-    """Both ratings of a stock, by the id of the variant."""
+    """The ratings of a stock, by the id of the strategy."""
 
-    all_groups: RatingOut
-    best_entry: RatingOut
+    short_term: RatingOut
+    medium_term: RatingOut
+    long_term: RatingOut
+
+
+class BestStrategyOut(BaseModel):
+    """The strategy that fits a stock best, with its rating; both and `color` null if none does.
+
+    `rank` and `position` are those in the order by the best strategy, which every stock has.
+    """
+
+    strategy: Strategy | None
+    rating: float | None
+    color: str | None
+    rank: int
+    position: int
 
 
 class ScanRowOut(BaseModel):
     """A rated stock. `close` is the price at which it really traded.
 
     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
-    its band in each timing rating, then its active signals. `quality` is null without
-    usable company figures, `earnings` in scans stored before it was recorded.
-    `timing_only_reason` is a sentence for stocks without a quality rating, else null.
+    the band of its signs for each strategy, then its active signals. `quality` is null without
+    usable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,
+    else null.
     `invalidation` is null without a support below the close, `explanation` if none was ever
     asked for.
     """
@@ -549,13 +600,14 @@ class ScanRowOut(BaseModel):
     name: str
     sector: str
     close: float
+    best: BestStrategyOut
     ratings: RatingsOut
     group_scores: dict[str, float | None]
     signals: list[str]
     details: dict[str, float | bool | None]
     backtest_subjects: list[SubjectRef]
     quality: QualityOut | None
-    timing_only_reason: str | None
+    no_quality_reason: str | None
     earnings: EarningsOut | None
     invalidation: InvalidationLevelOut | None
     explanation: ExplanationSummaryOut | None
@@ -572,11 +624,12 @@ class ExcludedStockOut(BaseModel):
 
 
 class ScanResponse(BaseModel):
-    """A stored scan. `rows` are sorted by the default rating, highest first.
+    """A stored scan. `rows` are in the default order.
 
     `market_regime` is the backtest's regime that the scan date belongs to; null if the
-    market conditions are unknown. `timing_only` tells that no stock has a quality rating,
-    `timing_only_count` how many have none.
+    market conditions are unknown. `signs_only` tells that the ratings of all stocks lack company
+    quality, `signs_only_count` of how many they do. `min_rating` is the rating from which on a
+    strategy fitted a stock.
     """
 
     scan_date: date
@@ -584,8 +637,9 @@ class ScanResponse(BaseModel):
     preset: str
     counts: ScanCountsOut
     change_sessions: int
-    timing_only: bool
-    timing_only_count: int
+    min_rating: float
+    signs_only: bool
+    signs_only_count: int
     market: MarketOut
     market_regime: Regime | None
     rows: list[ScanRowOut]
@@ -679,7 +733,7 @@ class ExplainedNewsOut(BaseModel):
 
 
 class NewsAdjustmentOut(BaseModel):
-    """The points that the news adds to both buy ratings; `source` is null for 0 points."""
+    """The points that the news adds to every rating; `source` is null for 0 points."""
 
     points: int
     reason: str
@@ -725,20 +779,23 @@ class ExplainedInvalidationOut(BaseModel):
     level: InvalidationLevelOut | None
 
 
-class AdjustedRatingOut(BaseModel):
-    """A buy rating with the news adjustment. `color` belongs to `final`."""
+class NamedRating(BaseModel):
+    """A rating in a stored text or log entry.
+
+    `id` is a strategy or, in old records, a rating that is retired; its `name` then says so.
+    """
+
+    id: str
+    name: str
+
+
+class AdjustedRatingOut(NamedRating):
+    """A rating with the news adjustment. `color` belongs to `final`."""
 
     base: float
     adjustment: int
     final: float
     color: str
-
-
-class AdjustedRatingsOut(BaseModel):
-    """Both adjusted buy ratings of a stock, by the id of the variant."""
-
-    all_groups: AdjustedRatingOut
-    best_entry: AdjustedRatingOut
 
 
 class ExplanationOut(BaseModel):
@@ -764,7 +821,7 @@ class ExplanationOut(BaseModel):
     invalidation: ExplainedInvalidationOut
     news: ExplainedNewsOut
     news_adjustment: NewsAdjustmentOut
-    ratings: AdjustedRatingsOut
+    ratings: list[AdjustedRatingOut]
 
 
 class LogSourceOut(BaseModel):
@@ -819,20 +876,13 @@ class LatestPriceOut(BaseModel):
     change: float | None
 
 
-class CheckRatingOut(BaseModel):
-    """A buy rating without a news adjustment, and its timing part. `color` belongs to `buy`."""
+class CheckRatingOut(NamedRating):
+    """A rating without a news adjustment, and its part from the price signals."""
 
-    timing: float
-    buy: float
+    rating: float
     color: str
-    timing_only: bool
-
-
-class CheckRatingsOut(BaseModel):
-    """Both ratings of a checked stock, by the id of the variant."""
-
-    all_groups: CheckRatingOut
-    best_entry: CheckRatingOut
+    signs: float
+    signs_only: bool
 
 
 class CheckQualityOut(BaseModel):
@@ -844,14 +894,18 @@ class CheckQualityOut(BaseModel):
 
 
 class CheckedStockOut(BaseModel):
-    """The rating of a checked stock and what belongs to it, as in `ScanRowOut`."""
+    """The ratings of a checked stock and what belongs to them, as in `ScanRowOut`.
 
-    ratings: CheckRatingsOut
+    `best_strategy` is null if none fits, and in checks from before the strategies.
+    """
+
+    ratings: list[CheckRatingOut]
+    best_strategy: Strategy | None
     chance: ChanceOut | None
     signals: list[str]
     invalidation: InvalidationLevelOut | None
     quality: CheckQualityOut | None
-    timing_only_reason: str | None
+    no_quality_reason: str | None
     earnings: EarningsOut
 
 
@@ -1077,13 +1131,12 @@ class AdjustmentGroupOut(BaseModel):
     enough_cases: bool
 
 
-class RatingCorrelationOut(BaseModel):
-    """The rank correlation of the return with a buy rating before and after the news.
+class RatingCorrelationOut(NamedRating):
+    """The rank correlation of the return with a rating before and after the news.
 
     From -1 to 1; null with too few cases to compute it.
     """
 
-    variant: TimingVariant
     cases: int
     base: float | None
     final: float | None
@@ -1176,19 +1229,13 @@ class LoggedOutlooksResponse(BaseModel):
     empty: str | None
 
 
-class LoggedRatingOut(BaseModel):
-    """A buy rating before and after the news adjustment. `color` belongs to `final`."""
+class LoggedRatingOut(NamedRating):
+    """A logged rating without and with the news adjustment. `color` belongs to `final`."""
 
     base: float
     final: float
     color: str
-
-
-class LoggedRatingsOut(BaseModel):
-    """Both logged buy ratings of a stock, by the id of the variant."""
-
-    all_groups: LoggedRatingOut
-    best_entry: LoggedRatingOut
+    signs_only: bool
 
 
 class HorizonOutcomeOut(BaseModel):
@@ -1208,8 +1255,9 @@ class HorizonOutcomeOut(BaseModel):
 class HistoryEntryOut(BaseModel):
     """What was known and said about a stock at one time.
 
-    `group` says whether it was a top stock. `ratings` is null if it was not rated, for the
-    reasons in `not_rated`. `adjustment` is null without an explanation; then `no_outlook`
+    `group` says whether it was a top stock. `ratings` is empty if it was not rated, for the
+    reasons in `not_rated`. `best_strategy` is null if none fitted, and in entries from before the
+    strategies. `adjustment` is null without an explanation; then `no_outlook`
     says so for a rated stock.
     """
 
@@ -1219,8 +1267,8 @@ class HistoryEntryOut(BaseModel):
     group: str
     source: LogSourceOut
     close: float | None
-    ratings: LoggedRatingsOut | None
-    timing_only: bool
+    ratings: list[LoggedRatingOut]
+    best_strategy: Strategy | None
     adjustment: int | None
     not_rated: list[str]
     signals: list[str]

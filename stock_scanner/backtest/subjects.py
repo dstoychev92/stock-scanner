@@ -8,8 +8,9 @@ import numpy as np
 import pandas as pd
 
 from stock_scanner.numeric import without_rounding_errors
-from stock_scanner.rating import MAX_RATING, TimingVariant
+from stock_scanner.rating import MAX_RATING
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
+from stock_scanner.strategies import Strategy
 
 NO_SUBJECT = -1
 
@@ -32,7 +33,7 @@ class Subject:
     """Something the backtest has statistics for.
 
     `key` tells the subjects of a kind apart: the signal id, the groups of a combination
-    (`group_key`), or the variant and lower limit of a rating band (`band_key`).
+    (`group_key`), or the strategy and lower limit of a rating band (`band_key`).
     """
 
     kind: SubjectKind
@@ -84,14 +85,14 @@ def group_subjects() -> list[Subject]:
     ]
 
 
-def band_key(variant: TimingVariant, lower: int) -> str:
+def band_key(strategy: Strategy, lower: int) -> str:
     """Return the key of the rating band that starts at `lower`."""
-    return f"{variant}:{lower}"
+    return f"{strategy}:{lower}"
 
 
-def band_variant(key: str) -> TimingVariant:
-    """Return the variant of the rating band with a key made by `band_key`."""
-    return TimingVariant(key.rpartition(":")[0])
+def band_strategy(key: str) -> Strategy:
+    """Return the strategy of the rating band with a key made by `band_key`."""
+    return Strategy(key.rpartition(":")[0])
 
 
 def band_limits(key: str, width: int) -> tuple[int, int]:
@@ -100,10 +101,10 @@ def band_limits(key: str, width: int) -> tuple[int, int]:
     return lower, lower + width
 
 
-def band_subjects(variant: TimingVariant, width: int) -> list[Subject]:
-    """Return the rating bands of one variant, the lowest first."""
+def band_subjects(strategy: Strategy, width: int) -> list[Subject]:
+    """Return the rating bands of one strategy, the lowest first."""
     return [
-        Subject(SubjectKind.BAND, band_key(variant, lower))
+        Subject(SubjectKind.BAND, band_key(strategy, lower))
         for lower in range(0, int(MAX_RATING), width)
     ]
 
@@ -134,13 +135,13 @@ def group_partition(groups: Mapping[SignalGroup, pd.DataFrame]) -> Partition:
     return Partition(group_subjects(), codes)
 
 
-def band_partition(variant: TimingVariant, rating: pd.DataFrame, width: int) -> Partition:
-    """Return the rating bands of one variant.
+def band_partition(strategy: Strategy, signs: pd.DataFrame, width: int) -> Partition:
+    """Return the bands of the signs part of one strategy rating.
 
     A band contains its lower limit but not its upper one; 100 is in the last band.
     """
-    subjects = band_subjects(variant, width)
-    return Partition(subjects, _band_positions(rating.to_numpy(), width, len(subjects)))
+    subjects = band_subjects(strategy, width)
+    return Partition(subjects, _band_positions(signs.to_numpy(), width, len(subjects)))
 
 
 def _band_positions(ratings: np.ndarray, width: int, count: int) -> np.ndarray:
@@ -153,7 +154,7 @@ def _band_positions(ratings: np.ndarray, width: int, count: int) -> np.ndarray:
 
 def stock_subjects(
     group_scores: Mapping[str, float],
-    timing: Mapping[TimingVariant, float],
+    signs: Mapping[Strategy, float],
     signals: Iterable[str],
     band_width: int,
 ) -> list[Subject]:
@@ -161,8 +162,8 @@ def stock_subjects(
 
     Args:
         group_scores: Score per signal group; a score above zero means that a signal is
-            active. Other names in it are ignored.
-        timing: The timing rating of each variant.
+            active.
+        signs: The signs part of the rating of each strategy.
         signals: Ids of the active signals.
         band_width: Points per rating band.
 
@@ -171,7 +172,7 @@ def stock_subjects(
     """
     groups = {group for group in SignalGroup if group_scores[group] > 0}
     subjects = [Subject(SubjectKind.GROUPS, group_key(groups))]
-    for variant, rating in timing.items():
-        bands = band_subjects(variant, band_width)
+    for strategy, rating in signs.items():
+        bands = band_subjects(strategy, band_width)
         subjects.append(bands[_band_positions(np.array([rating]), band_width, len(bands))[0]])
     return subjects + [Subject(SubjectKind.SIGNAL, signal) for signal in signals]

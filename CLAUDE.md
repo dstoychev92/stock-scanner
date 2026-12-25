@@ -112,17 +112,15 @@ uv run python -m stock_scanner.cli scan run           # the daily pipeline: pric
     --no-explain                # write no explanations
 uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table
     --top N                     # number of stocks
-    --sort best_entry           # or all_groups (the default)
+    --sort best                 # by the best strategy (the default), or short_term, medium_term, long_term
     --date YYYY-MM-DD           # the newest scan of that date
 uv run python -m stock_scanner.cli backtest run       # backtest the cached prices and store it, no scan
     --preset NAME               # another preset than the configured one
 uv run python -m stock_scanner.cli backtest show      # the latest stored backtest as a table
-    --kind signals              # or groups (combinations) or ratings (bands, with both validation numbers)
-    --horizon 20                # sessions after the day of the signal: 5, 20 or 60
+    --kind signals              # or groups (combinations) or ratings (bands of the strategies, with both validation numbers)
+    --horizon 20                # sessions after the day of the signal: 5, 20 or 60, for ratings also 252; without it ratings are shown at the horizons of each strategy
     --regime all                # or market_high, market_low: days by market conditions
     --date YYYY-MM-DD           # the newest backtest as of that date
-uv run python -m stock_scanner.cli backtest weights   # test other group weights on later years; changes and stores nothing
-    --preset NAME               # another preset than the configured one
 
 uv run python -m stock_scanner.cli chance fit         # fit and check the model of the chance of gain on the cached prices and store it, about a minute
     --preset NAME               # another preset than the configured one
@@ -231,8 +229,14 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   universe, for every day of the history, and the names of the values behind
   them (`details`). No look-ahead: a value on a day uses
   only bars up to that day; `tests/test_universe_signals.py` checks it.
-- `stock_scanner/rating.py`: group scores, both timing ratings and what each part
-  adds to them, the buy rating and its colour.
+- `stock_scanner/strategies.py`: the registry of the strategies (short-, medium-, long-term), of
+  their components and of the orders of the list: names and descriptions. The weights, signals and
+  horizons are in `[strategies]` of the settings. Also the names of the ratings retired on
+  2026-12-25 ("All groups", "Best entry"), which old records still hold.
+- `stock_scanner/rating.py`: group scores, the component scores and the signs part of the strategy
+  ratings, a rating with company quality and the points of each part, the best strategy, the
+  colour. A rating is a checklist of good signs, not a chance. Its definitions were fixed before
+  their first backtest; do not tune them to its result.
 - `stock_scanner/company/provider.py`: the interface of the company data source, its
   data types and its kinds of errors.
 - `stock_scanner/company/finnhub_provider.py`: the only code that talks to Finnhub.
@@ -245,8 +249,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/company/refresh.py`: the rules of a refresh, `refresh_stale`, which figures and
   profiles share. Decides which figures are old, downloads and
   stores them; when a run gives up.
-- `stock_scanner/company/enrich.py`: the top stocks of both ratings, and their earnings
-  dates and news.
+- `stock_scanner/company/enrich.py`: the top stocks of every strategy without duplicates,
+  and their earnings dates and news.
 - `stock_scanner/company/profile_provider.py`: the interface of the source of company profiles
   (description, sector, industry, country, employees, market value, website).
 - `stock_scanner/company/yahoo_profile.py`: Yahoo adapter for profiles.
@@ -261,8 +265,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   the flag `EARN`.
 - `stock_scanner/company/texts.py`: the notices about missing figures and profiles and failed
   downloads.
-- `stock_scanner/texts.py`: what the screens say about buy ratings, quality, the flag
-  and news.
+- `stock_scanner/texts.py`: what the screens say about ratings, quality, the flag
+  and news, and about a scan or backtest from before the strategies.
 - `stock_scanner/quality.py`: figures as ranks among companies, and the quality
   rating; no rating with fewer figures than `min_figures`.
 - `stock_scanner/market_conditions.py`: the market conditions number, and the
@@ -279,22 +283,22 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   `selection.py` the model that the settings choose, `cost.py`, `run.py` writes, reuses and
   stops at the cost limit, `report.py`, `texts.py`.
 - `stock_scanner/analysis.py`: loads a preset once and computes signals, group
-  scores, timing ratings and market conditions for every date; finds the scan
+  scores, the signs part of the strategy ratings and market conditions for every date; finds the scan
   date. The scan and the backtest both read its result and recompute nothing.
-- `stock_scanner/scan.py`: `run_scan` rates the timing of an analysed preset on the scan
-  date, `rate_scan` combines it with company quality and can be repeated without prices; the
-  exclusion reasons; the order and ranks of the rated stocks. Downloads and
+- `stock_scanner/scan.py`: `run_scan` takes the signs of an analysed preset on the scan
+  date, `rate_scan` combines them with company quality and can be repeated without prices; the
+  exclusion reasons; the best strategy, the order and the ranks in each of the four orders. `sort_rows` is
+  the only rule for the order of stocks, also between equal ratings. Downloads and
   stores nothing.
 - `stock_scanner/backtest/`: what happened after past signals. `outcomes.py`
   forward returns and largest drops, `subjects.py` what is reported on and which
   stock-days belong to it (also those of one stock today), `regimes.py` which
   market regime a day belongs to, `cases.py` the cases of an analysis and the
-  statistics of chosen ones (shared by the backtest and the weight study),
+  statistics of chosen ones,
   `validation.py` whether higher rating bands did better, `stats.py` the figures of a set of cases, `result.py` the result
   with the comparison with the baseline and the correlation of the rating bands,
-  `run.py` puts it together, `weight_fit.py` the fixed procedures that derive
-  weights from past cases, `weight_study.py` fits them before a split date, judges
-  them after it and walks forward by year (it reports only),
+  `run.py` puts it together (each strategy is checked at its own `check_horizons`; one that is not
+  in `[backtest] horizons` has figures for the bands of these strategies only),
   `texts.py` names, sentences and the notes that every
   display must show. Figures whose `enough_cases` is false are stored, but a display must
   not show them.
@@ -333,10 +337,11 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/jobs.py`: runs the pipeline in a worker thread, one at a time,
   with its status.
 - `stock_scanner/storage/sqlite.py`: opens and migrates a database file.
-  Connections belong to one thread: open them where they are used.
+  Connections belong to one thread: open them where they are used. One thread at a time migrates.
 - `stock_scanner/storage/app_store.py`: stored scans and backtests,
   `data/app.sqlite`. A change to its tables is a new step at the end of the
-  migration list.
+  migration list. Scans and backtests from before the strategies stay in the file unchanged, but
+  are never loaded: `no_scan_text` and `no_backtest_text` say so.
 - `stock_scanner/storage/company_store.py`: company snapshots, failed downloads,
   earnings dates and news, in the same file and with the same migration list.
   Append-only: the provider has no history of its figures, so this is the record.
@@ -373,12 +378,13 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   (shared by `history show` and the web API), `status.py`, `texts.py`.
 - `stock_scanner/storage/history_store.py`: log entries and outcomes, in `data/app.sqlite`.
   In an entry of a check on demand (`source`), `explanation_id` is the id of the check.
+  An entry from before the strategies is read with its retired ratings.
   The database itself refuses every change and deletion (triggers). What becomes known
   later goes into the outcomes, never into the log.
 - `stock_scanner/track_record/`: how good the outlooks were, as pure functions on
   entries and outcomes. `cases.py` which outlooks count (samples never do for a model;
   the first of a day by a model counts), `figures.py` hit rate, calibration, Brier
-  score, news adjustment, `outlooks.py` how each logged outlook ended and why it does not
+  score, news adjustment per rating (retired ones too), `outlooks.py` how each logged outlook ended and why it does not
   count, `record.py` puts it together, `texts.py` names and the notes
   that every display must show. Unlike in the backtest, figures with `enough_cases`
   false are shown, with their number and marked.
@@ -404,7 +410,8 @@ In `web/src/`:
   1280 px on: the market sentence gives way first, then the scan time while a scan runs.
   `CheckBox.tsx` is its box for any ticker.
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
-  selection) and the form of it in the URL, `filterStocks.ts` applies the filters. `StockBrowser.tsx` puts the page
+  selection) and the form of it in the URL, `filterStocks.ts` applies the filters and knows the
+  rank and the position of a stock in each order. `StockBrowser.tsx` puts the page
   together: `Toolbar.tsx`, `ExclusionCounts.tsx`, `StockTable.tsx` (the virtualised table under
   `RatedTable.tsx` and `ExcludedTable.tsx`, whose rows end with `MoreButton.tsx`; its click
   reaches the row, which opens the details), `DetailsPanel.tsx` (the frame),
@@ -412,7 +419,8 @@ In `web/src/`:
   rated stock and `ExcludedDetails.tsx` for one without a rating. Three short sections come first:
   `CompanySection.tsx`, then why it is rated so and the outlook, both in `AssessmentSections.tsx`.
   Below them are `SimilarCases.tsx` for the backtest of the
-  stock's groups, rating bands and signals, `BuyRatings.tsx`, `CompanyQuality.tsx`,
+  stock's groups, rating bands and signals, `StrategyRatings.tsx` (the best
+  strategy, and the three ratings as the sums of their parts), `CompanyQuality.tsx`,
   `EarningsSection.tsx` and `NewsSection.tsx`. `RowHint.tsx` is a hint in a table row.
   The newest written text of a stock is loaded once, in `StockDetails.tsx`.
   `AssessmentSections.tsx` shows it with its dates, or why there is none; opening the details never
@@ -433,7 +441,7 @@ In `web/src/`:
   formats them. `BacktestTables.tsx` puts the page together: `StatisticsTable.tsx`
   with `DifferenceBar.tsx`, `RatingCheckSummary.tsx` and the notes (part of
   every display of the figures). `RatingCheckMark.tsx` says beside a rating whether
-  the backtest confirms it.
+  the backtest confirms it at the first horizon of its strategy (`is_main`).
 - `features/trackRecord/`: the Track record page. `view.ts` is its state (model, horizon) and
   the form of it in the URL. `TrackRecordSections.tsx` puts the page together:
   `SideBySideTable.tsx` (a model beside the base rate) under `Forecasts.tsx`, with

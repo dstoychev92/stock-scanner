@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 
+from pydantic import AliasChoices, Field
+
 from stock_scanner.chance.score import StockChance
 from stock_scanner.check.reaction import Reaction
 from stock_scanner.explain.explanation import Explanation, NewsSource, Record
@@ -71,11 +73,14 @@ class CheckedNews(Record):
 
 
 class CheckedRating(Record):
-    """One variant of the rating, without a news adjustment."""
+    """One rating, without a news adjustment.
 
-    timing: float
-    buy: float
-    timing_only: bool
+    In a check stored before the strategies the parts have the names of the two ratings of then.
+    """
+
+    signs: float = Field(validation_alias=AliasChoices("signs", "timing"))
+    rating: float = Field(validation_alias=AliasChoices("rating", "buy"))
+    signs_only: bool = Field(validation_alias=AliasChoices("signs_only", "timing_only"))
 
 
 class CheckedLevel(Record):
@@ -90,13 +95,15 @@ class CheckedStock(Record):
     """The rating of the stock on the as-of date and what belongs to it.
 
     Attributes:
-        ratings: The ratings by variant (`TimingVariant`).
-        group_scores: Score per signal group, and `entry`.
+        ratings: The ratings by strategy; in checks stored before the strategies by the id of a
+            retired rating (`RETIRED_RATINGS`).
+        best_strategy: The strategy that fits it best; None if none does, and in such old checks.
+        group_scores: Score per signal group.
         signals: Ids of the active signals.
         invalidation: The invalidation level; None if there is none.
         quality: The quality rating; None without one.
         quality_from: When the company figures were downloaded; None without usable ones.
-        timing_only_reason: Why there is no quality rating; None if there is one.
+        no_quality_reason: Why there is no quality rating; None if there is one.
         earnings: Date of the next report; None if none is known.
         earnings_sessions: Sessions to it from the as-of date.
         earnings_soon: The flag `EARN`.
@@ -105,12 +112,15 @@ class CheckedStock(Record):
     """
 
     ratings: dict[str, CheckedRating]
+    best_strategy: str | None = None
     group_scores: dict[str, float]
     signals: list[str]
     invalidation: CheckedLevel | None
     quality: float | None
     quality_from: datetime | None
-    timing_only_reason: str | None
+    no_quality_reason: str | None = Field(
+        validation_alias=AliasChoices("no_quality_reason", "timing_only_reason")
+    )
     earnings: date | None
     earnings_sessions: int | None
     earnings_soon: bool

@@ -1,8 +1,8 @@
 """One analysis of the universe, shared by everything that needs it.
 
-It loads the cached bars once and computes signals, group scores, timing ratings and
-market conditions for the whole history. The scan reads one day of it, the backtest all
-days, so both see exactly the same values. It downloads nothing and stores nothing.
+It loads the cached bars once and computes signals, group scores, the signs part of the
+strategy ratings and market conditions for the whole history. The scan reads one day of it, the
+backtest all days, so both see exactly the same values. It downloads nothing and stores nothing.
 """
 
 from collections import Counter
@@ -16,13 +16,14 @@ import pandas as pd
 from stock_scanner.config import Settings
 from stock_scanner.market_conditions import market_conditions
 from stock_scanner.prices.store import PriceStore
-from stock_scanner.rating import TimingVariant, group_scores, timing_ratings
+from stock_scanner.rating import group_scores, signs_ratings
 from stock_scanner.signals.definitions import SignalGroup
 from stock_scanner.signals.engine import (
     UniverseSignals,
     compute_universe_signals,
     eligible_returns,
 )
+from stock_scanner.strategies import Strategy
 from stock_scanner.universe import UNIVERSE_DIR, preset_members
 
 
@@ -42,7 +43,8 @@ class PriceAnalysis:
         benchmark_bars: Bars of the benchmark in the same form.
         signals: All signals; its `latest_details` are those of `as_of`.
         groups: Score per signal group, dates x tickers.
-        timing: Both timing ratings, dates x tickers; NaN where a stock is not eligible.
+        signs: The signs part of every strategy rating, dates x tickers; NaN where a stock is not
+            eligible.
     """
 
     preset: str
@@ -52,7 +54,7 @@ class PriceAnalysis:
     benchmark_bars: pd.DataFrame
     signals: UniverseSignals
     groups: Mapping[SignalGroup, pd.DataFrame]
-    timing: Mapping[TimingVariant, pd.DataFrame]
+    signs: Mapping[Strategy, pd.DataFrame]
 
 
 @dataclass(frozen=True)
@@ -131,7 +133,7 @@ def analyse_bars(
         benchmark_bars=benchmark_bars,
         signals=signals,
         groups=groups,
-        timing=timing_ratings(groups, signals.eligible, settings.rating.group_weights),
+        signs=signs_ratings(signals.active, signals.eligible, settings.strategies),
         conditions=market_conditions(signals, benchmark_bars, volatility_bars, settings),
     )
 
@@ -181,7 +183,7 @@ def analyse_stock(
         benchmark_bars=benchmark_bars,
         signals=signals,
         groups=groups,
-        timing=timing_ratings(groups, signals.eligible, settings.rating.group_weights),
+        signs=signs_ratings(signals.active, signals.eligible, settings.strategies),
     )
 
 

@@ -16,7 +16,8 @@ export function ScannerPage() {
   }
   if (isNotFound(scan.error)) {
     return (
-      <Message title="No scan yet">
+      <Message title="No scan to show">
+        <p>{scan.error?.message}</p>
         <p className="text-muted-foreground">
           A scan downloads the missing prices and rates every stock. The first
           one downloads ten years of prices and can take several minutes.

@@ -18,6 +18,7 @@ from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import run_pipeline
 from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.texts import NO_SCAN_TEXT
 from stock_scanner.track_record.texts import TRACK_RECORD_NOTES
 from tests.helpers import FRIDAY, FakeProvider, bars_from_closes, scan_bars, tune
 from tests.history_helpers import log_entry, outcome, written
@@ -154,7 +155,7 @@ def app(small: Settings, monkeypatch: pytest.MonkeyPatch) -> Settings:
 
 def test_commands_without_anything(app: Settings, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["history", "log"]) == 1
-    assert "No stored scan to log" in capsys.readouterr().out
+    assert NO_SCAN_TEXT in capsys.readouterr().out
     assert cli.main(["history", "show", "--tickers", "AAA"]) == 1
     assert "AAA: nothing is logged" in capsys.readouterr().out
     assert cli.main(["history", "status"]) == 0
@@ -219,7 +220,8 @@ def test_show_the_entries_of_a_stock(app: Settings, capsys: pytest.CaptureFixtur
         "2024-06-14  tracked, no close",
         "Not rated: Not among the scanned stocks",
         "2024-06-07  top stock, close 100.00, logged 2024-06-07 23:00 UTC",
-        "Buy rating, All groups: base 50.0, news -10, final 40.0",
+        "Short-term: base 50.0, news -10, final 40.0",
+        "Strategy: Long-term",
         "Active signals: T1 V1",
         "Outlook by m-dated: 80% that the close in 20 sessions is above today's close.",
         "Base rate: 55.0% of 412 cases",
@@ -262,7 +264,7 @@ def test_show_the_track_record(
     assert "Zero 2 +1.00% 50.00%" in lines
     assert "Above zero 1 +2.00% 100.00% too few to judge by (fewer than 2 cases)" in lines
     assert "Below zero 0 - - too few to judge by (fewer than 2 cases)" in lines
-    assert "All groups 3 unknown +0.00" in lines
+    assert "Short-term 3 unknown +0.00" in lines
     for note in TRACK_RECORD_NOTES:
         assert note in output
 

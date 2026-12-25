@@ -17,6 +17,7 @@ from stock_scanner.jobs import JobPhase, JobState, PipelineJob
 from stock_scanner.pipeline import run_pipeline
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
+from stock_scanner.texts import NO_SCAN_TEXT
 from tests.company_helpers import NOW, SOUND, FakeCompanyProvider, news_item
 from tests.explain_helpers import USAGE, FakeModel, answer_with
 from tests.helpers import FRIDAY, FakeProvider, scan_bars, tune
@@ -58,9 +59,9 @@ def test_explanations_come_last_and_use_the_final_scan(small: Settings, tmp_path
         record = store.newest_explanation(row.ticker, result.scan.scan_date)
     assert record is not None
     assert record.explanation is not None
-    # The first scan had no quality, so its buy ratings were different ones.
+    # The first scan had no quality, so its ratings were different ones.
     assert {name: rating.base for name, rating in record.explanation.ratings.items()} == {
-        str(variant): rating.buy for variant, rating in row.ratings.items()
+        strategy: rating.rating for strategy, rating in row.ratings.items()
     }
 
 
@@ -227,7 +228,7 @@ def test_run_without_a_key_scan_or_backtest(
 ) -> None:
     monkeypatch.setattr(cli, "load_settings", lambda: small)
     assert cli.main(["explain", "run"]) == 1
-    assert "No stored scan" in capsys.readouterr().out
+    assert NO_SCAN_TEXT in capsys.readouterr().out
     assert cli.main(["explain", "show", "--tickers", "AAA"]) == 1
     capsys.readouterr()
     for provider, code, text in (

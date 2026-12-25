@@ -13,8 +13,8 @@ from stock_scanner.explain.base_rate import base_rate
 from stock_scanner.explain.inputs import StockInput, build_input
 from stock_scanner.explain.schema import Direction
 from stock_scanner.explain.texts import BASE_RATE_NOTE, STATISTIC_FIELDS, STATISTICS_LAYOUT_TEXT
-from stock_scanner.rating import TimingVariant
 from stock_scanner.scan import ScanResult
+from stock_scanner.strategies import STRATEGIES, Strategy
 from tests.company_helpers import news_item
 from tests.explain_helpers import with_share
 from tests.helpers import tune
@@ -61,8 +61,16 @@ def test_document_of_a_stock(small_scan: SmallScan, settings: Settings) -> None:
     assert document["scan_date"] == "2024-06-14"
     assert document["close"] == 399
     ratings = document["ratings"]
-    assert [entry["buy"] for entry in ratings["buy_ratings"]] == [38.3, 47.5]
-    assert [entry["timing"] for entry in ratings["buy_ratings"]] == [30.6, 45.8]
+    strategies = ratings["strategies"]
+    assert [entry["strategy"] for entry in strategies] == [
+        description.name for description in STRATEGIES.values()
+    ]
+    # Quality is 50; its weight is 0, 0.2 and 0.5.
+    assert [entry["signs"] for entry in strategies] == [50.0, 66.7, 75.0]
+    assert [entry["rating"] for entry in strategies] == [50.0, 63.3, 62.5]
+    assert [entry["quality_points"] for entry in strategies] == [0.0, 10.0, 25.0]
+    assert strategies[1]["components"][0] == {"name": "Uptrend", "score": 50, "points": 13.3}
+    assert ratings["best_strategy"] == "Medium-term"
     assert ratings["quality"] == 50
     assert ratings["group_scores"]["Volume"] == 100
     assert [signal["id"] for signal in document["active_signals"]] == ["T1", "T4", "B2", "V1", "V2"]
@@ -87,23 +95,24 @@ def test_document_of_a_stock(small_scan: SmallScan, settings: Settings) -> None:
         "past_days": "Baseline (all rated stocks)",
         "fallback": True,
     }
-    assert stock.buy_ratings == {
-        variant: scan.rows[0].ratings[variant].buy for variant in TimingVariant
+    assert stock.ratings == {
+        strategy: scan.rows[0].ratings[strategy].rating for strategy in Strategy
     }
 
 
 def test_stock_without_quality(small_scan: SmallScan, settings: Settings) -> None:
     document = json.loads(build(small_scan, settings, position=2).text)
     assert document["company_quality"] is None
-    assert document["ratings"]["timing_only_reason"]
-    assert all(entry["timing_only"] for entry in document["ratings"]["buy_ratings"])
+    assert document["ratings"]["no_quality_reason"]
+    strategies = document["ratings"]["strategies"]
+    assert [entry["signs_only"] for entry in strategies] == [False, True, True]
 
 
 def test_figures_with_too_few_cases_are_absent(small_scan: SmallScan, settings: Settings) -> None:
     scan, backtest = small_scan
     row = scan.rows[0]
-    timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
-    subjects = stock_subjects(row.group_scores, timing, row.signals, 10)
+    signs = {strategy: row.ratings[strategy].signs for strategy in Strategy}
+    subjects = stock_subjects(row.group_scores, signs, row.signals, 10)
     marked = with_share(backtest, subjects[0], 0.98765, cases=17, enough=False)
     document = json.loads(build((scan, marked), settings).text)
     entry = document["backtest"]["this_stock_today"][0]
@@ -163,7 +172,8 @@ def test_document_says_whether_ratings_are_confirmed(
     small_scan: SmallScan, settings: Settings
 ) -> None:
     checks = json.loads(build(small_scan, settings).text)["backtest"]["rating_checks"]
-    assert len(checks) == 2 * 3 * 2
+    # Each strategy at its own horizons, for all days and for those like today.
+    assert len(checks) == (1 + 2 + 2) * 2
     assert all(check["result"] for check in checks)
 
 

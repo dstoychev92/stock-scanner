@@ -30,16 +30,19 @@ from stock_scanner.backtest.validation import (
     Verdict,
     check_rating,
     correlation_verdict,
+    rating_checks,
 )
 from stock_scanner.config import Settings
 from stock_scanner.market_conditions import MARKET_COLUMNS
-from stock_scanner.rating import TimingVariant, group_scores, timing_ratings
+from stock_scanner.rating import group_scores, signs_ratings
 from stock_scanner.scan import run_scan
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals
 from stock_scanner.storage import app_store
-from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.app_store import AppStore, no_backtest_text
 from stock_scanner.storage.sqlite import open_database
+from stock_scanner.strategies import Strategy
+from stock_scanner.texts import OLD_BACKTEST_TEXT
 from tests.helpers import bars_from_closes, tune
 from tests.test_universe_signals import random_bars
 
@@ -59,7 +62,10 @@ DATES = bars_from_closes(INDEX).index
 
 @pytest.fixture
 def short(settings: Settings) -> Settings:
-    return tune(settings, "backtest", horizons=[2], min_cases=3)
+    changed = tune(settings, "backtest", horizons=[2], min_cases=3)
+    for strategy in Strategy:
+        changed = tune(changed, f"strategies.{strategy}", check_horizons=[2])
+    return changed
 
 
 def frame(true_at: Mapping[str, list[int]]) -> pd.DataFrame:
@@ -86,7 +92,7 @@ def tiny_analysis(
         benchmark_bars=bars_from_closes(INDEX),
         signals=UniverseSignals(active, eligible, pd.DataFrame(), frame({}), frame({}), frame({})),
         groups=groups,
-        timing=timing_ratings(groups, eligible, settings.rating.group_weights),
+        signs=signs_ratings(active, eligible, settings.strategies),
         conditions=pd.DataFrame({"score": SCORES}, index=DATES),
     )
 
@@ -152,7 +158,7 @@ def test_market_regimes(short: Settings) -> None:
 def test_combinations_and_bands_divide_the_baseline(short: Settings, regime: Regime) -> None:
     result = run_backtest(tiny_analysis(short), short)
     total = figures(result, BASELINE, regime)[0]
-    for subjects in (group_subjects(), *(band_subjects(variant, 10) for variant in TimingVariant)):
+    for subjects in (group_subjects(), *(band_subjects(strategy, 10) for strategy in Strategy)):
         parts = result.select(subjects, 2, regime)
         assert len(parts) == len(subjects)
         assert sum(part.summary.cases for part in parts) == total
@@ -192,7 +198,7 @@ def test_windows_end_by_the_as_of_date(short: Settings) -> None:
 
 def with_band_means(result: BacktestResult, means: list[tuple[float, bool]]) -> BacktestResult:
     """Return bands with these mean returns; those over the index are in the opposite order."""
-    bands = band_subjects(TimingVariant.BEST_ENTRY, 10)
+    bands = band_subjects(Strategy.SHORT_TERM, 10)
     statistics = [
         Statistic(band, 2, ALL, Summary(9, 1, mean, mean, 0.5, 0.0, 0.0, -mean, 0.5), enough)
         for band, (mean, enough) in zip(bands, means, strict=False)
@@ -214,15 +220,15 @@ def test_band_validation(
     short: Settings, means: list[tuple[float, bool]], expected: float | None
 ) -> None:
     result = with_band_means(run_backtest(tiny_analysis(short), short), means)
-    best = (TimingVariant.BEST_ENTRY, 2, ALL)
-    by_return = result.band_validation(*best, BandMeasure.MEAN_RETURN)
-    over_index = result.band_validation(*best, BandMeasure.MEAN_EXCESS_RETURN)
+    short_term = (Strategy.SHORT_TERM, 2, ALL)
+    by_return = result.band_validation(*short_term, BandMeasure.MEAN_RETURN)
+    over_index = result.band_validation(*short_term, BandMeasure.MEAN_EXCESS_RETURN)
     if expected is None:
         assert by_return is over_index is None
     else:
         assert (by_return, over_index) == pytest.approx((expected, -expected))
     for measure in BandMeasure:
-        assert result.band_validation(TimingVariant.ALL_GROUPS, 2, ALL, measure) is None
+        assert result.band_validation(Strategy.LONG_TERM, 2, ALL, measure) is None
 
 
 @pytest.mark.parametrize(
@@ -247,29 +253,29 @@ def test_verdict_at_its_limits(correlation: float | None, verdict: Verdict) -> N
             [0.01, 0.02, 0.03],
             [0.01, 0.02, 0.03],
             CheckOutcome.CONFIRMED,
-            "Over 2 sessions, higher bands of Best entry did better by mean return and by "
-            "return over SPY in the same days.",
+            "Over 2 sessions, higher bands of the Short-term rating did better by mean return "
+            "and by return over SPY in the same days.",
         ),
         (
             [0.03, 0.02, 0.01],
             [0.01, 0.02, 0.03],
             CheckOutcome.NOT_CONFIRMED,
-            "Over 2 sessions, higher bands of Best entry did better by return over SPY in the "
-            "same days, but not by mean return.",
+            "Over 2 sessions, higher bands of the Short-term rating did better by return over SPY "
+            "in the same days, but not by mean return.",
         ),
         (
             [0.03, 0.02, 0.01],
             [0.02, 0.01, 0.02],
             CheckOutcome.NOT_CONFIRMED,
-            "Over 2 sessions, higher bands of Best entry did not do better, neither by mean "
-            "return nor by return over SPY in the same days.",
+            "Over 2 sessions, higher bands of the Short-term rating did not do better, neither by "
+            "mean return nor by return over SPY in the same days.",
         ),
         (
             [0.01, 0.02, 0.03],
             [None, None, None],
             CheckOutcome.UNKNOWN,
-            "Over 2 sessions, there are not enough bands of Best entry to tell if higher ones "
-            "do better.",
+            "Over 2 sessions, there are not enough bands of the Short-term rating to tell if "
+            "higher ones do better.",
         ),
     ],
 )
@@ -280,17 +286,17 @@ def test_check_of_a_rating(
     outcome: CheckOutcome,
     sentence: str,
 ) -> None:
-    bands = band_subjects(TimingVariant.BEST_ENTRY, 10)
+    bands = band_subjects(Strategy.SHORT_TERM, 10)
     result = run_backtest(tiny_analysis(short), short)
     statistics = [
         Statistic(band, 2, ALL, Summary(9, 1, mean, mean, 0.5, 0.0, 0.0, excess, 0.5), True)
         for band, mean, excess in zip(bands, means, over_index, strict=False)
     ]
     result = replace(result, statistics=statistics)
-    check = check_rating(result, TimingVariant.BEST_ENTRY, 2, ALL, 0.5)
+    check = check_rating(result, Strategy.SHORT_TERM, 2, ALL, 0.5)
     assert check.outcome == outcome
     assert check_text(check, result.definition) == sentence
-    other = check_rating(result, TimingVariant.ALL_GROUPS, 2, ALL, 0.5)
+    other = check_rating(result, Strategy.LONG_TERM, 2, ALL, 0.5)
     assert other.outcome == CheckOutcome.UNKNOWN
 
 
@@ -361,7 +367,7 @@ def daily_frames(analysis: UniverseAnalysis) -> dict[str, pd.DataFrame]:
         **signals.active,
         "eligible": signals.eligible,
         **{f"score {group}": scores for group, scores in analysis.groups.items()},
-        **{f"rating {variant}": rating for variant, rating in analysis.timing.items()},
+        **{f"rating {strategy}": signs for strategy, signs in analysis.signs.items()},
         "market": analysis.conditions[MARKET_COLUMNS],
     }
 
@@ -391,7 +397,7 @@ def test_no_look_ahead_in_the_whole_analysis(settings: Settings, seed: int) -> N
         axis=None
     )
     assert not before.signals.eligible.index.equals(after.signals.eligible.index)
-    for name in ("B2", "V1", "rating all_groups", "market"):
+    for name in ("B2", "V1", *(f"rating {strategy}" for strategy in Strategy), "market"):
         dates = frames[name].index.intersection(others[name].index)
         assert not frames[name].loc[dates].equals(others[name].loc[dates]), name
     last = bars["SPY"].index[-10].date()
@@ -404,13 +410,63 @@ def test_no_look_ahead_in_the_whole_analysis(settings: Settings, seed: int) -> N
     signals = result.select(signal_subjects(), 20, ALL)
     assert sum(statistic.summary.cases > 0 for statistic in signals) >= 12
     assert all(result.select([BASELINE], 60, regime)[0].enough_cases for regime in Regime)
-    for measure in BandMeasure:
-        assert result.band_validation(TimingVariant.BEST_ENTRY, 20, ALL, measure) is not None
+    for strategy, horizons in result.definition.check_horizons.items():
+        for measure in BandMeasure:
+            assert result.band_validation(strategy, horizons[0], ALL, measure) is not None
     # The comparison with the benchmark is among the compared figures.
     for statistic in signals:
         if statistic.summary.cases:
             assert statistic.summary.mean_excess_return not in (None, 0)
             assert statistic.summary.beat_benchmark_share is not None
+
+
+# The horizons at which each strategy is checked
+
+
+@pytest.mark.parametrize(("sessions", "cases"), [(259, 7), (252, 0)])
+def test_a_check_horizon_beyond_the_others(settings: Settings, sessions: int, cases: int) -> None:
+    """After 252 sessions only the long-term rating and the references have figures."""
+    bars = bars_from_closes([100.0 + day for day in range(sessions)])
+    analysis = analyse_bars({"A": bars}, bars, bars, settings, members=pd.DataFrame(), preset="x")
+    analysis = replace(
+        analysis,
+        signals=replace(analysis.signals, eligible=analysis.signals.eligible | True),
+        signs={name: frame.fillna(0) * 0 + 70.0 for name, frame in analysis.signs.items()},
+    )
+    result = run_backtest(analysis, settings)
+    definition = result.definition
+    assert (definition.horizons, definition.further_horizons) == ((5, 20, 60), [252])
+    assert definition.check_horizons == {
+        "short_term": (5,),
+        "medium_term": (20, 60),
+        "long_term": (60, 252),
+    }
+    at_252 = {statistic.subject for statistic in result.statistics if statistic.horizon == 252}
+    long_bands = band_subjects(Strategy.LONG_TERM, definition.band_width)
+    assert at_252 == {BASELINE, BENCHMARK, *long_bands}
+    statistic = result.statistic(long_bands[7], 252, ALL)
+    assert statistic is not None
+    assert (statistic.summary.cases, statistic.enough_cases) == (cases, False)
+    # Too little later history to tell.
+    check = check_rating(result, Strategy.LONG_TERM, 252, ALL, 0.5)
+    assert check.outcome == CheckOutcome.UNKNOWN
+    assert check_text(check, definition) == (
+        "Over 252 sessions, there are not enough bands of the Long-term rating to tell if higher "
+        "ones do better."
+    )
+
+
+def test_every_strategy_is_checked_at_its_own_horizons(short: Settings) -> None:
+    settings = tune(short, "strategies.long_term", check_horizons=[2, 3])
+    result = run_backtest(tiny_analysis(settings), settings)
+    checks = rating_checks(result, 0.5)
+    assert [(check.strategy, check.horizon) for check in checks if check.regime == ALL] == [
+        ("short_term", 2),
+        ("medium_term", 2),
+        ("long_term", 2),
+        ("long_term", 3),
+    ]
+    assert len(checks) == 4 * len(Regime)
 
 
 # Storage
@@ -470,36 +526,41 @@ def test_a_database_from_before_the_backtests_is_upgraded(tmp_path: Path) -> Non
     upgraded.close()
 
 
-def test_a_backtest_stored_before_the_comparison_still_loads(tmp_path: Path) -> None:
+def test_a_backtest_from_before_the_strategies_is_not_shown(
+    tmp_path: Path, short: Settings
+) -> None:
     path = tmp_path / "old.sqlite"
-    old = open_database(path, app_store._MIGRATIONS[:3])
+    old = open_database(path, app_store._MIGRATIONS[:12])
     old.execute(
         "INSERT INTO backtest_runs VALUES"
         " (1, '2024-06-14', '2024-06-15T08:00:00+00:00', 'small', '[5]', 10, 30, 50.0, 'SPY')"
     )
-    old.executemany(
-        "INSERT INTO backtest_statistics VALUES"
-        " (?, 1, 'band', ?, 5, 'all', 40, 3, ?, 0.02, 0.5, -0.05, 0.01, 1)",
-        [(number, f"best_entry:{10 * number}", number / 100) for number in (1, 2, 3)],
+    old.execute(
+        "INSERT INTO backtest_statistics (run_id, subject_kind, subject_key, horizon, regime,"
+        " cases, stocks, enough_cases)"
+        " VALUES (1, 'band', 'best_entry:10', 5, 'all', 40, 3, 1)"
     )
     old.commit()
     old.close()
 
     store = AppStore(path)
-    result = store.latest_backtest()
+    day = date(2024, 6, 14)
+    assert store.latest_backtest() is None
+    assert store.backtest_for_date(day) is None
+    assert store.has_old_backtest()
+    assert store.has_old_backtest(day)
+    assert not store.has_old_backtest(date(2024, 6, 13))
+    assert no_backtest_text(store) == OLD_BACKTEST_TEXT
+    assert "2024-06-14 was made before the strategy ratings" in no_backtest_text(store, day)
+    assert no_backtest_text(store, date(2024, 6, 13)) == "No backtest is stored for 2024-06-13."
+    # A new one is shown, and the old one stays as it was.
+    result = run_backtest(tiny_analysis(short), short)
+    assert store.save_backtest(result) == 2
+    assert store.latest_backtest() == result
     store.close()
-    assert result is not None
-    assert [vars(statistic.summary) for statistic in result.statistics][0] == {
-        "cases": 40,
-        "stocks": 3,
-        "mean_return": 0.01,
-        "median_return": 0.02,
-        "positive_share": 0.5,
-        "mean_drop": -0.05,
-        "benchmark_mean_return": 0.01,
-        "mean_excess_return": None,
-        "beat_benchmark_share": None,
-    }
-    best = (TimingVariant.BEST_ENTRY, 5, ALL)
-    assert result.band_validation(*best, BandMeasure.MEAN_RETURN) == pytest.approx(1)
-    assert result.band_validation(*best, BandMeasure.MEAN_EXCESS_RETURN) is None
+    raw = sqlite3.connect(path)
+    kept = raw.execute(
+        "SELECT subject_key, cases FROM backtest_statistics WHERE run_id = 1"
+    ).fetchall()
+    raw.close()
+    assert kept == [("best_entry:10", 40)]

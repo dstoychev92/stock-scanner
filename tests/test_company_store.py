@@ -171,9 +171,7 @@ def test_an_existing_database_is_upgraded_and_keeps_its_records(
     companies.add_snapshot(snapshot(settings, "AAA", NOW))
     companies.close()
     store = AppStore(path)
-    scan, backtest = store.latest_scan(), store.latest_backtest()
+    # They are from before the strategies: kept, but not shown.
+    assert store.has_old_scan(date(2024, 6, 14))
+    assert store.has_old_backtest(date(2024, 6, 14))
     store.close()
-    assert scan is not None
-    assert scan.scan_date == date(2024, 6, 14)
-    assert backtest is not None
-    assert backtest.definition.benchmark == "SPY"

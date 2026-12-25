@@ -37,17 +37,19 @@ NOT_IN_SCAN = "not_in_scan"
 
 @dataclass(frozen=True)
 class LoggedRating:
-    """One variant of the rating. The parts are kept apart, never only the final number.
+    """One rating of a stock. The parts are kept apart, never only the final number.
 
     Attributes:
-        timing: The timing rating.
-        base: The buy rating that the code computed.
-        final: The buy rating after the news adjustment; `base` if there was none.
+        signs: The part from the price signals; of a retired rating its timing rating.
+        base: The rating that the code computed.
+        final: The rating after the news adjustment; `base` if there was none.
+        signs_only: Whether company quality has a weight in it but was missing.
     """
 
-    timing: float
+    signs: float
     base: float
     final: float
+    signs_only: bool
 
 
 @dataclass(frozen=True)
@@ -144,7 +146,9 @@ class LogEntry:
         name: Company name.
         sector: Its sector.
         close: The price at which it traded at the close; None without one on the scan date.
-        ratings: The ratings by variant; empty if it was not rated.
+        ratings: The ratings by strategy, or by the id of a retired rating (`RETIRED_RATINGS`) in
+            entries made before there were strategies; empty if it was not rated.
+        best_strategy: The strategy that fitted it best; None if none did, or in such old entries.
         quality: The quality rating; None without one.
         adjustment: The points of the news adjustment; None without an explanation.
         group_scores: Score per signal group; empty if it was not rated.
@@ -170,6 +174,7 @@ class LogEntry:
     sector: str
     close: float | None
     ratings: dict[str, LoggedRating]
+    best_strategy: str | None
     quality: float | None
     adjustment: int | None
     group_scores: dict[str, float]
@@ -182,11 +187,6 @@ class LogEntry:
     check: LoggedCheck | None = None
     chance: LoggedChance | None = None
     id: int | None = field(default=None, compare=False)
-
-    @property
-    def timing_only(self) -> bool:
-        """Whether it was rated without a quality rating."""
-        return bool(self.ratings) and self.quality is None
 
     def says_the_same(self, other: "LogEntry") -> bool:
         """Return whether two entries differ in nothing but the run and the time."""

@@ -283,6 +283,46 @@ Stage 8c, the chance model as merged (2026-12-25):
 - The database is at version 12 (models, the chance per scan row and per log
   entry). Backup before it: `data/backups/app-before-stage-8c.sqlite`.
 
+Stage 8c, the plans and the strategy ratings as merged (2026-12-25):
+
+- The plan engine (`stock_scanner/plans/`, pull request 23). Its rules and numbers
+  were committed before the first run on real prices and not changed after it.
+  With a stand-in entry signal (the old Best entry rating at least 70) no plan
+  beat just holding the same purchases: short-term +0.02% against +0.29% over 10
+  sessions, medium-term +1.07% against +3.05% over 60, long-term +4.13% against
+  +11.96% over 252. The worst twentieth of the results was milder with the plan:
+  -8.1% against -11.9%, -12.1% against -27.8%, -20.2% against -37.8%. So the
+  plans limit a single loss and do not earn more. One correction after the
+  results were seen: a session that opens at or above the sell level is sold at
+  the open (169 of 460,372 trades changed at most; no conclusion changed).
+- Known weakness of the medium-term plan, left as committed and to be put to the
+  user: the stop is often at the minimum risk of 3%, so 64% of the trades in any
+  stock ended at the stop, after a median of 8 sessions.
+- The three strategy ratings (pull request 24) replace "All groups" and "Best
+  entry" everywhere. Definitions in `[strategies]`, committed before any backtest
+  of them. None is confirmed by the backtest: the rank correlation of the rating
+  bands with the mean return is -0.90 for short-term at 5 sessions, -0.82 and
+  -0.52 for medium-term at 20 and 60, -0.08 and +0.18 for long-term at 60 and
+  252. In the past a higher short-term rating was followed by slightly lower
+  returns. The highest long-term bands did better over a year (+4.2 points over
+  SPY), but the pattern is not monotonic and rests on few separate years.
+- Decisions by the lead: a strategy fits a stock from a rating of 60 on (a stock
+  in an uptrend with buying volume but without an entry trigger has a short-term
+  rating of 50 and is no short-term case); equal ratings are ordered by the mean
+  of the three ratings, then by ticker; the weight study (`backtest weights`) is
+  removed with the ratings it studied; old scans and backtests are no longer
+  shown, old history entries and checks keep their ratings under the names "All
+  groups" and "Best entry" marked as retired.
+- Real scan of 2026-12-21: best strategy short-term for 166 stocks, medium-term
+  18, long-term 94, none 1,042. The short-term rating has five possible values
+  and 52 stocks reach 100, so the top of the default order is all short-term.
+  39 top stocks get news, explanations and log entries (22 before): more model
+  calls per run once a real model is switched on.
+- Found and fixed on the way: several web requests that opened a database not
+  yet migrated raced and one failed. Two separate processes can still race.
+- The database is at version 13. Backup before it:
+  `data/backups/app-before-stage-8d.sqlite`.
+
 Design decisions taken by the lead:
 
 - Two database files. `data/prices.sqlite` is the price cache and can always be

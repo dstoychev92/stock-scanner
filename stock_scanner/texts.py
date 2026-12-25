@@ -1,4 +1,4 @@
-"""What the screens say about buy ratings, company quality, earnings dates and news."""
+"""What the screens say about ratings, company quality, earnings dates and news."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -13,29 +13,51 @@ QUALITY_TEXT = (
     "says how the company compares with the others, not how good it is on its own."
 )
 
-BUY_RATING_NAME = "Buy rating"
-BUY_RATING_TEXT = (
-    "The weighted average of the timing rating, from the price signals, and the quality rating, "
-    "from the company figures."
+RATING_PARTS_TEXT = (
+    "A rating has two parts: the signs, from the price signals, and the quality rating, from the "
+    "company figures. How much quality counts depends on the strategy."
 )
+SIGNS_NAME = "Signs"
 CHANGE_TEXT = (
-    "The change compares the buy rating with that of the earlier day, with the company figures "
-    "known then. For a stock whose figures were first downloaded after that day, the first ones "
-    "count. The change is unknown if only one of the two days has a quality rating."
+    "The change compares the rating with that of the earlier day, with the company figures known "
+    "then. For a stock whose figures were first downloaded after that day, the first ones count. "
+    "The change is unknown if quality counts and only one of the two days has a quality rating."
 )
 
-TIMING_ONLY_NAME = "Timing only"
-TIMING_ONLY_TEXT = (
-    "Without usable company figures, the buy rating of a stock is its timing rating alone."
+SIGNS_ONLY_NAME = "Signs only"
+SIGNS_ONLY_TEXT = (
+    "Without usable company figures, a rating that quality should be part of is its signs alone."
 )
 NO_FIGURES_TEXT = "No company figures are stored for this stock."
 NO_WEIGHT_TEXT = "None of the available figures has a weight in the quality rating."
-ALL_TIMING_ONLY_TEXT = (
-    "There are no usable company figures for any stock of this scan, so every buy rating is the "
-    "timing rating alone."
+ALL_SIGNS_ONLY_TEXT = (
+    "There are no usable company figures for any stock of this scan, so every rating is its signs "
+    "alone."
+)
+NO_STRATEGY_TEXT = "No strategy fits"
+
+NO_SCAN_TEXT = "No scan is stored yet. Run a scan."
+OLD_SCAN_TEXT = (
+    "The newest stored scan was made before the strategy ratings and is not shown. Run a scan to "
+    "rate the stocks again."
+)
+NO_BACKTEST_YET_TEXT = "No backtest is stored yet. Run a scan."
+OLD_BACKTEST_TEXT = (
+    "The newest stored backtest was made before the strategy ratings and is not shown. Run a scan "
+    "to test them."
 )
 
 EARNINGS_FLAG = "EARN"
+
+
+def old_scan_text(scan_date: date) -> str:
+    """Return why the stored scan of a date is not shown."""
+    return f"The scan of {scan_date} was made before the strategy ratings and is not shown."
+
+
+def old_backtest_text(as_of: date) -> str:
+    """Return why the stored backtest of a date is not shown."""
+    return f"The backtest of {as_of} was made before the strategy ratings and is not shown."
 
 
 def old_figures_text(downloaded: date, max_age_days: int) -> str:
@@ -73,7 +95,8 @@ def earnings_flag(settings: Settings) -> FlagDescription:
 def news_text(settings: Settings) -> str:
     """Return for which stocks there is news."""
     return (
-        f"News is downloaded only for the top {settings.company.enrich.top} stocks of each rating."
+        f"News is downloaded only for the top {settings.company.enrich.top} stocks of each "
+        "strategy."
     )
 
 

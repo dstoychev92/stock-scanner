@@ -67,20 +67,24 @@ export const BY_THE_MODEL: Explanation = {
     reason: "An offering would dilute the shares.",
     source: ORDER,
   },
-  ratings: {
-    all_groups: {
+  ratings: [
+    {
+      id: "long_term",
+      name: "Long-term",
       base: 78.4,
       adjustment: -10,
       final: 68.4,
       color: "rgb(6, 200, 90)",
     },
-    best_entry: {
+    {
+      id: "medium_term",
+      name: "Medium-term",
       base: 57.5,
       adjustment: -10,
       final: 47.5,
       color: "rgb(7, 200, 90)",
     },
-  },
+  ],
 }
 
 /** A sample, which is about nothing but the numbers. */
