@@ -449,3 +449,41 @@ weekly_averages = [10, 40]   # weeks; daily charts show the three averages of [s
 1y = { name = "1 year", months = 12, interval = "day" }
 5y = { name = "5 years", months = 60, interval = "week" }
 10y = { name = "10 years", months = 120, interval = "week" }
+
+# "How to act": fixed rules for a buy limit, a stop-loss, a sell level and a time limit, one set
+# per strategy, and the test of the same rules on the past prices. Shares are fractions of a
+# price: 0.02 is 2%. The risk of a trade is the distance from the price paid to the stop-loss.
+# All of this was fixed before the rules were first run on real prices. Do not tune it on the
+# results: the test would mean nothing. The averages, the swing points and the length of a year
+# are those of [signals].
+[plans]
+cost_per_side = 0.0005       # commission and slippage, taken when buying and when selling
+min_trades = 30              # figures from fewer trades are marked as too few to judge by
+tail_share = 0.05            # the very bad and very good results: this share of the trades each
+
+[plans.short_term]
+entry_limit = 0.02           # buy at up to this much above the last close
+stop_low_sessions = 5        # stop-loss: the lowest low of this many sessions ...
+stop_buffer_atr = 0.25       # ... less this many average true ranges
+atr_sessions = 14
+min_risk = 0.015             # a stop-loss that is closer is moved down to this
+max_risk = 0.08              # and one that is further away is moved up to this
+target_r = 2.0               # sell level: this many times the risk above the price paid ...
+min_target_r = 1.0           # ... or at the last swing high, if it is lower but at least this far
+max_sessions = 10            # sold at the close of this session, the day of buying is the first
+
+[plans.medium_term]
+entry_limit = 0.03
+average_buffer = 0.02        # stop-loss: this much below the medium average ...
+low_buffer = 0.01            # ... or below the lowest low since the swing low; the higher one
+min_risk = 0.03              # a candidate that is closer does not count
+max_risk = 0.12
+target_r = 3.0
+min_target_r = 1.5           # here for the highest close of a year
+max_sessions = 60
+
+[plans.long_term]            # no fixed stop-loss, no sell level, no time limit
+entry_limit = 0.03
+max_stretch = 0.25           # no plan if the close is further above the long average
+exit_buffer = 0.03           # sold after a close this much below the long average
+compare_sessions = 252       # "just holding" is sold after this many sessions
