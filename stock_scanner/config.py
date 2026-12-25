@@ -675,6 +675,60 @@ class CliSettings(_Section):
     chance_reasons: int = Field(ge=0)
 
 
+class FixedExitPlanSettings(_Section):
+    """What the plans with a stop-loss, a sell level and a time limit have in common."""
+
+    entry_limit: float = Field(ge=0, lt=1)
+    min_risk: float = Field(gt=0, lt=1)
+    max_risk: float = Field(gt=0, lt=1)
+    target_r: float = Field(gt=0)
+    min_target_r: float = Field(gt=0)
+    max_sessions: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _bounds_in_order(self) -> "FixedExitPlanSettings":
+        if self.min_risk >= self.max_risk:
+            raise ValueError("min_risk must be below max_risk")
+        if self.min_target_r > self.target_r:
+            raise ValueError("min_target_r must not be above target_r")
+        return self
+
+
+class ShortTermPlanSettings(FixedExitPlanSettings):
+    """The plan of the short-term strategy."""
+
+    stop_low_sessions: int = Field(ge=1)
+    stop_buffer_atr: float = Field(ge=0)
+    atr_sessions: int = Field(ge=1)
+
+
+class MediumTermPlanSettings(FixedExitPlanSettings):
+    """The plan of the medium-term strategy."""
+
+    average_buffer: float = Field(ge=0, lt=1)
+    low_buffer: float = Field(ge=0, lt=1)
+
+
+class LongTermPlanSettings(_Section):
+    """The plan of the long-term strategy, which is sold below a moving level."""
+
+    entry_limit: float = Field(ge=0, lt=1)
+    max_stretch: float = Field(gt=0)
+    exit_buffer: float = Field(ge=0, lt=1)
+    compare_sessions: int = Field(ge=1)
+
+
+class PlanSettings(_Section):
+    """The rules on how to act, per strategy, and their test on past prices."""
+
+    cost_per_side: float = Field(ge=0, lt=1)
+    min_trades: int = Field(ge=1)
+    tail_share: float = Field(gt=0, lt=0.5)
+    short_term: ShortTermPlanSettings
+    medium_term: MediumTermPlanSettings
+    long_term: LongTermPlanSettings
+
+
 class Settings(_Section):
     """All application settings."""
 
@@ -697,6 +751,7 @@ class Settings(_Section):
     logging: LoggingSettings
     cli: CliSettings
     app: AppSettings
+    plans: PlanSettings
 
     @model_validator(mode="after")
     def _volatility_index_is_downloaded(self) -> "Settings":
