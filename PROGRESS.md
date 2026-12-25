@@ -17,14 +17,14 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
 | 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26), waiting for the user's approval |
-| 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | In progress |
+| 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | Done on 2026-12-26 (pull request 27), waiting for the user's approval |
 | 9 | Portfolio | Paused before it was started; its answers are recorded below |
 | 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 8h, the warning signs. The user did not object to stage 8c
-and asked for this before stage 9; the three open points of stage 8c (see
-"Stage 8c, the screens") are still unanswered. Then stage 9 (portfolio), then
-stage 9b (alerts).
+Next step: the user's word to start stage 9 (portfolio) with the answers
+recorded for it; then stage 9b (alerts). The three open points of stage 8c (see
+"Stage 8c, the screens") are still unanswered. Ideas of the user for later are
+under "Ideas for later".
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -395,6 +395,50 @@ Asked for by the user on 2026-12-26 (stage 8h):
   input of the AI step. A badge is never told apart by colour alone, and its
   tooltip says what followed the sign in the past, because a red badge may turn
   out not to have been a bad sign.
+
+Stage 8h, the warning signs (pull request 27, 2026-12-26):
+
+- Seven warning signs W1 to W7 (downtrend, death cross, weekly downtrend,
+  breakdown, new 52-week low, selling volume dominates, relative weakness), each
+  the rule of a good sign on mirrored prices with the same settings, in a
+  registry of their own (`WARNINGS`), so that everything that rates, groups or
+  learns keeps seeing the 15 good signs. Committed before their backtest.
+- Display only, proven on the real data: all stored scan rows are identical
+  except the new `warnings`, as are all backtest lines of signals, groups and
+  rating bands, the plan tests and the chances; the AI input and its pins are
+  untouched.
+- What the backtest says: after every one of the seven warning signs stocks rose
+  more than the average stock over 20 and 60 sessions (20 sessions: +1.29% to
+  +2.89% against +1.04%). Of the 15 good signs 11 were followed by less than the
+  average. The drops along the way were deeper after warning signs (-7.6% to
+  -10.3% against -7.3%). Failed companies are missing from the data, which
+  flatters recoveries. So the colours show the conventional reading of a sign,
+  and every badge's tooltip states what followed it in the past.
+- Screens: good signs green, warning signs red with a triangle (never by colour
+  alone), in the table, the expanded rows, the details, the check page and the
+  Backtest page; the earnings mark in the warning colour; the signals filter
+  offers the warning signs and "No warning signs". The toolbar fits one row at
+  1600 px with one filter set; several long filters together still wrap.
+- The database is at version 15 (`warnings` in scan rows and the history log).
+  Backup before it: `data/backups/app-before-stage-8h.sqlite`. `scan run
+  --no-update --no-company` takes about 90 s.
+- Not verified with real data: the check page with warning signs.
+
+Ideas for later (from the user, 2026-12-26; nothing built):
+
+- A "Replay" stage after the portfolio and the alerts: pick a stock and a past
+  date, see the chart cut at that date with the signs, ratings and plans as the
+  app would have shown them, then reveal what happened and where the plan ended;
+  also random cases, optionally with name and date hidden. Limits told to the
+  user: news exists only as far back as it was downloaded (Finnhub's free plan
+  is believed to reach back about a year: to be checked), company quality has no
+  history, and an AI text cannot be tested fairly on the past because the model
+  may know what happened. The bulk version of this test exists already (the
+  backtest and the plan test).
+- From a talk about other prediction apps: the addition judged most promising is
+  earnings surprises and estimate revisions (information that prices do not
+  contain), then insider buying; first check what history the data source has,
+  then fix the rule and test it once.
 
 Design decisions taken by the lead:
 
