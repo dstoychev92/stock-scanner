@@ -18,17 +18,10 @@ from stock_scanner.config import (
     Settings,
 )
 from stock_scanner.numeric import without_rounding_errors
+from stock_scanner.strategies import Strategy
 
 HAS_PLAN = -1
 NO_CANDIDATE = -1
-
-
-class PlanId(StrEnum):
-    """The strategies that have a plan."""
-
-    SHORT_TERM = "short_term"
-    MEDIUM_TERM = "medium_term"
-    LONG_TERM = "long_term"
 
 
 class NoPlanReason(StrEnum):
@@ -79,25 +72,25 @@ class FixedLevels:
     at_high: np.ndarray
 
 
-def fixed_exit_settings(plan_id: PlanId, plans: PlanSettings) -> FixedExitPlanSettings | None:
+def fixed_exit_settings(strategy: Strategy, plans: PlanSettings) -> FixedExitPlanSettings | None:
     """Return the settings of a plan with a stop-loss and a sell level; None for the others."""
     return {
-        PlanId.SHORT_TERM: plans.short_term,
-        PlanId.MEDIUM_TERM: plans.medium_term,
-        PlanId.LONG_TERM: None,
-    }[plan_id]
+        Strategy.SHORT_TERM: plans.short_term,
+        Strategy.MEDIUM_TERM: plans.medium_term,
+        Strategy.LONG_TERM: None,
+    }[strategy]
 
 
-def entry_limit(plan_id: PlanId, plans: PlanSettings) -> float:
+def entry_limit(strategy: Strategy, plans: PlanSettings) -> float:
     """Return how far above the last close a plan still buys, as a fraction."""
-    return (fixed_exit_settings(plan_id, plans) or plans.long_term).entry_limit
+    return (fixed_exit_settings(strategy, plans) or plans.long_term).entry_limit
 
 
-def day_values(plan_id: PlanId, bars: pd.DataFrame, settings: Settings) -> pd.DataFrame:
+def day_values(strategy: Strategy, bars: pd.DataFrame, settings: Settings) -> pd.DataFrame:
     """Return the values that a plan is made of, for every day of one stock.
 
     Args:
-        plan_id: The strategy.
+        strategy: The strategy.
         bars: Adjusted bars, oldest first.
         settings: Application settings.
 
@@ -108,8 +101,8 @@ def day_values(plan_id: PlanId, bars: pd.DataFrame, settings: Settings) -> pd.Da
     """
     signals, plans = settings.signals, settings.plans
     close, low = bars["close"], bars["low"]
-    match plan_id:
-        case PlanId.SHORT_TERM:
+    match strategy:
+        case Strategy.SHORT_TERM:
             swing_highs = indicators.confirmed_swing_highs(bars["high"], signals.swing_side_bars)
             short = plans.short_term
             columns = {
@@ -117,27 +110,27 @@ def day_values(plan_id: PlanId, bars: pd.DataFrame, settings: Settings) -> pd.Da
                 AVERAGE_RANGE: indicators.average_true_range(bars, short.atr_sessions),
                 HIGH: swing_highs["price"],
             }
-        case PlanId.MEDIUM_TERM:
+        case Strategy.MEDIUM_TERM:
             swing_lows = indicators.confirmed_swing_lows(low, signals.swing_side_bars)
             columns = {
                 MEDIUM_AVERAGE: indicators.simple_moving_average(close, signals.sma_medium),
                 LOW_SINCE_SWING_LOW: indicators.lowest_since_swing_low(low, swing_lows),
                 HIGH: close.rolling(signals.breakout.year_high_sessions).max(),
             }
-        case PlanId.LONG_TERM:
+        case Strategy.LONG_TERM:
             columns = {LONG_AVERAGE: indicators.simple_moving_average(close, signals.sma_long)}
     return pd.DataFrame({CLOSE: close, **columns})
 
 
-def stop_candidates(plan_id: PlanId, values: pd.DataFrame, plans: PlanSettings) -> np.ndarray:
+def stop_candidates(strategy: Strategy, values: pd.DataFrame, plans: PlanSettings) -> np.ndarray:
     """Return the prices that the stop-loss of a plan can come from, days x candidates.
 
     Args:
-        plan_id: The short- or the medium-term strategy.
+        strategy: The short- or the medium-term strategy.
         values: Rows of `day_values`.
         plans: The rules.
     """
-    if plan_id == PlanId.SHORT_TERM:
+    if strategy == Strategy.SHORT_TERM:
         buffer = plans.short_term.stop_buffer_atr * values[AVERAGE_RANGE]
         return (values[RECENT_LOW] - buffer).to_numpy()[:, None]
     medium = plans.medium_term
@@ -154,19 +147,19 @@ def exit_level(values: pd.DataFrame, rules: LongTermPlanSettings) -> pd.Series:
     return values[LONG_AVERAGE] * (1 - rules.exit_buffer)
 
 
-def no_plan_reasons(plan_id: PlanId, values: pd.DataFrame, plans: PlanSettings) -> np.ndarray:
+def no_plan_reasons(strategy: Strategy, values: pd.DataFrame, plans: PlanSettings) -> np.ndarray:
     """Return per day why there is no plan: a position in `NO_PLAN_REASONS`, or `HAS_PLAN`.
 
     A missing swing point or a year that is not complete does not prevent a plan: that level is
     left out.
     """
     needed = {
-        PlanId.SHORT_TERM: [RECENT_LOW, AVERAGE_RANGE],
-        PlanId.MEDIUM_TERM: [MEDIUM_AVERAGE],
-        PlanId.LONG_TERM: [LONG_AVERAGE],
-    }[plan_id]
+        Strategy.SHORT_TERM: [RECENT_LOW, AVERAGE_RANGE],
+        Strategy.MEDIUM_TERM: [MEDIUM_AVERAGE],
+        Strategy.LONG_TERM: [LONG_AVERAGE],
+    }[strategy]
     reasons = np.full(len(values), HAS_PLAN)
-    if plan_id == PlanId.LONG_TERM:
+    if strategy == Strategy.LONG_TERM:
         stretch = without_rounding_errors((values[CLOSE] / values[LONG_AVERAGE] - 1).to_numpy())
         reasons[stretch < 0] = NO_PLAN_REASONS.index(NoPlanReason.BELOW_LONG_AVERAGE)
         reasons[stretch > plans.long_term.max_stretch] = NO_PLAN_REASONS.index(

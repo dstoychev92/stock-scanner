@@ -12,9 +12,9 @@ from stock_scanner.plans.rules import (
     MEDIUM_AVERAGE,
     RECENT_LOW,
     NoPlanReason,
-    PlanId,
     StopAdjustment,
 )
+from stock_scanner.strategies import Strategy
 
 _MONEY_DECIMALS = 2
 _PERCENT_DECIMALS = 1
@@ -44,7 +44,7 @@ def buy_limit_text(reference: float, limit: float) -> str:
 
 
 def stop_text(
-    plan_id: PlanId,
+    strategy: Strategy,
     values: pd.Series,
     candidate: int,
     adjustment: StopAdjustment | None,
@@ -53,13 +53,13 @@ def stop_text(
     """Return the rule of the stop-loss.
 
     Args:
-        plan_id: The short- or the medium-term strategy.
+        strategy: The short- or the medium-term strategy.
         values: The row of `day_values` of the plan.
         candidate: The position of the candidate that is used; ignored if none is.
         adjustment: How the stop was moved.
         settings: Application settings.
     """
-    if plan_id == PlanId.SHORT_TERM:
+    if strategy == Strategy.SHORT_TERM:
         return _short_stop_text(values, adjustment, settings)
     medium = settings.plans.medium_term
     reference = money(values[CLOSE])
@@ -114,12 +114,17 @@ def _short_stop_text(
 
 
 def target_text(
-    plan_id: PlanId, risk: float, *, at_high: bool, rules: FixedExitPlanSettings, year_sessions: int
+    strategy: Strategy,
+    risk: float,
+    *,
+    at_high: bool,
+    rules: FixedExitPlanSettings,
+    year_sessions: int,
 ) -> str:
     """Return the rule of the sell level.
 
     Args:
-        plan_id: The short- or the medium-term strategy.
+        strategy: The short- or the medium-term strategy.
         risk: The distance from the last close to the stop-loss in dollars.
         at_high: Whether the target is the earlier high.
         rules: The rules of the strategy.
@@ -128,9 +133,9 @@ def target_text(
     if not at_high:
         return f"{rules.target_r:g} times the risk of {money(risk)} above the last close."
     high = {
-        PlanId.SHORT_TERM: "The last swing high",
-        PlanId.MEDIUM_TERM: f"The highest close of the last {year_sessions} sessions",
-    }[plan_id]
+        Strategy.SHORT_TERM: "The last swing high",
+        Strategy.MEDIUM_TERM: f"The highest close of the last {year_sessions} sessions",
+    }[strategy]
     return (
         f"{high}, because it comes before {rules.target_r:g} times the risk of {money(risk)} "
         "above the last close."

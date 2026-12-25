@@ -19,7 +19,6 @@ from stock_scanner.plans.rules import (
     CLOSE,
     HAS_PLAN,
     HIGH,
-    PlanId,
     day_values,
     entry_limit,
     exit_level,
@@ -29,6 +28,7 @@ from stock_scanner.plans.rules import (
     stop_candidates,
     within_limit,
 )
+from stock_scanner.strategies import Strategy
 
 
 class SignalOutcome(IntEnum):
@@ -117,14 +117,14 @@ class _PossibleTrades:
     exits: _Exits
 
 
-def holding_sessions(plan_id: PlanId, plans: PlanSettings) -> int:
+def holding_sessions(strategy: Strategy, plans: PlanSettings) -> int:
     """Return after how many sessions "just holding" sells: the time limit where there is one."""
-    rules = fixed_exit_settings(plan_id, plans)
+    rules = fixed_exit_settings(strategy, plans)
     return plans.long_term.compare_sessions if rules is None else rules.max_sessions
 
 
 def simulate(
-    plan_id: PlanId,
+    strategy: Strategy,
     bars_by_ticker: Mapping[str, pd.DataFrame],
     signals: Mapping[str, pd.DataFrame],
     settings: Settings,
@@ -135,7 +135,7 @@ def simulate(
     of the sale counts again, because the plan is made after its close.
 
     Args:
-        plan_id: The strategy.
+        strategy: The strategy.
         bars_by_ticker: Adjusted bars per ticker without missing prices, cut off after the last
             day that counts.
         signals: By a name of choice, on which days a plan is acted on: boolean frames, dates x
@@ -151,7 +151,7 @@ def simulate(
     for ticker, bars in bars_by_ticker.items():
         if bars.empty:
             continue
-        possible = _possible_trades(plan_id, bars, settings)
+        possible = _possible_trades(strategy, bars, settings)
         entry_years = bars.index.year.to_numpy()[
             np.minimum(np.arange(len(bars)) + 1, len(bars) - 1)
         ]
@@ -162,7 +162,7 @@ def simulate(
             chosen, outcome = _one_at_a_time(days, possible, len(bars))
             outcomes[name].append(pd.DataFrame({"year": entry_years[days], "outcome": outcome}))
             if len(chosen):
-                trades[name].append(_trade_rows(ticker, bars, chosen, possible, plan_id, settings))
+                trades[name].append(_trade_rows(ticker, bars, chosen, possible, strategy, settings))
     return {
         name: Simulation(
             trades=_joined(trades[name], TRADE_COLUMNS),
@@ -183,24 +183,24 @@ def _on_bars(frame: pd.DataFrame, ticker: str, dates: pd.DatetimeIndex) -> np.nd
     return (rows >= 0) & values[rows]
 
 
-def _possible_trades(plan_id: PlanId, bars: pd.DataFrame, settings: Settings) -> _PossibleTrades:
+def _possible_trades(strategy: Strategy, bars: pd.DataFrame, settings: Settings) -> _PossibleTrades:
     """Return the trade that would follow a signal on each day, as if there were no other."""
     plans = settings.plans
-    values = day_values(plan_id, bars, settings)
+    values = day_values(strategy, bars, settings)
     opens = bars["open"].to_numpy(dtype=float)
     next_open = np.append(opens[1:], np.nan)
 
     outcome = np.full(len(bars), SignalOutcome.TRADE, dtype=np.int8)
-    limit = entry_limit(plan_id, plans)
+    limit = entry_limit(strategy, plans)
     outcome[~within_limit(next_open, values[CLOSE].to_numpy(), limit)] = SignalOutcome.RAN_AWAY
     outcome[-1] = SignalOutcome.WAITING
-    outcome[no_plan_reasons(plan_id, values, plans) != HAS_PLAN] = SignalOutcome.NO_PLAN
+    outcome[no_plan_reasons(strategy, values, plans) != HAS_PLAN] = SignalOutcome.NO_PLAN
 
     days = np.flatnonzero(outcome == SignalOutcome.TRADE)
     row = np.full(len(bars), -1)
     row[days] = np.arange(len(days))
     entry = next_open[days]
-    rules = fixed_exit_settings(plan_id, plans)
+    rules = fixed_exit_settings(strategy, plans)
     if rules is None:
         level = exit_level(values, plans.long_term).to_numpy()
         unknown = np.full(len(days), np.nan)
@@ -208,7 +208,7 @@ def _possible_trades(plan_id: PlanId, bars: pd.DataFrame, settings: Settings) ->
         return _PossibleTrades(outcome, row, entry, unknown, unknown, exits)
     chosen = values.iloc[days]
     levels = fixed_levels(
-        entry, stop_candidates(plan_id, chosen, plans), chosen[HIGH].to_numpy(), rules
+        entry, stop_candidates(strategy, chosen, plans), chosen[HIGH].to_numpy(), rules
     )
     exits = _fixed_exits(bars, days + 1, levels.stop, levels.target, rules.max_sessions)
     return _PossibleTrades(outcome, row, entry, levels.stop, levels.target, exits)
@@ -314,7 +314,7 @@ def _trade_rows(
     bars: pd.DataFrame,
     days: np.ndarray,
     possible: _PossibleTrades,
-    plan_id: PlanId,
+    strategy: Strategy,
     settings: Settings,
 ) -> pd.DataFrame:
     """Return the rows of the trades that follow the signals of some days."""
@@ -325,7 +325,7 @@ def _trade_rows(
     paid, received = entry * (1 + cost), exit_price * (1 - cost)
 
     closes = bars["close"].to_numpy(dtype=float)
-    holding_end = days + holding_sessions(plan_id, settings.plans)
+    holding_end = days + holding_sessions(strategy, settings.plans)
     complete = holding_end < len(bars)
     held_to = np.where(complete, closes[np.minimum(holding_end, len(bars) - 1)], np.nan)
     return pd.DataFrame(

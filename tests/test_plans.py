@@ -11,17 +11,17 @@ from stock_scanner.plans.plan import make_plan, make_plans
 from stock_scanner.plans.rules import (
     NO_CANDIDATE,
     NoPlanReason,
-    PlanId,
     StopAdjustment,
     day_values,
     fixed_levels,
 )
 from stock_scanner.plans.texts import PLAN_NOTES, plan_lines
 from stock_scanner.prices.adjust import adjusted_bars
+from stock_scanner.strategies import Strategy
 from tests.plan_helpers import QUIET, Bar, ohlc
 from tests.test_universe_signals import random_bars
 
-SHORT, MEDIUM, LONG = PlanId
+SHORT, MEDIUM, LONG = Strategy
 
 
 def test_short_term_plan_by_hand(settings: Settings) -> None:
@@ -178,10 +178,10 @@ def test_long_term_plan_only_near_and_above_the_average(
 
 
 def test_no_plan_with_a_short_history(settings: Settings) -> None:
-    for plan_id, enough in ((SHORT, 15), (MEDIUM, 50), (LONG, 200)):
-        short = make_plan(plan_id, ohlc(flat(100, enough - 1)), settings)
+    for strategy, enough in ((SHORT, 15), (MEDIUM, 50), (LONG, 200)):
+        short = make_plan(strategy, ohlc(flat(100, enough - 1)), settings)
         assert short.no_plan == NoPlanReason.SHORT_HISTORY
-        assert make_plan(plan_id, ohlc(flat(100, enough)), settings).no_plan is None
+        assert make_plan(strategy, ohlc(flat(100, enough)), settings).no_plan is None
 
 
 def test_levels_of_many_entries_at_once(settings: Settings) -> None:
@@ -208,22 +208,22 @@ def test_plan_is_in_dollars_as_traded_on_the_day(settings: Settings) -> None:
     split.loc[split.index[650], "split_ratio"] = 4.0
     split.loc[split.index[:650], "adj_close"] *= 0.99
     after = make_plans(adjusted_bars(split), settings, day.date())
-    for plan_id in PlanId:
-        assert before[plan_id].reference_price == pytest.approx(raw["close"].iloc[600])
-        assert_same(before[plan_id], after[plan_id])
+    for strategy in Strategy:
+        assert before[strategy].reference_price == pytest.approx(raw["close"].iloc[600])
+        assert_same(before[strategy], after[strategy])
 
 
 def test_no_look_ahead(settings: Settings) -> None:
     seen: set[object] = set()
     for seed in range(4):
         bars = adjusted_bars(random_bars(seed))
-        full = {plan_id: day_values(plan_id, bars, settings) for plan_id in PlanId}
+        full = {strategy: day_values(strategy, bars, settings) for strategy in Strategy}
         for end in range(1, len(bars) + 1, 9):
             past = bars.iloc[:end]
-            for plan_id in PlanId:
+            for strategy in Strategy:
                 pd.testing.assert_frame_equal(
-                    day_values(plan_id, past, settings).iloc[-1:],
-                    full[plan_id].iloc[end - 1 : end],
+                    day_values(strategy, past, settings).iloc[-1:],
+                    full[strategy].iloc[end - 1 : end],
                     check_freq=False,
                     rtol=1e-12,
                 )
@@ -231,11 +231,11 @@ def test_no_look_ahead(settings: Settings) -> None:
             changed = bars.copy()
             changed.iloc[end:] *= 3
             day = bars.index[end - 1].date()
-            for plan_id in PlanId:
-                plan = make_plan(plan_id, bars, settings, day)
-                assert_same(plan, make_plan(plan_id, bars.iloc[:end], settings))
-                assert_same(plan, make_plan(plan_id, changed, settings, day))
-                seen |= {plan.no_plan, plan.stop_adjustment, (plan_id, plan.target_at_high)}
+            for strategy in Strategy:
+                plan = make_plan(strategy, bars, settings, day)
+                assert_same(plan, make_plan(strategy, bars.iloc[:end], settings))
+                assert_same(plan, make_plan(strategy, changed, settings, day))
+                seen |= {plan.no_plan, plan.stop_adjustment, (strategy, plan.target_at_high)}
     assert {NoPlanReason.BELOW_LONG_AVERAGE, *StopAdjustment} <= seen
     assert {(SHORT, True), (SHORT, False), (MEDIUM, True), (MEDIUM, False)} <= seen
 
