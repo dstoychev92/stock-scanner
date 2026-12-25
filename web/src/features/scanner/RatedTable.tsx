@@ -1,7 +1,7 @@
 import { type ColumnDef } from "@tanstack/react-table"
 import { type ReactNode, type RefObject, useCallback, useMemo } from "react"
 
-import type { Meta, Scan, ScanRow } from "@/api/types"
+import type { Meta, Scan, ScanRow, Strategy } from "@/api/types"
 import { RatingChip } from "@/components/RatingChip"
 import { DASH, formatPrice } from "@/lib/format"
 
@@ -33,6 +33,8 @@ interface RatedTableProps {
   onChange: (change: Partial<ScannerView>) => void
   current: string | null
   onCurrent: (ticker: string) => void
+  /** Opens the details of a stock at the plan of a strategy. */
+  onOpenPlan: (ticker: string, strategy: Strategy) => void
   tableRef: RefObject<HTMLTableElement | null>
   empty: ReactNode
 }
@@ -49,13 +51,14 @@ export function RatedTable({
   onChange,
   current,
   onCurrent,
+  onOpenPlan,
   tableRef,
   empty,
 }: RatedTableProps) {
   const { rankBy, sortBy, descending } = view
   const onOpen = useCallback(
     (ticker: string) => {
-      onChange({ selected: ticker })
+      onChange({ selected: ticker, plan: null })
     },
     [onChange]
   )
@@ -70,10 +73,17 @@ export function RatedTable({
         onChange(toggled(view, ticker))
       },
       render: (row: ScanRow) => (
-        <ExpandedRow row={row} scan={scan} meta={meta} />
+        <ExpandedRow
+          row={row}
+          scan={scan}
+          meta={meta}
+          onOpenPlan={(strategy) => {
+            onOpenPlan(row.ticker, strategy)
+          }}
+        />
       ),
     }),
-    [view, onChange, scan, meta]
+    [view, onChange, onOpenPlan, scan, meta]
   )
   const sorting = useMemo(
     () => [
@@ -101,7 +111,12 @@ export function RatedTable({
       selected={view.selected}
       current={current}
       onCurrent={onCurrent}
-      scrollKey={JSON.stringify({ ...view, selected: null, expanded: null })}
+      scrollKey={JSON.stringify({
+        ...view,
+        selected: null,
+        plan: null,
+        expanded: null,
+      })}
       tableRef={tableRef}
       empty={empty}
     />
@@ -190,7 +205,7 @@ function ratedColumns(
         <StrategyCell row={row.original} order={rankBy} meta={meta} />
       ),
       meta: {
-        className: "w-68 @4xl:w-88",
+        className: "w-48 @4xl:w-88",
         sortBy: "rating",
         note: rankBy === "best" ? "that fits best, its rating" : "its rating",
       },

@@ -175,7 +175,8 @@ export function StockTable<T extends ScanRow | ExcludedStock>({
     <div
       ref={scrollRef}
       // The browser must not correct the position too when a row above changes its height.
-      className="group/table min-h-0 flex-1 overflow-y-auto border-y [overflow-anchor:none] has-[table:focus-visible]:outline-2 has-[table:focus-visible]:-outline-offset-2"
+      // Relative, so that the texts for screen readers inside do not make the page itself scroll.
+      className="group/table relative min-h-0 flex-1 overflow-y-auto border-y [overflow-anchor:none] has-[table:focus-visible]:outline-2 has-[table:focus-visible]:-outline-offset-2"
     >
       {/* Its width is that of the table without the scroll bar, for the expanded rows. */}
       <div className="@container">

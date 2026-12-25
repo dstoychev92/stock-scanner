@@ -1,9 +1,10 @@
 import { useState } from "react"
 
-import { useExplanation } from "@/api/queries"
-import type { Meta, Scan, ScanRow } from "@/api/types"
+import { useExplanation, useStockPlans } from "@/api/queries"
+import type { Meta, Scan, ScanRow, Strategy } from "@/api/types"
 import { DefinitionRows } from "@/components/DefinitionRows"
 import { StockChanceSection } from "@/features/chance/StockChanceSection"
+import { HowToAct } from "@/features/plans/HowToAct"
 import { formatDetail, formatPrice, formatSessionDate } from "@/lib/format"
 
 import { AssessmentSections } from "./AssessmentSections"
@@ -25,6 +26,13 @@ interface StockDetailsProps {
   row: ScanRow
   scan: Scan
   meta: Meta
+  /** The strategy whose plan is asked for; null for the one that fits best. */
+  plan: Strategy | null
+  /** Changes with each click on "How to act". */
+  planRequest: number
+  onPlan: (strategy: Strategy) => void
+  /** Shows the plan of a strategy and brings it into view. */
+  onOpenPlan: (strategy: Strategy) => void
   onClose: () => void
   /** Whether it covers the table, so that closing leads back to it. */
   coversTable: boolean
@@ -35,6 +43,10 @@ export function StockDetails({
   row,
   scan,
   meta,
+  plan: askedFor,
+  planRequest,
+  onPlan,
+  onOpenPlan,
   onClose,
   coversTable,
 }: StockDetailsProps) {
@@ -43,6 +55,10 @@ export function StockDetails({
     likeToday: false,
   })
   const { data: answer, error } = useExplanation(row.ticker, scan.scan_date)
+  const plans = useStockPlans(row.ticker)
+  const [isPlanDrawn, setIsPlanDrawn] = useState(true)
+  const strategy = askedFor ?? row.best.strategy ?? meta.strategies[0]?.id
+  const plan = plans.data?.plans.find((entry) => entry.strategy === strategy)
   const explanation = answer?.explanation ?? null
   return (
     <DetailsLayout
@@ -71,13 +87,32 @@ export function StockDetails({
         meta={meta}
         // Otherwise it is among the reasons above.
         withInvalidation={isOfAnotherDay(answer)}
+        onOpenPlan={onOpenPlan}
       />
+      {strategy && (
+        <HowToAct
+          answer={plans.data}
+          error={plans.error}
+          strategy={strategy}
+          onStrategy={onPlan}
+          minRating={scan.min_rating}
+          isDrawn={isPlanDrawn}
+          onDrawn={setIsPlanDrawn}
+          isAskedFor={askedFor !== null}
+          request={planRequest}
+          meta={meta}
+        />
+      )}
       {explanation && (
         <ExplainedText explanation={explanation} meta={meta}>
           <Risks explanation={explanation} meta={meta} />
         </ExplainedText>
       )}
-      <ChartSection ticker={row.ticker} meta={meta} />
+      <ChartSection
+        ticker={row.ticker}
+        meta={meta}
+        planLevels={isPlanDrawn ? plan?.levels : undefined}
+      />
       <RatingBreakdown row={row} meta={meta} />
       <CompanyQuality row={row} meta={meta} explanation={explanation} />
       <StockChanceSection

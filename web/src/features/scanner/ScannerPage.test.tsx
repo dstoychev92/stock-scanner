@@ -524,6 +524,55 @@ describe("an expanded row", () => {
     expect(expandButton("AAA")).toHaveAttribute("tabindex", "-1")
   })
 
+  it("has its controls as tab stops, from the arrow to More", async () => {
+    await open("?open=AAA")
+    await lines("AAA").findAllByRole("link")
+    table().focus()
+    await user.keyboard("{ArrowDown}{ArrowUp}")
+    const inRow = [...table().querySelectorAll("tbody")]
+      .flatMap((body) => [
+        ...body.querySelectorAll<HTMLElement>("a, button, [tabindex]"),
+      ])
+      .filter((element) => element.tabIndex >= 0)
+    const rowsWithStops = new Set(
+      inRow.map((element) => element.closest("tbody"))
+    )
+    expect(rowsWithStops.size).toBe(1)
+    expect(inRow[0]).toBe(expandButton("AAA"))
+    const more = screen.getByRole("button", { name: "More about AAA" })
+    // Then come the controls of the expanded part, last the plan of the last strategy.
+    expect(inRow.indexOf(more)).toBeGreaterThan(0)
+    expect(inRow.at(-1)).toBe(
+      screen.getByRole("button", { name: "How to act on AAA: Long-term" })
+    )
+    more.focus()
+    await user.tab()
+    expect(
+      lines("AAA").getByText("Short-term").closest("[tabindex],button")
+    ).toHaveFocus()
+  })
+
+  it("writes a rating just below the limit so that it does not read as one that fits", async () => {
+    const [first, ...others] = STOCKS.rows
+    if (!first) throw new Error("There is no stock.")
+    const { long_term: rating } = first.ratings
+    const near = {
+      ...first,
+      ratings: { ...first.ratings, long_term: { ...rating, rating: 59.87 } },
+    }
+    await open("?open=AAA&rank=long_term", {
+      ...STOCKS,
+      rows: [near, ...others],
+    })
+    expect(
+      lines("AAA").getByRole("img", { name: "Long-term: 59.9 of 100" })
+    ).toHaveTextContent("59.9")
+    // The row itself keeps whole numbers.
+    expect(
+      within(row("AAA")).getByRole("img", { name: "Long-term: 60 of 100" })
+    ).toBeVisible()
+  })
+
   it("is not touched by More, nor by the link of the mark", async () => {
     await open("?open=CCC")
     await openDetails("AAA")
@@ -559,15 +608,15 @@ describe("an expanded row", () => {
     expect(all.map((line) => line.textContent)).toEqual([
       "Short-termfits best· days800.0" +
         "Confirmed by the backtest (signs part only)" +
-        "met: Entry trigger+50P1partly met: Uptrend behind it60% met+30T1",
+        "met: Entry trigger+50P1partly met: Uptrend behind it60% met+30T1How to act",
       "Medium-term· weeks58-4.2" +
         "Not confirmed by the backtest (signs part only)" +
         "partly met: Uptrend50% met+15T1partly met: Entry75% met+22.5P1" +
-        "Quality +20",
+        "Quality +20How to act",
       "Long-term· months56+8.3" +
         "Not confirmed by the backtest (signs part only)" +
         "partly met: Long trend50% met+15T1" +
-        "partly met: Accumulation69% met+20.8V1Quality +20",
+        "partly met: Accumulation69% met+20.8V1Quality +20How to act",
     ])
     const [bar, tick] =
       all[0]?.querySelectorAll<HTMLElement>("[aria-hidden] > [style]") ?? []
@@ -676,7 +725,12 @@ describe("the address", () => {
       screen.getByRole("combobox", { name: "Signal group" })
     ).toHaveTextContent("Volume")
     expect(minimum()).toHaveValue(20)
-    expect(screen.getByRole("radio", { name: "Medium-term" })).toBeChecked()
+    expect(
+      within(screen.getByRole("region", { name: "Filters" })).getByRole(
+        "radio",
+        { name: "Medium-term" }
+      )
+    ).toBeChecked()
     expect(tickers()).toEqual(["AAA"])
     // Its row is filtered out, but the link was to this stock.
     expect(details("BRK.B")).toBeVisible()
@@ -760,6 +814,7 @@ describe("the details", () => {
       "Why this rating",
       "Outlook",
       "Ratings",
+      "How to act",
       "Price chart",
       "Signals by group",
       "Company quality",
@@ -1078,8 +1133,10 @@ describe("similar past cases", () => {
     expect(await within(section()).findByText("None.")).toBeVisible()
     cleanup()
     await open("?stock=AAA", STOCKS, META, httpError(500, "Broken."))
-    expect(await within(section()).findByRole("alert")).toHaveTextContent(
-      "The backtest could not be loaded. Broken."
-    )
+    await waitFor(() => {
+      expect(within(section()).getByRole("alert")).toHaveTextContent(
+        "The backtest could not be loaded. Broken."
+      )
+    })
   })
 })

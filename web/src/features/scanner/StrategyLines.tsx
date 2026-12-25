@@ -1,13 +1,15 @@
 import { useContext } from "react"
 
-import type { Meta, Scan, ScanRow } from "@/api/types"
+import type { Meta, Scan, ScanRow, Strategy } from "@/api/types"
 import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
+import { formatRating } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 import { CurrentRowContext } from "./currentRow"
 import { reaches } from "./filterStocks"
 import { RatingBar } from "./RatingBar"
 import { RatingChange } from "./RatingChange"
+import { RowButton } from "./RowButton"
 import { RowHint } from "./RowHint"
 import { StrategyChecklist } from "./StrategyChecklist"
 import { StrategyChip } from "./StrategyChip"
@@ -16,10 +18,17 @@ interface StrategyLinesProps {
   row: ScanRow
   scan: Scan
   meta: Meta
+  /** Opens the plan of a strategy in the details. */
+  onOpenPlan: (strategy: Strategy) => void
 }
 
 /** All strategies with their ratings for a stock, in an expanded row and in the details. */
-export function StrategyLines({ row, scan, meta }: StrategyLinesProps) {
+export function StrategyLines({
+  row,
+  scan,
+  meta,
+  onOpenPlan,
+}: StrategyLinesProps) {
   return (
     <ul
       aria-label={`Strategies of ${row.ticker}`}
@@ -32,6 +41,7 @@ export function StrategyLines({ row, scan, meta }: StrategyLinesProps) {
           scan={scan}
           meta={meta}
           strategy={strategy}
+          onOpenPlan={onOpenPlan}
         />
       ))}
     </ul>
@@ -41,7 +51,6 @@ export function StrategyLines({ row, scan, meta }: StrategyLinesProps) {
 /** Where the parts of a line are: on one row if there is room, else on two or three. */
 const LAYOUT = cn(
   "grid items-center gap-x-4 gap-y-1 py-1.5",
-  // The area "action" at the right end is for the button that says how to act.
   "grid-cols-[minmax(0,1fr)_auto_auto] [grid-template-areas:'name_name_action'_'rating_mark_mark'_'signs_signs_signs']",
   "@4xl:grid-cols-[11.5rem_minmax(0,1fr)_18.5rem_5.5rem] @4xl:[grid-template-areas:'name_rating_mark_action'_'._signs_signs_signs']",
   "@7xl:grid-cols-[11.5rem_13rem_18.5rem_minmax(0,1fr)_5.5rem] @7xl:[grid-template-areas:'name_rating_mark_signs_action']"
@@ -52,12 +61,14 @@ function StrategyLine({
   scan,
   meta,
   strategy,
+  onOpenPlan,
 }: StrategyLinesProps & { strategy: Meta["strategies"][number] }) {
   const isInCurrentRow = useContext(CurrentRowContext)
   const { id, name, description, holding_time: holdingTime } = strategy
   const rating = row.ratings[id]
   const isBest = row.best.strategy === id
-  const isWeak = !reaches(rating.rating, scan.min_rating)
+  const isFitting = reaches(rating.rating, scan.min_rating)
+  const isWeak = !isFitting
   return (
     <li className={LAYOUT}>
       <div className="flex flex-wrap items-baseline gap-x-1.5 [grid-area:name] @4xl:flex-col">
@@ -87,6 +98,7 @@ function StrategyLine({
           <StrategyChip
             label={name}
             rating={rating}
+            text={formatRating(rating.rating, scan.min_rating, isFitting)}
             meta={meta}
             noQualityReason={row.no_quality_reason}
           />
@@ -104,6 +116,17 @@ function StrategyLine({
           strategy={strategy}
           meta={meta}
         />
+      </div>
+      <div className="justify-self-end [grid-area:action]">
+        <RowButton
+          variant="outline"
+          aria-label={`How to act on ${row.ticker}: ${name}`}
+          onClick={() => {
+            onOpenPlan(id)
+          }}
+        >
+          How to act
+        </RowButton>
       </div>
     </li>
   )

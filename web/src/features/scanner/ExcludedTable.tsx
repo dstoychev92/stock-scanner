@@ -37,7 +37,7 @@ export function ExcludedTable({
 }: ExcludedTableProps) {
   const onOpen = useCallback(
     (ticker: string) => {
-      onChange({ selected: ticker })
+      onChange({ selected: ticker, plan: null })
     },
     [onChange]
   )

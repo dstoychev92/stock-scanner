@@ -24,6 +24,8 @@ export interface ScannerView {
   showExcluded: boolean
   /** The ticker of the selected stock. */
   selected: string | null
+  /** The strategy whose plan its details show; null for the one that fits it best. */
+  plan: Strategy | null
   /** The tickers of the rows that show all their strategy ratings. */
   expanded: string[]
 }
@@ -82,6 +84,8 @@ export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {
     withExplanation: params.get("explained") === "1",
     showExcluded: params.get("view") === "excluded",
     selected: params.get("stock"),
+    plan:
+      meta.strategies.find(({ id }) => id === params.get("plan"))?.id ?? null,
     // Written with spaces, which are a plain "+" in an address.
     expanded: params.get("open")?.split(" ").filter(Boolean) ?? [],
   }
@@ -108,6 +112,7 @@ export function viewToUrl(view: ScannerView, meta: Meta): URLSearchParams {
   add("explained", "1", view.withExplanation)
   add("view", "excluded", view.showExcluded)
   add("stock", view.selected)
+  add("plan", view.plan, view.selected !== null && view.plan !== null)
   add("open", view.expanded.join(" "), view.expanded.length > 0)
   return params
 }

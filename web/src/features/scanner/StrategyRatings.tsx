@@ -1,4 +1,4 @@
-import type { Meta, Scan, ScanRow } from "@/api/types"
+import type { Meta, Scan, ScanRow, Strategy } from "@/api/types"
 import { Hint } from "@/components/Hint"
 
 import { CurrentRowContext } from "./currentRow"
@@ -11,6 +11,8 @@ interface StrategyRatingsProps {
   meta: Meta
   /** Whether to show the level at which the setup fails. */
   withInvalidation: boolean
+  /** Shows the plan of a strategy. */
+  onOpenPlan: (strategy: Strategy) => void
 }
 
 /** The strategy that fits a stock best, and all strategy ratings with their parts. */
@@ -19,6 +21,7 @@ export function StrategyRatings({
   scan,
   meta,
   withInvalidation,
+  onOpenPlan,
 }: StrategyRatingsProps) {
   const { best_strategy: best, rating: texts, strategies } = meta
   const fitting = strategies.find(({ id }) => id === row.best.strategy)
@@ -31,7 +34,12 @@ export function StrategyRatings({
       </p>
       {/* In the panel everything is a tab stop, as in the current row of the table. */}
       <CurrentRowContext value>
-        <StrategyLines row={row} scan={scan} meta={meta} />
+        <StrategyLines
+          row={row}
+          scan={scan}
+          meta={meta}
+          onOpenPlan={onOpenPlan}
+        />
       </CurrentRowContext>
       <p className="text-xs text-muted-foreground">
         <Hint text={texts.description}>What a rating says</Hint>,{" "}

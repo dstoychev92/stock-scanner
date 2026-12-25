@@ -9,6 +9,8 @@ export interface ChartColors {
   background: string
   volume: string
   level: string
+  /** The prices of a plan: neutral, so that no line looks like a warning or a promise. */
+  plan: string
   /** By the position of the average, shortest first. */
   averages: string[]
 }
@@ -22,6 +24,7 @@ export const LIGHT: ChartColors = {
   background: "#ffffff",
   volume: "#c4c4c4",
   level: "#666666",
+  plan: "#111111",
   averages: ["#257de0", "#f47230", "#00b894"],
 }
 
@@ -33,5 +36,6 @@ export const DARK: ChartColors = {
   background: "#101010",
   volume: "#4a4a4a",
   level: "#a0a0a0",
+  plan: "#f2f2f2",
   averages: ["#338ced", "#e76624", "#00a888"],
 }

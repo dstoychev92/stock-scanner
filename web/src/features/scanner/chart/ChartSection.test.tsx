@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, expect, it, vi } from "vitest"
 
-import type { Chart } from "@/api/types"
+import type { Chart, PlanLevel } from "@/api/types"
 import {
   type Answer,
   CHART,
@@ -19,7 +19,12 @@ type HoverHandler = (event: { time?: string; logical?: number }) => void
 
 /** What the page asked the chart library to draw, for the newest chart. */
 const drawn = vi.hoisted(() => ({
-  series: [] as { type: string; data: unknown[]; levels: unknown[] }[],
+  series: [] as {
+    type: string
+    options: object
+    data: unknown[]
+    levels: unknown[]
+  }[],
   options: {},
   hover: undefined as HoverHandler | undefined,
   removed: 0,
@@ -29,15 +34,16 @@ vi.mock("lightweight-charts", () => ({
   CandlestickSeries: "candles",
   HistogramSeries: "histogram",
   LineSeries: "line",
-  LineStyle: { Dashed: 2, LargeDashed: 3, SparseDotted: 4 },
+  LineStyle: { Solid: 0, Dashed: 2, LargeDashed: 3, SparseDotted: 4 },
   CrosshairMode: { Magnet: 1 },
   createChart: (_element: unknown, options: object) => {
     drawn.options = options
     drawn.series = []
     return {
-      addSeries: (type: string) => {
+      addSeries: (type: string, seriesOptions: object) => {
         const series = {
           type,
+          options: seriesOptions,
           data: [] as unknown[],
           levels: [] as unknown[],
           setData: (data: unknown[]) => (series.data = data),
@@ -119,6 +125,38 @@ it("draws the bars, averages, volume and levels of the API", async () => {
     "href",
     "https://www.tradingview.com/"
   )
+})
+
+const PLAN = [
+  { id: "stop", name: "Stop-loss", price: 8, change: -0.36, rule: "" },
+  { id: "target", name: "Sell level", price: 14.9, change: 0.19, rule: "" },
+] satisfies PlanLevel[]
+
+it("draws the levels of a plan with their names, and makes room for them", async () => {
+  fakeApi({ [CHART_AAA]: ok(CHART) })
+  renderWithApi(<ChartSection ticker="AAA" meta={META} planLevels={PLAN} />)
+  await readout()
+  const [candles] = drawn.series
+  // The levels that the chart always has stay.
+  expect(candles?.levels).toMatchObject([
+    { price: 9.25 },
+    { price: 13.5 },
+    { price: 8, title: "Stop-loss", lineStyle: 0 },
+    { price: 14.9, title: "Sell level", lineStyle: 0 },
+  ])
+  expect(screen.getByRole("group", { name: "Price levels" })).toHaveTextContent(
+    "Swing low9.25Swing high13.50Stop-loss8.00Sell level14.90"
+  )
+  const { autoscaleInfoProvider: scale } = candles?.options as {
+    autoscaleInfoProvider: (original: () => unknown) => unknown
+  }
+  expect(scale(() => ({ priceRange: { minValue: 9, maxValue: 13 } }))).toEqual({
+    priceRange: { minValue: 8, maxValue: 14.9 },
+  })
+  expect(scale(() => ({ priceRange: { minValue: 5, maxValue: 20 } }))).toEqual({
+    priceRange: { minValue: 5, maxValue: 20 },
+  })
+  expect(scale(() => null)).toBeNull()
 })
 
 it("shows the last bar, or the one under the crosshair", async () => {

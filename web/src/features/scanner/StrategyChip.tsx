@@ -7,6 +7,8 @@ interface StrategyChipProps {
   /** The name of the rating. */
   label: string
   rating: Rating
+  /** The rating as it is written; without it as a whole number. */
+  text?: string
   meta: Meta
   /** Why there is no quality rating; null if there is one. */
   noQualityReason: string | null
@@ -16,6 +18,7 @@ interface StrategyChipProps {
 export function StrategyChip({
   label,
   rating,
+  text,
   meta,
   noQualityReason,
 }: StrategyChipProps) {
@@ -23,6 +26,7 @@ export function StrategyChip({
     <RatingChip
       label={label}
       value={rating.rating}
+      text={text}
       color={rating.color}
       isSignsOnly={rating.signs_only}
     />
