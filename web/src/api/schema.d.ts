@@ -2470,7 +2470,8 @@ export interface components {
          * @description The names and fixed texts of the plans.
          *
          *     `levels` names the prices of a plan and `exit_reasons` how trades of the test ended.
-         *     `notes` belong to every display of a plan.
+         *     `notes` belong to every display of a plan, and `not_fitting` to that of a strategy that does
+         *     not fit the stock.
          */
         PlansInfo: {
             /** Plans */
@@ -2479,6 +2480,8 @@ export interface components {
             levels: components["schemas"]["NamedItem"][];
             /** Exit Reasons */
             exit_reasons: components["schemas"]["NamedItem"][];
+            /** Not Fitting */
+            not_fitting: string;
             /** Notes */
             notes: string[];
         };
@@ -3029,7 +3032,8 @@ export interface components {
          * @description The plan of a stock for one strategy, made after the close of `day` for the next session.
          *
          *     Without a plan `no_plan` and `no_plan_text` say why, and there are no levels. `rating`, `color`
-         *     and `fits` are those of the newest scan and null for a stock without a rating. `risk` and
+         *     and `fits` are those of the newest scan and null for a stock without a rating, which
+         *     `fits_text` says in words. `risk` and
          *     `reward` are fractions of the reference price. `stop_adjustment` tells that the stop-loss was
          *     moved to the smallest or largest risk allowed, `target_at_high` that the sell level is an
          *     earlier high. `test` is null if none is stored.
@@ -3044,6 +3048,8 @@ export interface components {
             color: string | null;
             /** Fits */
             fits: boolean | null;
+            /** Fits Text */
+            fits_text: string;
             /**
              * Day
              * Format: date

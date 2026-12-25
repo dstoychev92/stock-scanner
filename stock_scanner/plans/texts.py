@@ -45,6 +45,7 @@ OWN_PRICE_NOTE = (
     "level by the same rules from the price paid at the open, so they can differ from those shown."
 )
 GAP_NOTE = "If the price opens below a stop-loss or an exit level, the loss is larger than shown."
+NOT_FITTING_NOTE = "The plan is only what its rules would say about this stock."
 PLAN_NOTES = [ADVICE_NOTE, OWN_PRICE_NOTE, GAP_NOTE]
 
 TOGETHER_NOTE = (
@@ -75,6 +76,13 @@ BACKTEST_NOTES = [
     FILL_NOTE,
     RISING_YEARS_NOTE,
 ]
+
+
+def fits_text(fits: bool | None) -> str:
+    """Return whether the strategy of a plan fits the stock; None for one without a rating."""
+    if fits is None:
+        return "the stock has no rating in the latest scan"
+    return "the strategy fits" if fits else "the strategy does not fit"
 
 
 def entry_text(strategy: Strategy, min_rating: float) -> str:

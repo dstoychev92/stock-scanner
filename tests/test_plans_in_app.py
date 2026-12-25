@@ -29,10 +29,12 @@ from stock_scanner.plans.simulation import ExitReason
 from stock_scanner.plans.texts import (
     EXIT_NAMES,
     LEVEL_NAMES,
+    NOT_FITTING_NOTE,
     PLAN_NAMES,
     PLAN_NOTES,
     backtest_notes,
     comparison_text,
+    fits_text,
     too_few_text,
 )
 from stock_scanner.prices.store import PriceStore
@@ -217,9 +219,16 @@ def test_meta_names_the_plans(client: TestClient, small: Settings) -> None:
     assert set(LEVEL_NAMES) == set(LevelId)
     assert set(EXIT_NAMES) <= set(ExitReason)
     assert info["notes"] == PLAN_NOTES
+    assert info["not_fitting"] == NOT_FITTING_NOTE
     for entry in info["plans"]:
         expected = backtest_notes(Strategy(entry["id"]), small.strategies.min_rating)
         assert entry["test_notes"] == expected
+
+
+def test_fits_text() -> None:
+    assert fits_text(True) == "the strategy fits"
+    assert fits_text(False) == "the strategy does not fit"
+    assert fits_text(None) == "the stock has no rating in the latest scan"
 
 
 def check_plans(answer: dict, plans: StockPlans) -> None:
@@ -229,6 +238,7 @@ def check_plans(answer: dict, plans: StockPlans) -> None:
         plan = entry.plan
         assert served["name"] == PLAN_NAMES[strategy]
         assert (served["rating"], served["fits"]) == (entry.rating, entry.fits)
+        assert served["fits_text"] == fits_text(entry.fits)
         assert served["day"] == str(plan.day)
         for name in (
             "no_plan",

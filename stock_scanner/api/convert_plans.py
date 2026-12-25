@@ -27,10 +27,12 @@ from stock_scanner.plans.on_demand import PlanTests, StockPlan, StockPlans
 from stock_scanner.plans.texts import (
     EXIT_NAMES,
     LEVEL_NAMES,
+    NOT_FITTING_NOTE,
     PLAN_NAMES,
     PLAN_NOTES,
     backtest_notes,
     comparison_text,
+    fits_text,
     too_few_text,
 )
 from stock_scanner.rating import rating_color
@@ -47,6 +49,7 @@ def plans_info(settings: Settings) -> PlansInfo:
         ],
         levels=[NamedItem(id=level, name=name) for level, name in LEVEL_NAMES.items()],
         exit_reasons=[NamedItem(id=reason, name=name) for reason, name in EXIT_NAMES.items()],
+        not_fitting=NOT_FITTING_NOTE,
         notes=PLAN_NOTES,
     )
 
@@ -94,6 +97,7 @@ def _stock_plan(
         rating=entry.rating,
         color=rating_color(entry.rating, settings.rating.color),
         fits=entry.fits,
+        fits_text=fits_text(entry.fits),
         day=plan.day,
         reference_price=plan.reference_price,
         no_plan=plan.no_plan,
