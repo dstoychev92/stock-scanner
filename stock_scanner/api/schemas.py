@@ -1716,16 +1716,16 @@ class HoldingComparisonOut(BaseModel):
 class PlanTestSummaryOut(BaseModel):
     """The test of a plan in short: all years, after the entry signal.
 
-    `entry` says on which days the test buys, `holding_sessions` after how many sessions "just
-    holding" sells. `tail_share` is the share of the trades beyond the tail figures.
+    `holding_sessions` says after how many sessions "just holding" sells, `tail_share` is the share
+    of the trades beyond the tail figures. `notes` belong to every display of it.
     """
 
     first_day: date | None
     as_of: date | None
-    entry: str
     holding_sessions: int
     tail_share: float
     too_few: str
+    notes: list[str]
     closed: TradeFiguresOut
     comparison: HoldingComparisonOut
 

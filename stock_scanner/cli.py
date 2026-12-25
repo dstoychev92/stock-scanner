@@ -165,7 +165,13 @@ from stock_scanner.pipeline import (
 )
 from stock_scanner.plans.backtest import PlanBacktest
 from stock_scanner.plans.on_demand import PlanError, StockPlan, newest_plan_tests, stock_plans
-from stock_scanner.plans.texts import PLAN_NAMES, backtest_lines, comparison_text, plan_lines
+from stock_scanner.plans.texts import (
+    PLAN_NAMES,
+    backtest_lines,
+    backtest_notes,
+    comparison_text,
+    plan_lines,
+)
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.store import PriceStore
@@ -812,6 +818,10 @@ def _plan_show(settings: Settings, options: argparse.Namespace) -> int:
             print()
     if no_test is not None:
         print(no_test)
+    for test in tests.values():
+        print(f"About the test of the {PLAN_NAMES[test.strategy]}:")
+        for note in backtest_notes(test.strategy, test.min_rating):
+            print(f"  {note}")
     return 1 if failed else 0
 
 

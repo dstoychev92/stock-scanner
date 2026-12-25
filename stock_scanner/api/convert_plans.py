@@ -31,7 +31,6 @@ from stock_scanner.plans.texts import (
     PLAN_NOTES,
     backtest_notes,
     comparison_text,
-    entry_text,
     too_few_text,
 )
 from stock_scanner.rating import rating_color
@@ -119,10 +118,10 @@ def _test_summary(test: PlanBacktest) -> PlanTestSummaryOut:
     return PlanTestSummaryOut(
         first_day=test.first_day,
         as_of=test.as_of,
-        entry=entry_text(test.strategy, test.min_rating),
         holding_sessions=test.holding_sessions,
         tail_share=test.tail_share,
         too_few=too_few_text(test.min_trades),
+        notes=backtest_notes(test.strategy, test.min_rating),
         closed=TradeFiguresOut(**asdict(figures.closed)),
         comparison=_comparison(figures.comparison, test),
     )

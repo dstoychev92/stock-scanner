@@ -2441,22 +2441,22 @@ export interface components {
          * PlanTestSummaryOut
          * @description The test of a plan in short: all years, after the entry signal.
          *
-         *     `entry` says on which days the test buys, `holding_sessions` after how many sessions "just
-         *     holding" sells. `tail_share` is the share of the trades beyond the tail figures.
+         *     `holding_sessions` says after how many sessions "just holding" sells, `tail_share` is the share
+         *     of the trades beyond the tail figures. `notes` belong to every display of it.
          */
         PlanTestSummaryOut: {
             /** First Day */
             first_day: string | null;
             /** As Of */
             as_of: string | null;
-            /** Entry */
-            entry: string;
             /** Holding Sessions */
             holding_sessions: number;
             /** Tail Share */
             tail_share: number;
             /** Too Few */
             too_few: string;
+            /** Notes */
+            notes: string[];
             closed: components["schemas"]["TradeFiguresOut"];
             comparison: components["schemas"]["HoldingComparisonOut"];
         };

@@ -5797,10 +5797,6 @@
             ],
             "title": "As Of"
           },
-          "entry": {
-            "type": "string",
-            "title": "Entry"
-          },
           "holding_sessions": {
             "type": "integer",
             "title": "Holding Sessions"
@@ -5813,6 +5809,13 @@
             "type": "string",
             "title": "Too Few"
           },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
           "closed": {
             "$ref": "#/components/schemas/TradeFiguresOut"
           },
@@ -5824,15 +5827,15 @@
         "required": [
           "first_day",
           "as_of",
-          "entry",
           "holding_sessions",
           "tail_share",
           "too_few",
+          "notes",
           "closed",
           "comparison"
         ],
         "title": "PlanTestSummaryOut",
-        "description": "The test of a plan in short: all years, after the entry signal.\n\n`entry` says on which days the test buys, `holding_sessions` after how many sessions \"just\nholding\" sells. `tail_share` is the share of the trades beyond the tail figures."
+        "description": "The test of a plan in short: all years, after the entry signal.\n\n`holding_sessions` says after how many sessions \"just holding\" sells, `tail_share` is the share\nof the trades beyond the tail figures. `notes` belong to every display of it."
       },
       "PlansInfo": {
         "properties": {

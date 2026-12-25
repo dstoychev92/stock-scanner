@@ -275,6 +275,7 @@ def test_plans_of_a_rated_stock(client: TestClient, small: Settings, tmp_path: P
         assert short["closed"]["exit_shares"] == dict(chosen.closed.exit_shares)
         assert short["comparison"]["holding"]["low_tail"] == chosen.comparison.holding.low_tail
         assert short["comparison"]["plan"]["low_tail"] == chosen.comparison.plan.low_tail
+        assert short["notes"] == backtest_notes(test.strategy, test.min_rating)
         # One stock has far too few trades.
         assert not short["closed"]["enough_trades"]
         assert short["too_few"] == too_few_text(small.plans.min_trades)
@@ -380,6 +381,9 @@ def test_the_commands(command: Callable[..., tuple[int, str]], small: Settings) 
     assert "are cached for NOPE" in output
     assert output.count("Test: ") == 6
     assert all(note in output for note in PLAN_NOTES)
+    for strategy in Strategy:
+        notes = backtest_notes(strategy, small.strategies.min_rating)
+        assert all(note in output for note in notes)
 
     code, output = command("plan", "test")
     assert code == 0
