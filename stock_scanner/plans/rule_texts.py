@@ -133,7 +133,7 @@ def target_text(
     }[plan_id]
     return (
         f"{high}, because it comes before {rules.target_r:g} times the risk of {money(risk)} "
-        "and prices often turn at an earlier high."
+        "above the last close."
     )
 
 
@@ -161,9 +161,12 @@ def no_plan_text(reason: NoPlanReason, values: pd.Series, settings: Settings) ->
         return "No plan: the price history is too short for its levels."
     average = f"{settings.signals.sma_long}-day average, {money(values[LONG_AVERAGE])}"
     if reason == NoPlanReason.BELOW_LONG_AVERAGE:
+        # Less than a cent apart, both prices read the same.
+        same = money(values[CLOSE]) == money(values[LONG_AVERAGE])
+        below = "less than a cent below" if same else "below"
         return (
             f"No plan: the stock is not in a long-term uptrend. Its close, {money(values[CLOSE])}, "
-            f"is below the {average}."
+            f"is {below} the {average}."
         )
     return (
         f"No plan: the stock is too far above its long-term average; wait. Its close, "

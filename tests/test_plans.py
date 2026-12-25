@@ -78,6 +78,7 @@ def test_short_term_target_at_the_swing_high(
     assert plan.stop.price == pytest.approx(98.5)
     assert plan.target.price == pytest.approx(target)
     assert plan.target_at_high == at_high
+    assert ("The last swing high, because it comes before 2 times" in plan.target.rule) == at_high
     # One session earlier the swing high is not confirmed yet.
     assert not make_plan(SHORT, bars.iloc[:-1], settings).target_at_high
 
@@ -158,6 +159,7 @@ def test_long_term_plan_by_hand(settings: Settings) -> None:
     ("last_close", "reason", "text"),
     [
         (99, NoPlanReason.BELOW_LONG_AVERAGE, "is below the 200-day average, 100.00"),
+        (99.999, NoPlanReason.BELOW_LONG_AVERAGE, "is less than a cent below the 200-day"),
         (100, None, None),
         # The average rises to 100.125 and 25% above it is 125.16.
         (125, None, None),
