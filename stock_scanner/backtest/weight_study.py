@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from stock_scanner.analysis import UniverseAnalysis
-from stock_scanner.backtest.cases import CaseSource, case_source, subject_statistics
+from stock_scanner.backtest.cases import CaseSource, case_source, first_row, subject_statistics
 from stock_scanner.backtest.result import BacktestDefinition, BacktestResult, Regime, Statistic
 from stock_scanner.backtest.stats import Cases, summarise
 from stock_scanner.backtest.subjects import (
@@ -224,7 +224,7 @@ def run_weight_study(analysis: UniverseAnalysis, settings: Settings) -> WeightSt
     study = config.weight_study
     source = case_source(analysis, settings)
     judge = _Judge(analysis, source, config.default_horizon)
-    split = _first_row(source.dates, study.split_date)
+    split = first_row(source.dates, study.split_date)
 
     fitting, test = {}, {}
     for horizon in config.horizons:
@@ -521,7 +521,7 @@ def _walk_forward(
         return WalkForward({}, [])
     weightings, ratings = {}, []
     for year in range(first_year, int(year_of_case.max()) + 1):
-        known = ended_before(_first_row(dates, date(year, 1, 1)), cases, exits)
+        known = ended_before(first_row(dates, date(year, 1, 1)), cases, exits)
         weightings[year] = judge.fit(known)
         ratings += [
             (weighting, judge.rating(weighting, years == year))
@@ -540,11 +540,6 @@ def _walk_forward(
                 pooled = pd.concat([rating for _, rating in of_candidate]).reindex(dates)
                 judgements.append(judge.judge_all_days(of_candidate[0][0], pooled, tested))
     return WalkForward(weightings, judgements)
-
-
-def _first_row(dates: pd.DatetimeIndex, day: date) -> int:
-    """Return the position of the first date on or after a day."""
-    return int(dates.searchsorted(pd.Timestamp(day)))
 
 
 def _difference(value: float | None, other: float | None) -> float | None:

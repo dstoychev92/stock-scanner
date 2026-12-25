@@ -212,7 +212,9 @@ def compute_universe_signals(
         for signal, values in active.items():
             values[rows, column] = signals.active[signal].to_numpy()
         eligible[rows, column] = is_eligible(bars, settings.universe.filters).to_numpy()
-        returns[rows, column] = _return_over(bars["close"], strength.rank_sessions).to_numpy()
+        returns[rows, column] = indicators.return_over(
+            bars["close"], strength.rank_sessions
+        ).to_numpy()
         beats_benchmark[rows, column] = _beats_benchmark(bars["close"], benchmark_close, strength)
         close, details = bars["close"], signals.details
         above_medium[rows, column] = (close > details["sma50"]).to_numpy()
@@ -266,7 +268,9 @@ def eligible_returns(
     for ticker, raw_bars in bars_by_ticker.items():
         bars = adjusted_bars(raw_bars)
         eligible = is_eligible(bars, settings.universe.filters)
-        columns[ticker] = _return_over(bars["close"], sessions).where(eligible).reindex(days)
+        columns[ticker] = (
+            indicators.return_over(bars["close"], sessions).where(eligible).reindex(days)
+        )
     return pd.DataFrame(columns, index=pd.DatetimeIndex(days), dtype=float)
 
 
@@ -278,17 +282,15 @@ def _all_dates(bars_by_ticker: Mapping[str, pd.DataFrame]) -> pd.DatetimeIndex:
     return dates
 
 
-def _return_over(close: pd.Series, sessions: int) -> pd.Series:
-    return close / close.shift(sessions) - 1
-
-
 def _beats_benchmark(
     close: pd.Series, benchmark_close: pd.Series, settings: RelativeStrengthSettings
 ) -> np.ndarray:
     """Compare returns between the same two dates: the ticker's own sessions count."""
     benchmark = benchmark_close.reindex(close.index)
     sessions = settings.benchmark_sessions
-    return (_return_over(close, sessions) > _return_over(benchmark, sessions)).to_numpy()
+    return (
+        indicators.return_over(close, sessions) > indicators.return_over(benchmark, sessions)
+    ).to_numpy()
 
 
 def _latest_details(details: pd.DataFrame) -> list[object]:

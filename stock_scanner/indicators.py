@@ -17,6 +17,38 @@ def simple_moving_average(values: pd.Series, sessions: int) -> pd.Series:
     return values.rolling(sessions).mean()
 
 
+def return_over(values: pd.Series, sessions: int) -> pd.Series:
+    """Return the change from the value `sessions` sessions earlier, as a fraction."""
+    return values / values.shift(sessions) - 1
+
+
+def return_volatility(values: pd.Series, sessions: int) -> pd.Series:
+    """Return the standard deviation of the last `sessions` one-day changes, as a fraction."""
+    return return_over(values, 1).rolling(sessions).std()
+
+
+def usual_volume(volume: pd.Series, sessions: int) -> pd.Series:
+    """Return the mean volume of the `sessions` sessions before the day, the day left out."""
+    return simple_moving_average(volume.shift(1), sessions)
+
+
+def sessions_since_higher(values: pd.Series, most: int) -> pd.Series:
+    """Return how many sessions ago a value was last above that of the day.
+
+    At most `most`. If no earlier value is higher, all earlier sessions and the day count.
+    """
+    result = np.empty(len(values))
+    # The positions of the values that no later one has reached, so the highest comes first.
+    higher: list[int] = []
+    known = values.tolist()
+    for position, value in enumerate(known):
+        while higher and known[higher[-1]] <= value:
+            higher.pop()
+        result[position] = position - higher[-1] if higher else position + 1
+        higher.append(position)
+    return pd.Series(np.minimum(result, most), index=values.index)
+
+
 def crossed_above(line: pd.Series, reference: pd.Series | float) -> pd.Series:
     """Return whether `line` is above `reference` after not being above it the day before."""
     distance = line - reference

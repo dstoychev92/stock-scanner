@@ -6,6 +6,7 @@ window before the as-of date. Every such day counts, also consecutive ones.
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -91,6 +92,11 @@ def case_source(analysis: UniverseAnalysis, settings: Settings) -> CaseSource:
         benchmark=adjusted_bars(analysis.benchmark_bars).loc[:as_of, _OUTCOME_PRICES],
         conditions=analysis.conditions["score"],
     )
+
+
+def first_row(dates: pd.DatetimeIndex, day: date) -> int:
+    """Return the position of the first date on or after a day."""
+    return int(dates.searchsorted(pd.Timestamp(day)))
 
 
 def subject_statistics(
