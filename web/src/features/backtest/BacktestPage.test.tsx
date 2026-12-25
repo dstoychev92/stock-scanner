@@ -49,6 +49,7 @@ const expectAddress = (expected: string) =>
   })
 
 const REFERENCES = ["Baseline (all rated stocks)", "SPY itself"]
+const WARNINGS = ["Warning signs", "W1Downtrend", "W2Breakdown"]
 
 describe("the signals", () => {
   it("are listed after the baseline and the benchmark", async () => {
@@ -60,6 +61,7 @@ describe("the signals", () => {
       "P1Dip",
       "V1Heavy",
       "T2Cross",
+      ...WARNINGS,
     ])
     expect(
       within(table("Signals"))
@@ -104,12 +106,53 @@ describe("the signals", () => {
 
   it("have no figures without enough cases", async () => {
     await open()
-    expect(rows("Signals").at(-1)).toEqual([
+    expect(rows("Signals")[5]).toEqual([
       "T2Cross",
       "29",
       "29",
       "fewer than 30 cases",
     ])
+  })
+
+  it("have the warning signs in a part of their own, sorted like the others", async () => {
+    await open()
+    const [, first, second] = rows("Signals").slice(-3)
+    expect(first?.slice(0, 5)).toEqual([
+      "W1Downtrend",
+      "600",
+      "600",
+      "+2.18%",
+      "+1.14%",
+    ])
+    expect(second?.at(-1)).toBe("fewer than 30 cases")
+    expect(within(table("Signals")).getByText("W1")).toHaveClass(
+      "bg-sign-warning"
+    )
+    expect(within(table("Signals")).getByText("T1")).toHaveClass("bg-sign-good")
+    await sortBy("Signals", "Cases")
+    await sortBy("Signals", "Cases")
+    expect(names("Signals").slice(-3)).toEqual(WARNINGS)
+    act(() => {
+      screen.getByRole("button", { name: "Downtrend" }).focus()
+    })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Downtrend. Going down.After W1."
+    )
+  })
+
+  it("have no such part in an older backtest", async () => {
+    const isOld = ({ kind }: { kind: string }) => kind !== "warning"
+    fakeApi({
+      [LATEST]: ok({
+        ...BACKTEST,
+        subjects: BACKTEST.subjects.filter(isOld),
+        statistics: BACKTEST.statistics.filter(({ subject }) => isOld(subject)),
+      }),
+    })
+    renderApp("/backtest")
+    await screen.findByRole("region", { name: "What to show" })
+    expect(names("Signals")).toHaveLength(6)
+    expect(screen.queryByText("Warning signs")).toBeNull()
   })
 
   it("are explained on keyboard focus", async () => {
@@ -122,7 +165,7 @@ describe("the signals", () => {
 
   it("are sorted by a column, then the other way, then as usual", async () => {
     await open()
-    const signals = () => names("Signals").slice(2)
+    const signals = () => names("Signals").slice(2, 6)
     await sortBy("Signals", "vs baseline")
     expect(signals()).toEqual(["P1Dip", "T1Uptrend", "V1Heavy", "T2Cross"])
     expect(
@@ -243,7 +286,7 @@ it("reads the address", async () => {
 
 it("may have nonsense in the address", async () => {
   await open("?show=x&horizon=7&days=y&sort=z")
-  expect(names("Signals")).toHaveLength(6)
+  expect(names("Signals")).toHaveLength(9)
   await expectAddress("")
 })
 

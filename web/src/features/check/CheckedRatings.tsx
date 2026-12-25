@@ -1,7 +1,8 @@
-import type { CheckedStock, Meta } from "@/api/types"
+import type { CheckedStock, Meta, SignalInfo } from "@/api/types"
 import { Hint } from "@/components/Hint"
 import { RatingChip } from "@/components/RatingChip"
-import { SIGNAL_TAG } from "@/components/signalTag"
+import { SignBadge } from "@/components/SignBadge"
+import { SignText } from "@/components/SignText"
 import { EarningsSection } from "@/features/scanner/EarningsSection"
 import { formatLocalTime, formatPoints } from "@/lib/format"
 
@@ -10,10 +11,11 @@ interface CheckedRatingsProps {
   meta: Meta
 }
 
-/** The ratings of a checked stock, its active signals and its next report. */
+/** The ratings of a checked stock, its active signals, its warning signs and its next report. */
 export function CheckedRatings({ rated, meta }: CheckedRatingsProps) {
   const { quality } = rated
-  const active = meta.signals.filter(({ id }) => rated.signals.includes(id))
+  const named = (ids: string[]) =>
+    meta.signals.filter(({ id }) => ids.includes(id))
   const best = meta.strategies.find(({ id }) => id === rated.best_strategy)
   // A check from before the strategies has retired ratings and says nothing about them.
   const isByStrategy = meta.strategies.every(({ id }) =>
@@ -84,20 +86,33 @@ export function CheckedRatings({ rated, meta }: CheckedRatingsProps) {
       </section>
       <section aria-label="Active signals" className="flex flex-col gap-1">
         <h3 className="font-semibold">Active signals</h3>
-        {active.length === 0 ? (
-          <p className="text-muted-foreground">No signal is active.</p>
-        ) : (
-          <ul className="flex flex-wrap gap-x-4 gap-y-1">
-            {active.map(({ id, name, description }) => (
-              <li key={id} className="flex items-center gap-1.5">
-                <span className={SIGNAL_TAG}>{id}</span>
-                <Hint text={description}>{name}</Hint>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ActiveSigns signs={named(rated.signals)} none="No signal is active." />
       </section>
+      {/* A check from before the warning signs does not know them. */}
+      {rated.warnings !== null && (
+        <section aria-label="Warning signs" className="flex flex-col gap-1">
+          <h3 className="font-semibold">Warning signs</h3>
+          <ActiveSigns
+            signs={named(rated.warnings)}
+            none="No warning sign is active."
+          />
+        </section>
+      )}
       <EarningsSection earnings={rated.earnings} meta={meta} />
     </>
+  )
+}
+
+function ActiveSigns({ signs, none }: { signs: SignalInfo[]; none: string }) {
+  if (signs.length === 0) return <p className="text-muted-foreground">{none}</p>
+  return (
+    <ul className="flex flex-wrap gap-x-4 gap-y-1">
+      {signs.map((sign) => (
+        <li key={sign.id} className="flex items-center gap-1.5">
+          <SignBadge kind={sign.kind}>{sign.id}</SignBadge>
+          <Hint text={<SignText sign={sign} />}>{sign.name}</Hint>
+        </li>
+      ))}
+    </ul>
   )
 }

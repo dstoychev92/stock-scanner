@@ -376,7 +376,24 @@ describe("a written check", () => {
       "88.2, from figures downloaded"
     )
     expect(section("Active signals")).toHaveTextContent("T1UptrendP1Dip")
+    expect(section("Warning signs")).toHaveTextContent("W1Downtrend")
+    expect(within(section("Warning signs")).getByText("W1")).toHaveClass(
+      "bg-sign-warning"
+    )
     expect(screen.getByText("Thu, 24 Dec 2026")).toBeVisible()
+  })
+
+  it.each([
+    { warnings: [], text: "Warning signsNo warning sign is active." },
+    // As in a check from before the warning signs.
+    { warnings: null, text: null },
+  ])("says when no warning sign is active: $warnings", async (entry) => {
+    const { rated } = CHECK
+    if (!rated) throw new Error("no ratings")
+    await show({ ...CACHED, rated: { ...rated, warnings: entry.warnings } })
+    expect(section("Active signals")).toBeVisible()
+    const warnings = screen.queryByRole("region", { name: "Warning signs" })
+    expect(warnings?.textContent ?? null).toBe(entry.text)
   })
 
   it("names the retired ratings of an older check", async () => {

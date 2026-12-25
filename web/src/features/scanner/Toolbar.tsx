@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
@@ -110,7 +112,9 @@ export function Toolbar({
       <FilterSelect
         label="Sector"
         all="All sectors"
-        options={sectors.map((sector) => ({ id: sector, name: sector }))}
+        parts={[
+          { options: sectors.map((sector) => ({ id: sector, name: sector })) },
+        ]}
         value={view.sector}
         onChange={(sector) => {
           onChange({ sector })
@@ -118,20 +122,44 @@ export function Toolbar({
       />
       {!view.showExcluded && (
         <FilterSelect
-          label="Signal group"
+          label="Signals"
           all="Any signals"
-          options={meta.signal_groups}
-          value={view.group}
-          onChange={(group) => {
-            onChange({ group })
+          parts={meta.sign_kinds.map(({ id, name }) => ({
+            name,
+            options:
+              id === "warning"
+                ? meta.signals.filter(({ kind }) => kind === id)
+                : meta.signal_groups,
+          }))}
+          value={view.group ?? view.warning}
+          onChange={(chosen) => {
+            const group = meta.signal_groups.find(({ id }) => id === chosen)
+            onChange(
+              group || chosen === null
+                ? { group: group?.id ?? null, warning: null }
+                : { group: null, warning: chosen, withoutWarnings: false }
+            )
           }}
         />
+      )}
+      {!view.showExcluded && (
+        <FilterToggle
+          pressed={view.withoutWarnings}
+          onChange={(withoutWarnings) => {
+            onChange({
+              withoutWarnings,
+              warning: withoutWarnings ? null : view.warning,
+            })
+          }}
+        >
+          No warning signs
+        </FilterToggle>
       )}
       {!view.showExcluded && (
         <FilterSelect
           label="Best strategy"
           all="Any strategy"
-          options={strategyFilters(meta)}
+          parts={[{ options: strategyFilters(meta) }]}
           value={view.bestStrategy}
           onChange={(bestStrategy) => {
             onChange({ bestStrategy })
@@ -139,17 +167,14 @@ export function Toolbar({
         />
       )}
       {!view.showExcluded && (
-        <Toggle
-          size="sm"
-          variant="outline"
+        <FilterToggle
           pressed={view.withExplanation}
-          onPressedChange={(withExplanation) => {
+          onChange={(withExplanation) => {
             onChange({ withExplanation })
           }}
-          className="font-normal text-muted-foreground data-[state=on]:font-medium data-[state=on]:text-foreground"
         >
           Explained
-        </Toggle>
+        </FilterToggle>
       )}
       {/* Together, so that the count never wraps to a line of its own. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
@@ -193,11 +218,32 @@ export function Toolbar({
   )
 }
 
+interface FilterToggleProps {
+  pressed: boolean
+  onChange: (pressed: boolean) => void
+  children: string
+}
+
+function FilterToggle({ pressed, onChange, children }: FilterToggleProps) {
+  return (
+    <Toggle
+      size="sm"
+      variant="outline"
+      pressed={pressed}
+      onPressedChange={onChange}
+      className="font-normal text-muted-foreground data-[state=on]:font-medium data-[state=on]:text-foreground"
+    >
+      {children}
+    </Toggle>
+  )
+}
+
 interface FilterSelectProps<T extends string> {
   label: string
   /** The name of the choice that filters nothing. */
   all: string
-  options: { id: T; name: string }[]
+  /** The other choices, in parts that may have a heading. */
+  parts: { name?: string; options: { id: T; name: string }[] }[]
   value: T | null
   onChange: (value: T | null) => void
 }
@@ -205,10 +251,11 @@ interface FilterSelectProps<T extends string> {
 function FilterSelect<T extends string>({
   label,
   all,
-  options,
+  parts,
   value,
   onChange,
 }: FilterSelectProps<T>) {
+  const options = parts.flatMap((part) => part.options)
   return (
     <Select
       value={value ?? ALL}
@@ -226,10 +273,15 @@ function FilterSelect<T extends string>({
       </SelectTrigger>
       <SelectContent position="popper">
         <SelectItem value={ALL}>{all}</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.id} value={option.id}>
-            {option.name}
-          </SelectItem>
+        {parts.map((part, index) => (
+          <SelectGroup key={index} className="p-0">
+            {part.name && <SelectLabel>{part.name}</SelectLabel>}
+            {part.options.map((option) => (
+              <SelectItem key={option.id} value={option.id}>
+                {option.name}
+              </SelectItem>
+            ))}
+          </SelectGroup>
         ))}
       </SelectContent>
     </Select>

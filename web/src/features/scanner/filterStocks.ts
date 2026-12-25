@@ -46,7 +46,10 @@ export function filterRated(
       (view.bestStrategy === null ||
         (row.best.strategy ?? "none") === view.bestStrategy) &&
       (!view.withExplanation || hasExplanation(row)) &&
-      (view.group === null || row.signals.some((id) => inGroup.has(id)))
+      (view.group === null || row.signals.some((id) => inGroup.has(id))) &&
+      (view.warning === null || (row.warnings ?? []).includes(view.warning)) &&
+      // Of a scan from before the warning signs nothing is known.
+      (!view.withoutWarnings || row.warnings?.length === 0)
   )
 }
 
