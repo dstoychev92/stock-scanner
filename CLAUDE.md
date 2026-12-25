@@ -129,6 +129,11 @@ uv run python -m stock_scanner.cli chance show        # evidence, no rating: how
     --tickers "AAPL,JPM"        # the chances of these stocks in the latest scan instead
 uv run python -m stock_scanner.cli chance status      # the model in use, its age, when it is fitted again
 
+uv run python -m stock_scanner.cli plan show          # how to act by the rules of each strategy, as of the latest scan
+    --tickers "AAPL,JPM"        # required; also a stock without a rating
+uv run python -m stock_scanner.cli plan test          # how the plans did on past prices, per year too
+    --strategy NAME             # only short_term, medium_term or long_term
+
 uv run python -m stock_scanner.cli company update     # download missing and old company figures and profiles
     --preset NAME               # another preset than the configured one
     --limit N                   # only the first N stocks of the preset
@@ -314,7 +319,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   followed breakouts from a long low base (not part of the model), `texts.py` names and the notes
   that every display must show. The settings under `[chance]` were fixed before any result was
   seen: never tune them on the test years. A horizon that is not confirmed is always marked.
-- `stock_scanner/plans/`: "how to act", one plan per strategy (`PlanId`): fixed rules for a buy
+- `stock_scanner/plans/`: "how to act", one plan per strategy (`Strategy`): fixed rules for a buy
   limit, a stop-loss, a sell level and a time limit, for the long term a moving exit level, and the
   test of the same rules on past prices. No AI model. `rules.py` every level, for many days at once:
   the shown plan and the simulation both take theirs from it, `plan.py` the plan of one stock on one
@@ -325,6 +330,13 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   `texts.py` names and the notes that every display must show. Figures whose `enough_trades` is
   false are shown, but marked. The settings under `[plans]` were fixed before the rules were first
   run on real prices: never tune them on the results.
+- `stock_scanner/plans/run.py`: tests the plans of all strategies on an analysis. The entry signal:
+  the signs part of the strategy's rating is at least `[strategies] min_rating`; past company
+  quality is not known. It was fixed before the first real run and is not tuned on the results.
+- `stock_scanner/plans/on_demand.py`: the plans of one stock from the cached prices up to the date
+  of the newest scan, never a later bar, and the newest stored test.
+- `stock_scanner/storage/plan_store.py`: the tests of the plans, stored with a backtest run. In the
+  same file and with the same migration list, append-only. An older backtest has none.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
 - `stock_scanner/pipeline.py`: the daily pipeline and the names of its phases, used by
   `scan run` and by the background job. Outcomes are filled in before the explanations,
@@ -395,7 +407,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes (a sample explanation loses its marker in each text there and gets one
   notice instead), `convert_history.py` the same for the track record and the history log,
-  `convert_check.py` for a check on demand, `convert_chance.py` for the chance of gain,
+  `convert_check.py` for a check on demand, `convert_plans.py` for the plans
+  and their tests, `convert_chance.py` for the chance of gain,
   `convert_figures.py` the figures on forecasts that it shares with the track record, `routes.py` the endpoints (only the POST of a check
   starts one; the GET never does), `app.py` puts the app together
   and serves `web/dist`, `server.py` runs it.
