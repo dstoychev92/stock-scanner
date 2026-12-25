@@ -22,6 +22,8 @@ const keys = {
   companies: ["company"],
   news: ["news"],
   explanations: ["explanation"],
+  stockChances: ["stock-chance"],
+  chanceModel: ["chance-model"],
   stockHistory: ["stock-history"],
   trackRecord: ["track-record"],
   loggedOutlooks: ["logged-outlooks"],
@@ -101,6 +103,22 @@ export function useExplanation(ticker: string, scanDate: string) {
   })
 }
 
+/** The chance of gain of a stock in the scan of a date, or why it has none. */
+export function useStockChance(ticker: string, scanDate: string) {
+  return useQuery({
+    queryKey: [...keys.stockChances, ticker, scanDate],
+    queryFn: ({ signal }) => api.stockChance(ticker, scanDate, signal),
+  })
+}
+
+/** The model of the chance of gain and its check; a "not found" error if none is stored. */
+export function useChanceModel() {
+  return useQuery({
+    queryKey: keys.chanceModel,
+    queryFn: ({ signal }) => api.chanceModel(signal),
+  })
+}
+
 /** The newest log entries of a stock, as many as the settings say. */
 export function useStockHistory(ticker: string) {
   return useQuery({
@@ -157,6 +175,8 @@ export function useScanStatus() {
             .add(keys.latestScan)
             .add(keys.explanations)
             .add(keys.companies)
+            .add(keys.stockChances)
+            .add(keys.chanceModel)
             .add(keys.stockHistory)
             .add(keys.trackRecord)
             .add(keys.loggedOutlooks)
@@ -234,6 +254,7 @@ export function useRunCheck() {
           keys.stockHistory,
           keys.trackRecord,
           keys.loggedOutlooks,
+          keys.chanceModel,
         ]) {
           void queryClient.invalidateQueries({ queryKey: outdated })
         }

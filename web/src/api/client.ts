@@ -5,6 +5,7 @@ import createClient from "openapi-fetch"
 import type { paths } from "./schema"
 import type {
   Backtest,
+  ChanceModel,
   Chart,
   ChartRange,
   Check,
@@ -16,6 +17,7 @@ import type {
   News,
   Scan,
   ScanStatus,
+  StockChance,
   StockHistory,
   StoredCheck,
   TrackRecord,
@@ -100,6 +102,21 @@ export const api = {
         signal,
       })
     ),
+
+  stockChance: (
+    ticker: string,
+    scanDate: string,
+    signal?: AbortSignal
+  ): Promise<StockChance> =>
+    answer(
+      client.GET("/api/stocks/{ticker}/chance", {
+        params: { path: { ticker }, query: { scan_date: scanDate } },
+        signal,
+      })
+    ),
+
+  chanceModel: (signal?: AbortSignal): Promise<ChanceModel> =>
+    answer(client.GET("/api/chance", { signal })),
 
   stockHistory: (ticker: string, signal?: AbortSignal): Promise<StockHistory> =>
     answer(
