@@ -135,14 +135,21 @@ class OrderDescription:
     description: str
 
 
+TIES_TEXT = (
+    "Stocks with the same rating share a rank. Among them the one with the higher mean of its "
+    "three strategy ratings comes first, because it fits several kinds of trade and not only one, "
+    "then the ticker decides."
+)
 ORDERS: dict[ListOrder, OrderDescription] = {
     ListOrder.BEST: OrderDescription(
         "Best strategy",
         "By the rating of the strategy that fits each stock best. Stocks that no strategy fits "
-        "come last.",
+        f"come last. {TIES_TEXT}",
     ),
     **{
-        ListOrder(strategy): OrderDescription(entry.name, f"By the {entry.name} rating.")
+        ListOrder(strategy): OrderDescription(
+            entry.name, f"By the {entry.name} rating. {TIES_TEXT}"
+        )
         for strategy, entry in STRATEGIES.items()
     },
 }

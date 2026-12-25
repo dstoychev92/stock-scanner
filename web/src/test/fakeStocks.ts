@@ -109,7 +109,7 @@ function ranked(
 /**
  * AAA and CCC have a quality rating and an explanation (that of CCC is a sample); the others are
  * signs only. In the order of the best strategy, which fits none of the last two. By
- * "Medium-term" it is CCC, AAA, then BBB and BRK.B.
+ * "Medium-term" it is CCC, AAA, then BRK.B and BBB: equal ratings, but BRK.B has the higher mean.
  */
 export const ROWS: ScanRow[] = [
   {
@@ -122,6 +122,7 @@ export const ROWS: ScanRow[] = [
       rating: 80,
       color: "rgb(5, 200, 90)",
       rank: 1,
+      position: 1,
     },
     ratings: {
       short_term: {
@@ -178,6 +179,7 @@ export const ROWS: ScanRow[] = [
       rating: 77,
       color: "rgb(1, 200, 90)",
       rank: 2,
+      position: 2,
     },
     ratings: {
       short_term: short(3, 25),
@@ -199,7 +201,7 @@ export const ROWS: ScanRow[] = [
     name: "Berkshire",
     sector: "Energy",
     close: 500,
-    best: { strategy: null, rating: null, color: null, rank: 3 },
+    best: { strategy: null, rating: null, color: null, rank: 3, position: 3 },
     ratings: {
       short_term: short(2, 30),
       medium_term: rating(3, 25),
@@ -220,10 +222,10 @@ export const ROWS: ScanRow[] = [
     name: "Beta alphabet",
     sector: "Utilities",
     close: 20,
-    best: { strategy: null, rating: null, color: null, rank: 4 },
+    best: { strategy: null, rating: null, color: null, rank: 4, position: 4 },
     ratings: {
       short_term: short(4, 0),
-      medium_term: rating(3, 25),
+      medium_term: { ...rating(3, 25), position: 4 },
       long_term: rating(4, 0),
     },
     group_scores: NO_SCORES,

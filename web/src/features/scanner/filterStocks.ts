@@ -17,6 +17,11 @@ export function rankBy(row: ScanRow, order: ListOrder): number {
   return order === "best" ? row.best.rank : row.ratings[order].rank
 }
 
+/** The place of a stock in one of the orders, which no two stocks share. */
+export function positionIn(row: ScanRow, order: ListOrder): number {
+  return order === "best" ? row.best.position : row.ratings[order].position
+}
+
 /** The rating that an order goes by; 0, which passes no minimum, if no strategy fits. */
 function ratingBy(row: ScanRow, order: ListOrder): number {
   return order === "best" ? (row.best.rating ?? 0) : row.ratings[order].rating

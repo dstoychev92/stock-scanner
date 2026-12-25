@@ -193,6 +193,7 @@ from stock_scanner.strategies import (
     ORDERS,
     STRATEGIES,
     STRATEGY_RATING_TEXT,
+    TIES_TEXT,
     ListOrder,
     Strategy,
     rating_name,
@@ -689,7 +690,7 @@ def _print_scan_table(result: ScanResult, order: ListOrder, top: int) -> None:
     best = f"{BEST_STRATEGY_NAME:<19}"
     names += f"  {QUALITY_NAME:<11}  {'Next earnings':<24}"
     print(f"\n{STRATEGY_RATING_TEXT}")
-    print(f"Sorted by: {ORDERS[order].name}.", end=" ")
+    print(f"Sorted by: {ORDERS[order].name}. {TIES_TEXT}")
     print(
         f"In brackets: change over {result.change_sessions} sessions, number of company figures, "
         "sessions until the report."

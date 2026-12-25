@@ -245,10 +245,17 @@ def test_selection_is_the_top_of_every_strategy() -> None:
 
 def test_selection_with_ties_and_few_stocks() -> None:
     scan = scan_with(C=(50, 50, 50), B=(50, 50, 50), A=(10, 50, 10))
-    # Equal ratings are in the order of the ticker, as everywhere.
-    assert select_top_stocks(scan, 1) == ["B", "A"]
+    # Equal in everything: by ticker, as everywhere.
+    assert select_top_stocks(scan, 1) == ["B"]
     assert select_top_stocks(scan, 20) == ["B", "C", "A"]
     assert select_top_stocks(scan_with(), 20) == []
+
+
+def test_selection_prefers_the_stock_that_fits_several_strategies() -> None:
+    scan = scan_with(A=(100, 0, 0), B=(100, 0, 0), C=(100, 60, 20), D=(100, 90, 10))
+    assert select_top_stocks(scan, 1) == ["D", "C"]
+    # Short: D, C, A; medium: D, C, A; long: C, D, A.
+    assert select_top_stocks(scan, 3) == ["D", "C", "A"]
 
 
 def test_enrichment_fetches_the_market_first_and_then_every_stock(

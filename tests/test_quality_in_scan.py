@@ -89,13 +89,13 @@ def test_ratings_and_their_parts(settings: Settings) -> None:
 
 
 def test_quality_can_change_the_best_strategy_and_the_order(settings: Settings) -> None:
-    scan = signs_scan(A=(55, 50, 60, None), B=(58, 0, 40, None), C=(0, 0, 55, None))
+    scan = signs_scan(A=(65, 50, 70, None), B=(68, 0, 50, None), C=(0, 0, 65, None))
     assert [row.best_strategy for row in scan.rows] == ["long_term", "short_term", "long_term"]
-    rated = rate_scan(scan, quality_of(A=0.0, B=80.0, C=35.0), settings.strategies, NOW)
+    rated = rate_scan(scan, quality_of(A=0.0, B=90.0, C=35.0), settings.strategies, NOW)
     assert [(row.ticker, row.best_strategy) for row in rated.rows] == [
-        ("B", "long_term"),  # (40 + 80) / 2 is more than 58
-        ("A", "short_term"),  # 60 / 2 is less than 55
-        ("C", None),  # (55 + 35) / 2 is below the minimum
+        ("B", "long_term"),  # (50 + 90) / 2 is more than 68
+        ("A", "short_term"),  # 70 / 2 is less than 65
+        ("C", None),  # (65 + 35) / 2 is below the minimum
     ]
     assert rating_ranks(rated.rows, ListOrder.BEST) == {"B": 1, "A": 2, "C": 3}
     assert rating_ranks(rated.rows, ListOrder.LONG_TERM) == {"B": 1, "C": 2, "A": 3}

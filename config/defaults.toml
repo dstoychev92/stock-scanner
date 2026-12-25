@@ -159,7 +159,8 @@ lightness_percent = 58
 # These definitions were fixed before their backtest was seen. Do not tune them on it: the check
 # would mean nothing.
 [strategies]
-min_rating = 50.0            # a stock whose highest rating is lower has no fitting strategy
+min_rating = 60.0            # a stock whose highest rating is lower has no fitting strategy: it
+                             # takes more than half of the checklist
 
 [strategies.short_term]
 quality_weight = 0.0

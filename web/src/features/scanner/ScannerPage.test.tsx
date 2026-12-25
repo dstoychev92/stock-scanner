@@ -310,8 +310,8 @@ describe("the table", () => {
   it("ranks by another rating", async () => {
     await open()
     await rankBy("Medium-term")
-    // Equal ratings share a rank and are ordered by ticker.
-    expect(tickers()).toEqual(["CCC", "AAA", "BBB", "BRK.B"])
+    // Equal ratings share a rank. The API says which of them comes first.
+    expect(tickers()).toEqual(["CCC", "AAA", "BRK.B", "BBB"])
     expect(ranks()).toEqual(["1", "2", "3", "3"])
     await expectAddress("?rank=medium_term")
   })
@@ -338,7 +338,7 @@ describe("the table", () => {
   it("ranks by the rating whose header is clicked", async () => {
     await open()
     await user.click(header(/Medium-term/))
-    expect(tickers()).toEqual(["CCC", "AAA", "BBB", "BRK.B"])
+    expect(tickers()).toEqual(["CCC", "AAA", "BRK.B", "BBB"])
     expect(screen.getByRole("radio", { name: "Medium-term" })).toBeChecked()
     await user.click(header(/Medium-term/))
     expect(tickers()).toEqual(["BBB", "BRK.B", "AAA", "CCC"])
@@ -405,7 +405,7 @@ describe("the filters", () => {
       "?rank=medium_term&q=a&sector=Energy&group=volume&min=30"
     )
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
-    expect(tickers()).toEqual(["CCC", "AAA", "BBB", "BRK.B"])
+    expect(tickers()).toEqual(["CCC", "AAA", "BRK.B", "BBB"])
     expect(search()).toHaveValue("")
     expect(minimum()).toHaveValue(null)
     await expectAddress("?rank=medium_term")

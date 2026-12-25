@@ -199,7 +199,10 @@ def test_close_undoes_a_split_after_the_scan_date(
 
 
 def test_sort_order_and_ties(result: ScanResult) -> None:
-    order = [(-round(row.highest_rating, 6), row.ticker) for row in result.rows]
+    order = [
+        (-round(row.highest_rating, 6), -round(row.mean_rating, 6), row.ticker)
+        for row in result.rows
+    ]
     assert order == sorted(order)
     tickers = [row.ticker for row in result.rows]
     assert tickers.index("UPB") == tickers.index("UPA") + 1  # the same bars
@@ -214,18 +217,20 @@ def test_sort_order_and_ties(result: ScanResult) -> None:
 @pytest.mark.parametrize(
     ("order", "tickers", "ranks"),
     [
-        ("best", "CADBE", {"C": 1, "A": 2, "D": 2, "B": 4, "E": 5}),
-        ("short_term", "ACDBE", {"A": 1, "C": 2, "D": 2, "B": 4, "E": 5}),
-        ("medium_term", "CBEAD", {"C": 1, "B": 2, "E": 3, "A": 4, "D": 4}),
-        ("long_term", "DEABC", {"D": 1, "E": 2, "A": 3, "B": 3, "C": 3}),
+        ("best", "CDABE", {"C": 1, "A": 2, "D": 2, "B": 4, "E": 5}),
+        ("short_term", "ADCBE", {"A": 1, "C": 2, "D": 2, "B": 4, "E": 5}),
+        ("medium_term", "CBEDA", {"C": 1, "B": 2, "E": 3, "A": 4, "D": 4}),
+        ("long_term", "DECBA", {"D": 1, "E": 2, "A": 3, "B": 3, "C": 3}),
     ],
 )
 def test_the_four_orders_and_their_ranks(order: str, tickers: str, ranks: dict[str, int]) -> None:
     rows = [
-        rated_row("A", 70, 10, 0),
-        rated_row("B", 40, 49, 0),  # no strategy fits it, nor E
+        # Every order has a tie, which the higher mean of the three ratings decides against the
+        # order of the tickers. The means: A 30, B 30.7, C 46.7, D 50, E 25.
+        rated_row("A", 70, 20, 0),
+        rated_row("B", 40, 52, 0),  # no strategy fits it, nor E
         rated_row("C", 60, 80, 0),
-        rated_row("D", 60, 10, 70),
+        rated_row("D", 60, 20, 70),
         rated_row("E", 0, 45, 30),
     ]
     assert [row.best_strategy for row in rows] == [
@@ -247,6 +252,8 @@ def test_equal_ratings_share_the_better_rank() -> None:
     assert rating_ranks(rows, ListOrder.SHORT_TERM) == {"C": 1, "B": 2, "D": 2, "A": 4}
     assert rating_ranks(rows, ListOrder.LONG_TERM) == dict.fromkeys("ABCD", 1)
     assert rating_ranks([], ListOrder.BEST) == {}
+    # The ticker decides last, and the ranks are returned in the order of the list.
+    assert list(rating_ranks(rows, ListOrder.LONG_TERM)) == ["C", "B", "D", "A"]
 
 
 def test_market_part(result: ScanResult) -> None:

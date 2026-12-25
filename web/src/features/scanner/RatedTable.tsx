@@ -13,7 +13,7 @@ import { RatingWithChange } from "./RatingWithChange"
 import { SignalTags } from "./SignalTags"
 import { StockName } from "./StockName"
 import { StockTable } from "./StockTable"
-import { rankBy as rankOf } from "./filterStocks"
+import { positionIn, rankBy as rankOf } from "./filterStocks"
 import { features } from "./tableFeatures"
 import { isSortColumn, rankedBy, type ScannerView, sortedBy } from "./view"
 
@@ -29,8 +29,10 @@ interface RatedTableProps {
   empty: ReactNode
 }
 
-/** The rated stocks in the chosen order. A narrow table leaves out the sector, then the signals, then the
- * ratings that it is not ranked by. */
+/**
+ * The rated stocks in the chosen order. A narrow table leaves out the sector,
+ * then the signals, then the ratings that it is not ranked by.
+ */
 export function RatedTable({
   scan,
   meta,
@@ -49,7 +51,7 @@ export function RatedTable({
   const sorting = useMemo(
     () => [
       { id: sortBy === "rating" ? rankBy : sortBy, desc: descending },
-      // Equal values are ordered by ticker, whatever the direction.
+      // Equal values of the other columns are ordered by ticker, whatever the direction.
       ...(sortBy === "ticker" ? [] : [{ id: "ticker", desc: false }]),
     ],
     [rankBy, sortBy, descending]
@@ -148,7 +150,7 @@ function ratedColumns(
           {meta.best_strategy.name}
         </span>
       ),
-      accessorFn: (row) => -row.best.rank,
+      accessorFn: (row) => -positionIn(row, "best"),
       sortFn: "basic",
       cell: ({ row }) => <BestStrategy row={row.original} meta={meta} />,
       meta: { className: "w-35", sortBy: "rating", note: "its rating" },
@@ -163,8 +165,8 @@ function ratedColumns(
             {name}
           </span>
         ),
-        // The ranks are in the order of the ratings and equal for equal ratings.
-        accessorFn: (row) => -row.ratings[id].rank,
+        // The position also decides between equal ratings.
+        accessorFn: (row) => -positionIn(row, id),
         sortFn: "basic",
         cell: ({ row }) => (
           <RatingWithChange

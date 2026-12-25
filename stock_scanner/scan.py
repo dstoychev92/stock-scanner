@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
+from statistics import fmean
 
 import pandas as pd
 
@@ -132,6 +133,11 @@ class ScanRow:
     def highest_rating(self) -> float:
         """The highest of its ratings: that of the best strategy, if there is one."""
         return max(rating.rating for rating in self.ratings.values())
+
+    @property
+    def mean_rating(self) -> float:
+        """The mean of its ratings: how well it fits all strategies together."""
+        return fmean(rating.rating for rating in self.ratings.values())
 
     def rating_by(self, order: ListOrder) -> float:
         """Return the rating that an order of the list compares."""
@@ -347,18 +353,29 @@ def change_date(analysis: PriceAnalysis, settings: Settings) -> date | None:
 
 
 def sort_rows(rows: Iterable[ScanRow], order: ListOrder) -> list[ScanRow]:
-    """Return rows with the highest rating first, ties by ticker.
+    """Return rows with the highest rating first. Every list and every choice of stocks uses it.
+
+    Of stocks with equal ratings the one with the higher mean of its ratings comes first: it fits
+    several strategies and not only one. Only then the ticker decides.
 
     In the order by the best strategy, stocks that no strategy fits come last by themselves:
     their highest rating is below the lowest one that fits.
     """
-    return sorted(rows, key=lambda row: (-comparable(row.rating_by(order)), row.ticker))
+    return sorted(
+        rows,
+        key=lambda row: (
+            -comparable(row.rating_by(order)),
+            -comparable(row.mean_rating),
+            row.ticker,
+        ),
+    )
 
 
 def rating_ranks(rows: Iterable[ScanRow], order: ListOrder) -> dict[str, int]:
     """Return the rank of every stock in one order of the list, 1 for the highest rating.
 
-    Equal ratings share the better rank: after two stocks on rank 1 comes rank 3.
+    Equal ratings share the better rank: after two stocks on rank 1 comes rank 3. What puts them
+    in order (`sort_rows`) does not change the rank. The stocks are returned in that order.
     """
     ranks: dict[str, int] = {}
     rank, previous = 0, None

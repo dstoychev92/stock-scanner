@@ -14,8 +14,8 @@ import { ratingBandsLink } from "./view"
 
 /**
  * Beside a rating: whether the backtest confirms it, at the first horizon that
- * it is meant for and all days. It says that only the signs are covered, and links to the rating bands. Nothing
- * without a stored backtest.
+ * it is meant for and all days. It says that only the signs are covered, and
+ * links to the rating bands. Nothing without a stored backtest.
  */
 export function RatingCheckMark({ strategy }: { strategy: Strategy }) {
   const { data: backtest } = useLatestBacktest()

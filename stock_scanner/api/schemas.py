@@ -454,13 +454,15 @@ class RatingOut(BaseModel):
     """The rating of a stock for one strategy.
 
     `rank` is 1 for the highest rating of the scan, and equal ratings share the better rank.
-    `signs` is the part from the price signals on its own, `signs_only` tells that company quality
-    should be in the rating but is missing. The changes are over the scan's `change_sessions`.
-    `components` are by the ids in `StrategyInfo`. Their points and `quality_points` add up to
-    `rating`.
+    `position` is the place in the list ordered by this rating, which no two stocks share: it also
+    decides between equal ratings. `signs` is the part from the price signals on its own,
+    `signs_only` tells that company quality should be in the rating but is missing. The changes are
+    over the scan's `change_sessions`. `components` are by the ids in `StrategyInfo`. Their
+    points and `quality_points` add up to `rating`.
     """
 
     rank: int
+    position: int
     rating: float
     color: str
     signs: float
@@ -573,13 +575,14 @@ class RatingsOut(BaseModel):
 class BestStrategyOut(BaseModel):
     """The strategy that fits a stock best, with its rating; both and `color` null if none does.
 
-    `rank` is that in the order by the best strategy, which every stock has.
+    `rank` and `position` are those in the order by the best strategy, which every stock has.
     """
 
     strategy: Strategy | None
     rating: float | None
     color: str | None
     rank: int
+    position: int
 
 
 class ScanRowOut(BaseModel):

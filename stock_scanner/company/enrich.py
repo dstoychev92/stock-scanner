@@ -56,8 +56,8 @@ class EnrichReport:
 def select_top_stocks(scan: ScanResult, top: int) -> list[str]:
     """Return the tickers of the `top` stocks of each strategy, without duplicates.
 
-    That is between `top` and three times as many. Equal ratings are in the order in which every
-    list of the scan shows them.
+    That is between `top` and three times as many. `sort_rows` decides between equal ratings, as
+    in every list of the scan.
     """
     best = [
         row.ticker

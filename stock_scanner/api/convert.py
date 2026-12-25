@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import date
+from typing import NamedTuple
 
 from stock_scanner.about import DISCLAIMER
 from stock_scanner.api.convert_chance import chance_info
@@ -328,6 +329,13 @@ def _named(names: Mapping[str, str]) -> list[NamedItem]:
     return [NamedItem(id=item, name=name) for item, name in names.items()]
 
 
+class _Place(NamedTuple):
+    """Where a stock stands in one order of the list. Equal ratings share a rank."""
+
+    position: int
+    rank: int
+
+
 def scan_response(
     scan: ScanResult, explanations: Mapping[str, ExplanationSummary], settings: Settings
 ) -> ScanResponse:
@@ -338,7 +346,13 @@ def scan_response(
         explanations: The state of the newest assessments for its date, by ticker.
         settings: Application settings.
     """
-    ranks = {order: rating_ranks(scan.rows, order) for order in ListOrder}
+    places = {
+        order: {
+            ticker: _Place(position, rank)
+            for position, (ticker, rank) in enumerate(rating_ranks(scan.rows, order).items(), 1)
+        }
+        for order in ListOrder
+    }
     return ScanResponse(
         scan_date=scan.scan_date,
         created_at=scan.created_at,
@@ -350,7 +364,7 @@ def scan_response(
         signs_only_count=scan.signs_only_count,
         market=_market(scan.market, settings.rating.color),
         market_regime=regime_of_day(scan.market.score, settings.backtest.market_threshold),
-        rows=[_row(row, ranks, explanations.get(row.ticker), settings) for row in scan.rows],
+        rows=[_row(row, places, explanations.get(row.ticker), settings) for row in scan.rows],
         excluded=[ExcludedStockOut(**asdict(stock)) for stock in scan.excluded],
     )
 
@@ -381,13 +395,13 @@ def _market(market: MarketDay, colors: RatingColorSettings) -> MarketOut:
 
 def _row(
     row: ScanRow,
-    ranks: Mapping[ListOrder, Mapping[str, int]],
+    places: Mapping[ListOrder, Mapping[str, _Place]],
     explanation: ExplanationSummary | None,
     settings: Settings,
 ) -> ScanRowOut:
     colors = settings.rating.color
     ratings = {
-        strategy: _rating(rating, colors, ranks[ListOrder(strategy)][row.ticker])
+        strategy: _rating(rating, colors, places[ListOrder(strategy)][row.ticker])
         for strategy, rating in row.ratings.items()
     }
     signs = {strategy: row.ratings[strategy].signs for strategy in Strategy}
@@ -398,7 +412,7 @@ def _row(
         name=row.name,
         sector=row.sector,
         close=row.close,
-        best=_best(row, colors, ranks[ListOrder.BEST][row.ticker]),
+        best=_best(row, colors, places[ListOrder.BEST][row.ticker]),
         ratings=RatingsOut(**ratings),
         group_scores=row.group_scores,
         signals=row.signals,
@@ -442,9 +456,10 @@ def _quality(entry: DatedQuality, colors: RatingColorSettings) -> QualityOut:
     )
 
 
-def _rating(rating: StockRating, colors: RatingColorSettings, rank: int) -> RatingOut:
+def _rating(rating: StockRating, colors: RatingColorSettings, place: _Place) -> RatingOut:
     return RatingOut(
-        rank=rank,
+        rank=place.rank,
+        position=place.position,
         rating=rating.rating,
         color=rating_color(rating.rating, colors),
         signs=rating.signs,
@@ -459,10 +474,14 @@ def _rating(rating: StockRating, colors: RatingColorSettings, rank: int) -> Rati
     )
 
 
-def _best(row: ScanRow, colors: RatingColorSettings, rank: int) -> BestStrategyOut:
+def _best(row: ScanRow, colors: RatingColorSettings, place: _Place) -> BestStrategyOut:
     rating = None if row.best_strategy is None else row.ratings[row.best_strategy].rating
     return BestStrategyOut(
-        strategy=row.best_strategy, rating=rating, color=rating_color(rating, colors), rank=rank
+        strategy=row.best_strategy,
+        rating=rating,
+        color=rating_color(rating, colors),
+        rank=place.rank,
+        position=place.position,
     )
 
 

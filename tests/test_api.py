@@ -38,7 +38,7 @@ from stock_scanner.signals.engine import DETAIL_COLUMNS
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.profile_store import ProfileStore, StoredProfile
-from stock_scanner.strategies import ORDERS, STRATEGIES, Strategy
+from stock_scanner.strategies import ORDERS, STRATEGIES, TIES_TEXT, Strategy
 from stock_scanner.texts import (
     CHANGE_TEXT,
     NO_BACKTEST_YET_TEXT,
@@ -119,7 +119,9 @@ def test_meta_is_in_step_with_the_definitions(client: TestClient, small: Setting
         (order, info.name) for order, info in ORDERS.items()
     ]
     assert meta["default_order"] == "best"
-    assert "50" in meta["best_strategy"]["description"]
+    assert f"{small.strategies.min_rating:g}" in meta["best_strategy"]["description"]
+    for entry in meta["orders"]:
+        assert TIES_TEXT in entry["description"]
     assert meta["best_strategy"]["none"] == NO_STRATEGY_TEXT
     assert [
         (signal["id"], signal["group"], signal["name"], signal["description"])
@@ -164,7 +166,7 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
     assert body["scan_date"] == "2024-06-14"
     assert body["created_at"].endswith("Z")
     assert (body["preset"], body["change_sessions"], body["signs_only"]) == ("small", 5, True)
-    assert (body["signs_only_count"], body["min_rating"]) == (3, 50)
+    assert (body["signs_only_count"], body["min_rating"]) == (3, small.strategies.min_rating)
     assert body["counts"] == {
         "members": 4,
         "rated": 3,
@@ -194,6 +196,7 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
             assert rating.contributions
             assert sent["ratings"][strategy] == {
                 "rank": ranks[row.ticker],
+                "position": body["rows"].index(sent) + 1,
                 "rating": rating.rating,
                 "color": rating_color(rating.rating, colors),
                 "signs": rating.signs,
@@ -214,6 +217,7 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
             "rating": value,
             "color": rating_color(value, colors),
             "rank": ranks[row.ticker],
+            "position": body["rows"].index(sent) + 1,
         }
         assert sent["quality"] is None
         assert sent["no_quality_reason"] == NO_FIGURES_TEXT
@@ -252,13 +256,36 @@ def test_unknown_values_are_null(client: TestClient, scan: ScanResult, small: Se
 def test_a_stock_that_no_strategy_fits(
     client: TestClient, scan: ScanResult, small: Settings
 ) -> None:
-    rows = [with_ratings(scan.rows[0], 40, 49.9, 10), with_ratings(scan.rows[1], 5, 5, 50)]
+    rows = [with_ratings(scan.rows[0], 40, 59.9, 10), with_ratings(scan.rows[1], 5, 5, 60)]
     with closing(AppStore(small.storage.app_db)) as store:
         store.save_scan(replace(scan, rows=rows))
     none, fits = client.get("/api/scan/latest").json()["rows"]
-    assert none["best"] == {"strategy": None, "rating": None, "color": None, "rank": 2}
-    assert (fits["best"]["strategy"], fits["best"]["rating"]) == ("long_term", 50)
+    assert none["best"] == {
+        "strategy": None,
+        "rating": None,
+        "color": None,
+        "rank": 2,
+        "position": 2,
+    }
+    assert (fits["best"]["strategy"], fits["best"]["rating"]) == ("long_term", 60)
     assert fits["best"]["rank"] == 1
+
+
+def test_equal_ratings_have_one_rank_and_two_positions(
+    client: TestClient, scan: ScanResult, small: Settings
+) -> None:
+    first, second = sorted(scan.rows, key=lambda row: row.ticker)[:2]
+    rows = [with_ratings(first, 80, 10, 10), with_ratings(second, 80, 20, 20)]
+    with closing(AppStore(small.storage.app_db)) as store:
+        store.save_scan(replace(scan, rows=rows))
+    sent = {row["ticker"]: row for row in client.get("/api/scan/latest").json()["rows"]}
+    places = [
+        (place["rank"], place["position"])
+        for row in (sent[first.ticker], sent[second.ticker])
+        for place in (row["best"], row["ratings"]["short_term"])
+    ]
+    # The second one has the higher mean.
+    assert places == [(1, 2), (1, 2), (1, 1), (1, 1)]
 
 
 def test_a_scan_from_before_the_strategies(client: TestClient, small: Settings) -> None:

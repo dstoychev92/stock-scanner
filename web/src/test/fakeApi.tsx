@@ -273,7 +273,7 @@ export const SCAN: Scan = {
     excluded_by_reason: { no_data: 0, price: 20 },
   },
   change_sessions: 5,
-  min_rating: 50,
+  min_rating: 60,
   signs_only: true,
   signs_only_count: 1320,
   market: {
@@ -321,6 +321,7 @@ function bar(
 export function rating(rank: number, value: number, change: number | null = 0) {
   return {
     rank,
+    position: rank,
     rating: value,
     signs: value,
     color: `rgb(${rank}, 200, 90)`,
