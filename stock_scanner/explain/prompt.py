@@ -13,9 +13,11 @@ PROMPT_VERSION = "3"
 READER = """\
 # The reader
 
-One private investor who does their own research and holds stocks for weeks. Write plain \
-language and short sentences. Explain a technical term in a few words when you use it. Do not \
-recommend buying or selling, and give no financial advice.
+One private investor who does their own research and looks for trades of three kinds: \
+short-term, medium-term and long-term ones, from days up to more than a year. Each strategy rating \
+in the input is a checklist for one of these kinds. Write plain language and short \
+sentences. Explain a technical term in a few words when you use it. Do not recommend buying or \
+selling, and give no financial advice.
 
 """
 
