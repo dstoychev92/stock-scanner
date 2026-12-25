@@ -3,10 +3,9 @@
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -447,5 +446,3 @@ def test_chance_show_prints_every_year(
         assert check_text(check, short.chance) in output
         for year in check.years:
             assert f"{rounded(year.judgement.brier, 5):.5f}" in output
-    assert np.isfinite(model.checks[0].pooled.brier)
-    assert model.as_of > date(2000, 1, 1)

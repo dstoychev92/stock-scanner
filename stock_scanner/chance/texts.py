@@ -118,8 +118,8 @@ def check_text(check: HorizonCheck, settings: ChanceSettings) -> str:
         error = f"{abs(skill):.2f}% {'smaller' if skill > 0 else 'larger'} than"
     share = rounded(100 * settings.check.tail_share)
     text = (
-        f"{_verdict(check)}: over {_count(years, 'test year')}, the error of the chances was "
-        f"{error} that of always stating the normal chance. It was smaller in "
+        f"{confirmation_name(confirmed=check.confirmed)}: over {_count(years, 'test year')}, "
+        f"the error of the chances was {error} that of always stating the normal chance. It was smaller in "
         f"{check.skilled_years} of {years} years, and the {share:.0f}% of cases with the highest "
         f"chances rose more often than the {share:.0f}% with the lowest in "
         f"{check.separated_years} of {years}."
@@ -159,10 +159,6 @@ def no_chance_text(model: ChanceModel | None, preset: str, settings: Settings) -
     if not is_usable(model, preset, settings):
         return "The stored model was made with other settings and is no longer used."
     return "This scan was stored before the chance of gain was estimated."
-
-
-def _verdict(check: HorizonCheck) -> str:
-    return confirmation_name(confirmed=check.confirmed)
 
 
 def _count(number: int, name: str) -> str:

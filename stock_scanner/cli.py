@@ -666,11 +666,12 @@ def _print_scan_table(result: ScanResult, sort: ListOrder, top: int) -> None:
     print(f"\nSorted by {LIST_RATINGS[sort].name}.", end=" ")
     if all(row.chance is None for row in result.rows):
         print("This scan has no chance of gain.", end=" ")
-    print(
-        f"A * marks a chance that the check on later years does not confirm; {BASE_NAME.lower()}: "
-        "that of any stock over the same time.",
-        end=" ",
-    )
+    else:
+        print(
+            "A * marks a chance that the check on later years does not confirm; "
+            f"{BASE_NAME.lower()}: that of any stock over the same time.",
+            end=" ",
+        )
     print(
         f"In brackets: change over {result.change_sessions} sessions, number of company figures, "
         "sessions until the report."
