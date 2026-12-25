@@ -37,7 +37,7 @@ export function StrategyRatings({
         {strategies.map((strategy) => (
           <div key={strategy.id}>
             <div className="flex items-center gap-x-2">
-              <span className="w-20 shrink-0">
+              <span className="w-22 shrink-0 whitespace-nowrap">
                 <Hint
                   text={`${strategy.description} Typical holding time: ${strategy.holding_time}.`}
                 >

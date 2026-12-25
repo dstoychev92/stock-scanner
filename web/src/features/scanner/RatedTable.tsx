@@ -151,7 +151,7 @@ function ratedColumns(
       accessorFn: (row) => -row.best.rank,
       sortFn: "basic",
       cell: ({ row }) => <BestStrategy row={row.original} meta={meta} />,
-      meta: { className: "w-31", sortBy: "rating", note: "its rating" },
+      meta: { className: "w-35", sortBy: "rating", note: "its rating" },
     },
     ...meta.strategies.map(
       ({ id, name }): ColumnDef<typeof features, ScanRow> => ({
@@ -230,7 +230,7 @@ function BestStrategy({ row, meta }: { row: ScanRow; meta: Meta }) {
   }
   return (
     <span className="inline-flex items-center gap-1.5">
-      <span className="w-18">{name}</span>
+      <span className="w-22 whitespace-nowrap">{name}</span>
       <RatingChip label={`Best: ${name}`} value={rating} color={color} />
     </span>
   )

@@ -39,7 +39,7 @@ export function CheckedRatings({ rated, meta }: CheckedRatingsProps) {
             const strategy = meta.strategies.find((entry) => entry.id === id)
             return (
               <li key={id} className="flex items-center gap-2">
-                <span className="min-w-20 shrink-0">
+                <span className="min-w-22 shrink-0 whitespace-nowrap">
                   {strategy ? (
                     <Hint text={strategy.description}>{name}</Hint>
                   ) : (
@@ -61,7 +61,7 @@ export function CheckedRatings({ rated, meta }: CheckedRatingsProps) {
           })}
           {quality?.rating != null && (
             <li className="flex items-center gap-2">
-              <span className="w-20 shrink-0">
+              <span className="w-22 shrink-0">
                 <Hint text={meta.quality.description}>{meta.quality.name}</Hint>
               </span>
               <RatingChip
