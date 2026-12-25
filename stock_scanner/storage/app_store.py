@@ -585,6 +585,15 @@ class AppStore:
         ).fetchone()
         return None if row is None else bool(row["eligible"])
 
+    def stock(self, run_id: int, ticker: str) -> ScanRow | ExcludedStock | None:
+        """Return one stock of a run, without its chance of gain; None if it is not in the run."""
+        row = self._connection.execute(
+            "SELECT * FROM scan_results WHERE run_id = ? AND ticker = ?", (run_id, ticker)
+        ).fetchone()
+        if row is None:
+            return None
+        return _to_scan_row(row, with_chance=False) if row["eligible"] else _to_excluded(row)
+
     def stock_ratings(self, run_id: int, ticker: str) -> dict[str, StockRating]:
         """Return the strategy ratings of a stock in a run, without the others; empty if none."""
         row = self._connection.execute(

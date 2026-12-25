@@ -195,6 +195,13 @@ class PriceStore:
         frame["date"] = pd.to_datetime(frame["date"], format="%Y-%m-%d")
         return frame.set_index("date").astype(float)
 
+    def has_bars(self, ticker: str) -> bool:
+        """Return whether anything is cached for a ticker."""
+        row = self._connection.execute(
+            "SELECT 1 FROM daily_bars WHERE ticker = ? LIMIT 1", (ticker,)
+        ).fetchone()
+        return row is not None
+
     def last_bar(self, ticker: str) -> pd.Series:
         """Return the newest cached bar of a ticker; its name is the session date.
 
