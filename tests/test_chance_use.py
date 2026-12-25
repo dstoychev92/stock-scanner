@@ -216,7 +216,7 @@ def test_a_database_of_version_11_keeps_its_scans(
     with closing(AppStore(path)) as store:
         store.save_scan(small_scan[0])
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 13
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 14
         assert connection.execute("SELECT DISTINCT chance FROM scan_results").fetchall() == [
             (None,)
         ]
@@ -257,7 +257,7 @@ def test_a_run_fits_only_when_due(short: Settings, tmp_path: Path) -> None:
     first, recorder = run(short, tmp_path)
     phase = recorder.events.index(JobPhase.FITTING_CHANCE)
     assert recorder.events[phase - 1 : phase + 2] == [
-        "backtest 1",
+        "plans short_term medium_term long_term",
         JobPhase.FITTING_CHANCE,
         "scan 2",
     ]

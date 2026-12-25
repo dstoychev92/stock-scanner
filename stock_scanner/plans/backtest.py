@@ -3,14 +3,15 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 import pandas as pd
 
 from stock_scanner.config import Settings
 from stock_scanner.plans.figures import SimulationFigures, of_year, simulation_figures
-from stock_scanner.plans.rules import PlanId
 from stock_scanner.plans.simulation import Simulation, holding_sessions, simulate
 from stock_scanner.prices.adjust import adjusted_bars
+from stock_scanner.strategies import Strategy
 
 _CHOSEN = "chosen"
 _ANY_STOCK = "any_stock"
@@ -37,24 +38,28 @@ class PlanBacktest:
     """How the plans of one strategy did in the past.
 
     Attributes:
-        plan_id: The strategy.
+        strategy: The strategy.
         first_day: The first day with an eligible stock; None if there is none.
         as_of: The last day of the prices.
         holding_sessions: After how many sessions "just holding" sells.
         cost_per_side: The cost taken when buying and when selling, as a fraction.
         tail_share: The share of the trades beyond the tail figures.
         min_trades: From how many trades on figures are enough to judge by.
+        min_rating: The signs rating from which on the entry signal buys, for the texts.
+        settings: All settings that the result depends on, by their section of the configuration.
         overall: All years together.
         years: One period per entry year, the oldest first.
     """
 
-    plan_id: PlanId
+    strategy: Strategy
     first_day: date | None
     as_of: date | None
     holding_sessions: int
     cost_per_side: float
     tail_share: float
     min_trades: int
+    min_rating: float
+    settings: Mapping[str, Any]
     overall: PlanPeriod
     years: tuple[PlanPeriod, ...]
 
@@ -77,7 +82,7 @@ def trading_bars(
 
 
 def backtest_plan(
-    plan_id: PlanId,
+    strategy: Strategy,
     bars_by_ticker: Mapping[str, pd.DataFrame],
     entry_signal: pd.DataFrame,
     eligible: pd.DataFrame,
@@ -86,7 +91,7 @@ def backtest_plan(
     """Test the rules of one strategy on past prices.
 
     Args:
-        plan_id: The strategy.
+        strategy: The strategy.
         bars_by_ticker: The result of `trading_bars`.
         entry_signal: On which days a plan would have been acted on; boolean, dates x tickers.
             Days on which a stock is not eligible do not count.
@@ -94,14 +99,14 @@ def backtest_plan(
         settings: Application settings.
     """
     signals = {_CHOSEN: entry_signal & eligible, _ANY_STOCK: eligible}
-    simulations = simulate(plan_id, bars_by_ticker, signals, settings)
+    simulations = simulate(strategy, bars_by_ticker, signals, settings)
     return summarise_backtest(
-        plan_id, simulations[_CHOSEN], simulations[_ANY_STOCK], bars_by_ticker, eligible, settings
+        strategy, simulations[_CHOSEN], simulations[_ANY_STOCK], bars_by_ticker, eligible, settings
     )
 
 
 def summarise_backtest(
-    plan_id: PlanId,
+    strategy: Strategy,
     chosen: Simulation,
     any_stock: Simulation,
     bars_by_ticker: Mapping[str, pd.DataFrame],
@@ -114,13 +119,23 @@ def summarise_backtest(
     last_days = [bars.index[-1] for bars in bars_by_ticker.values() if not bars.empty]
     years = sorted({int(year) for year in any_stock.signals["year"]})
     return PlanBacktest(
-        plan_id=plan_id,
+        strategy=strategy,
         first_day=days[0].date() if len(days) else None,
         as_of=max(last_days).date() if last_days else None,
-        holding_sessions=holding_sessions(plan_id, plans),
+        holding_sessions=holding_sessions(strategy, plans),
         cost_per_side=plans.cost_per_side,
         tail_share=plans.tail_share,
         min_trades=plans.min_trades,
+        min_rating=settings.strategies.min_rating,
+        settings={
+            "plans": plans.model_dump(mode="json"),
+            "signals": settings.signals.model_dump(mode="json"),
+            "strategies": {
+                "min_rating": settings.strategies.min_rating,
+                strategy.value: settings.strategies.of(strategy).model_dump(mode="json"),
+            },
+            "filters": settings.universe.filters.model_dump(mode="json"),
+        },
         overall=PlanPeriod(
             None, simulation_figures(chosen, plans), simulation_figures(any_stock, plans)
         ),

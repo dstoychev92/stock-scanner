@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import NamedTuple
 
 from stock_scanner.analysis import UniverseAnalysis, analyse_universe
 from stock_scanner.api_keys import ApiKeyError, read_api_key
@@ -45,6 +46,9 @@ from stock_scanner.history.record import LogReport, log_scan
 from stock_scanner.history.texts import log_failed_text, outcomes_failed_text
 from stock_scanner.locks import PIPELINE_LOCK, file_lock
 from stock_scanner.market_calendar import MarketCalendar
+from stock_scanner.plans.backtest import PlanBacktest
+from stock_scanner.plans.run import run_plan_tests
+from stock_scanner.plans.texts import plan_tests_failed_text
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import ProgressCallback, UpdateReport, update_prices
@@ -62,7 +66,9 @@ from stock_scanner.storage.chance_store import ChanceStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.storage.plan_store import PlanStore
 from stock_scanner.storage.profile_store import ProfileStore
+from stock_scanner.strategies import Strategy
 from stock_scanner.track_record.chances import ChanceScoring, chance_scoring
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 
@@ -79,6 +85,7 @@ class JobPhase(StrEnum):
     SCANNING = "scanning"
     ENRICHING = "enriching"
     BACKTESTING = "backtesting"
+    TESTING_PLANS = "testing_plans"
     FITTING_CHANCE = "fitting_chance"
     REFRESHING_FIGURES = "refreshing_figures"
     RATING_AGAIN = "rating_again"
@@ -93,6 +100,7 @@ PHASE_NAMES: dict[JobPhase, str] = {
     JobPhase.SCANNING: "Rating all stocks",
     JobPhase.ENRICHING: "Downloading earnings dates and news",
     JobPhase.BACKTESTING: "Testing past signals",
+    JobPhase.TESTING_PLANS: "Testing the plans on past prices",
     JobPhase.FITTING_CHANCE: "Fitting and checking the model of the chance",
     JobPhase.REFRESHING_FIGURES: "Downloading company figures",
     JobPhase.RATING_AGAIN: "Rating again with the new figures",
@@ -121,6 +129,9 @@ class PipelineObserver:
     def backtest_stored(self, run_id: int) -> None:
         """The backtest was stored."""
 
+    def plans_tested(self, tests: Mapping[Strategy, PlanBacktest]) -> None:
+        """The test of the plans was stored with the backtest."""
+
     def noticed(self, notice: str) -> None:
         """Company data, explanations or the history were skipped or failed; in plain words."""
 
@@ -134,6 +145,7 @@ class PipelineResult:
         scan: That scan.
         backtest_run_id: Id of the stored backtest.
         backtest: The backtest itself, as of the scan date.
+        plan_tests: The test of the plans by strategy, stored with the backtest; None if it failed.
         update: The report of the price update; None if the run had none.
         notices: What was skipped or failed in the company phases, with the explanations and
             with the history, in plain words.
@@ -146,6 +158,7 @@ class PipelineResult:
     scan: ScanResult
     backtest_run_id: int
     backtest: BacktestResult
+    plan_tests: Mapping[Strategy, PlanBacktest] | None
     update: UpdateReport | None
     notices: list[str] = field(default_factory=list)
     explanations: ExplainReport | None = None
@@ -259,6 +272,7 @@ class _PipelineRun:
         with closing(AppStore(self._settings.storage.app_db)) as store:
             backtest_run_id = store.save_backtest(backtest)
         self._observer.backtest_stored(backtest_run_id)
+        plan_tests = self._test_plans(analysis, backtest_run_id)
         if chance.is_due and (model := self._fit_chance(analysis)) is not None:
             scan, run_id = self._store(with_chances(scan, chance.of_stocks(model)))
         # Nothing below needs the prices, and they take more than a gigabyte.
@@ -275,6 +289,7 @@ class _PipelineRun:
             scan=scan,
             backtest_run_id=backtest_run_id,
             backtest=backtest,
+            plan_tests=plan_tests,
             update=update,
             notices=list(self._notices),
             explanations=explanations,
@@ -340,6 +355,21 @@ class _PipelineRun:
             run_id = store.save_scan(scan)
         self._observer.scan_stored(run_id, scan)
         return scan, run_id
+
+    def _test_plans(
+        self, analysis: UniverseAnalysis, backtest_run_id: int
+    ) -> Mapping[Strategy, PlanBacktest] | None:
+        """Test the plans and store the result with the backtest; None if that failed."""
+        self._observer.phase_started(JobPhase.TESTING_PLANS)
+        try:
+            tests = store_plan_tests(self._settings, analysis, backtest_run_id)
+        except Exception as error:
+            # The scan and the backtest are stored and worth showing without it.
+            logger.exception("Testing the plans failed")
+            self._notice(plan_tests_failed_text(_reason(error)))
+            return None
+        self._observer.plans_tested(tests)
+        return tests
 
     def _fit_chance(self, analysis: UniverseAnalysis) -> ChanceModel | None:
         """Fit the model of the chance of gain again and store it; None if that failed."""
@@ -537,25 +567,42 @@ def explain_scan(
         )
 
 
+class StoredBacktest(NamedTuple):
+    """A backtest and the test of the plans by strategy, with the id they are stored under."""
+
+    run_id: int
+    backtest: BacktestResult
+    plan_tests: Mapping[Strategy, PlanBacktest]
+
+
 def backtest_cached_prices(
     settings: Settings, preset: str | None = None, directory: Path = UNIVERSE_DIR
-) -> tuple[int, BacktestResult]:
-    """Backtest a preset on the cached prices and store the result, without a scan.
+) -> StoredBacktest:
+    """Backtest a preset and the plans on the cached prices and store both, without a scan.
 
     Args:
         settings: Application settings.
         preset: Preset name; the configured one if omitted.
         directory: Folder with the member lists.
 
-    Returns:
-        The id of the stored backtest and the backtest.
-
     Raises:
         ScanError: If the cache does not hold what an analysis needs.
     """
-    backtest = run_backtest(_analyse(settings, preset, directory), settings)
+    analysis = _analyse(settings, preset, directory)
+    backtest = run_backtest(analysis, settings)
     with closing(AppStore(settings.storage.app_db)) as store:
-        return store.save_backtest(backtest), backtest
+        run_id = store.save_backtest(backtest)
+    return StoredBacktest(run_id, backtest, store_plan_tests(settings, analysis, run_id))
+
+
+def store_plan_tests(
+    settings: Settings, analysis: UniverseAnalysis, backtest_run_id: int
+) -> Mapping[Strategy, PlanBacktest]:
+    """Test the plans on an analysis, store the result with a backtest and return it."""
+    tests = run_plan_tests(analysis, settings)
+    with closing(PlanStore(settings.storage.app_db)) as store:
+        store.add(backtest_run_id, tests)
+    return tests
 
 
 def store_model(settings: Settings, model: ChanceModel) -> ChanceModel:

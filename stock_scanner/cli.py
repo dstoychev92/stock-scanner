@@ -163,6 +163,15 @@ from stock_scanner.pipeline import (
     score_chances,
     update_price_cache,
 )
+from stock_scanner.plans.backtest import PlanBacktest
+from stock_scanner.plans.on_demand import PlanError, StockPlan, newest_plan_tests, stock_plans
+from stock_scanner.plans.texts import (
+    PLAN_NAMES,
+    backtest_lines,
+    backtest_notes,
+    comparison_text,
+    plan_lines,
+)
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.store import PriceStore
@@ -333,6 +342,17 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         "--date", type=date.fromisoformat, help="as-of date, YYYY-MM-DD; the latest if omitted"
     )
     figures.set_defaults(command=_backtest_show)
+
+    plan = groups.add_parser("plan", help="how to act on a stock by the rules of each strategy")
+    plans = plan.add_subparsers(required=True)
+    of_stocks = plans.add_parser("show", help="show the plans of some stocks as of the latest scan")
+    of_stocks.add_argument("--tickers", required=True, help="comma-separated list of tickers")
+    of_stocks.set_defaults(command=_plan_show)
+    tested = plans.add_parser("test", help="show how the plans did on the past prices")
+    tested.add_argument(
+        "--strategy", type=Strategy, choices=list(Strategy), help="only the plan of this strategy"
+    )
+    tested.set_defaults(command=_plan_test)
 
     chance = groups.add_parser(
         "chance", help="the chance of gain, evidence and no rating: its model and its check"
@@ -648,6 +668,10 @@ class _PipelinePrinter(PipelineObserver):
     def backtest_stored(self, run_id: int) -> None:
         print(f"Backtest stored as run {run_id}. See 'backtest show'.")
 
+    def plans_tested(self, tests: Mapping[Strategy, PlanBacktest]) -> None:
+        _print_plan_comparisons(tests)
+        print("The test of the plans is stored with the backtest. See 'plan test'.")
+
     def noticed(self, notice: str) -> None:
         print(f"NOTE: {notice}")
 
@@ -744,7 +768,7 @@ def _earnings_text(earnings: NextEarnings | None) -> str:
 
 def _backtest_run(settings: Settings, options: argparse.Namespace) -> int:
     try:
-        run_id, result = backtest_cached_prices(settings, options.preset, UNIVERSE_DIR)
+        run_id, result, plan_tests = backtest_cached_prices(settings, options.preset, UNIVERSE_DIR)
     except ScanError as error:
         print(f"No backtest: {error}. Run 'prices update' first.")
         return 1
@@ -757,7 +781,68 @@ def _backtest_run(settings: Settings, options: argparse.Namespace) -> int:
     for check in rating_checks(result, settings.backtest.validation_threshold):
         if check.regime == Regime.ALL:
             print(rating_check_text(check, result.definition))
+    print()
+    _print_plan_comparisons(plan_tests)
+    print("See 'plan test' for the test of the plans.")
     _print_notes()
+    return 0
+
+
+def _print_plan_comparisons(tests: Mapping[Strategy, PlanBacktest]) -> None:
+    for strategy, test in tests.items():
+        print(f"{PLAN_NAMES[strategy]}: {comparison_text(test.overall.chosen.comparison, test)}")
+
+
+def _plan_show(settings: Settings, options: argparse.Namespace) -> int:
+    try:
+        tests, no_test = newest_plan_tests(settings).tests, None
+    except PlanError as error:
+        tests, no_test = {}, str(error)
+    failed = False
+    for ticker in unique_tickers(options.tickers.split(",")):
+        print(f"=== {ticker} ===")
+        try:
+            plans = stock_plans(ticker, settings)
+        except PlanError as error:
+            print(f"{error}\n")
+            failed = True
+            continue
+        if plans.old_prices is not None:
+            print(f"NOTE: {plans.old_prices}")
+        for strategy, entry in plans.plans.items():
+            print(_plan_rating_text(strategy, entry))
+            print("\n".join(plan_lines(entry.plan)))
+            test = tests.get(strategy)
+            if test is not None:
+                print(f"Test: {comparison_text(test.overall.chosen.comparison, test)}")
+            print()
+    if no_test is not None:
+        print(no_test)
+    for test in tests.values():
+        print(f"About the test of the {PLAN_NAMES[test.strategy]}:")
+        for note in backtest_notes(test.strategy, test.min_rating):
+            print(f"  {note}")
+    return 1 if failed else 0
+
+
+def _plan_rating_text(strategy: Strategy, entry: StockPlan) -> str:
+    name = STRATEGIES[strategy].name
+    if entry.rating is None:
+        return f"{name}: the stock has no rating in the latest scan"
+    fitting = "the strategy fits" if entry.fits else "the strategy does not fit"
+    return f"{name}: rating {rounded(entry.rating):.0f}, {fitting}"
+
+
+def _plan_test(settings: Settings, options: argparse.Namespace) -> int:
+    try:
+        stored = newest_plan_tests(settings)
+    except PlanError as error:
+        print(error)
+        return 1
+    for strategy, test in stored.tests.items():
+        if options.strategy in (None, strategy):
+            print("\n".join(backtest_lines(test)))
+            print()
     return 0
 
 

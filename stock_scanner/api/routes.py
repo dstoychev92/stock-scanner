@@ -9,7 +9,13 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from stock_scanner.about import app_version
-from stock_scanner.api import convert, convert_chance, convert_check, convert_history
+from stock_scanner.api import (
+    convert,
+    convert_chance,
+    convert_check,
+    convert_history,
+    convert_plans,
+)
 from stock_scanner.api.schemas import (
     BacktestResponse,
     ChanceResponse,
@@ -24,12 +30,14 @@ from stock_scanner.api.schemas import (
     LoggedOutlooksResponse,
     MetaResponse,
     NewsResponse,
+    PlansResponse,
     ScanResponse,
     ScanRunOut,
     ScanRunRequest,
     ScanStatusResponse,
     StockChanceResponse,
     StockHistoryResponse,
+    StockPlansResponse,
     StoredCheckResponse,
     TrackRecordResponse,
 )
@@ -55,6 +63,7 @@ from stock_scanner.history.timeline import stock_history
 from stock_scanner.jobs import JobRunningError, PipelineJob
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import company_key_problem, score_chances
+from stock_scanner.plans.on_demand import PlanError, newest_plan_tests, stock_plans
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore, no_backtest_text, no_scan_text
@@ -249,6 +258,28 @@ def api_router(
         with closing(ChanceStore(settings.storage.app_db)) as models:
             model = models.newest(run.preset) if chance is None else models.model(chance.model_id)
         return convert_chance.stock_chance_response(name, run.scan_date, chance, model, settings)
+
+    @router.get("/plans", responses=_NOT_FOUND)
+    def plan_tests() -> PlansResponse:
+        """Return how the plans of the strategies did on past prices, overall and per year."""
+        try:
+            tests = newest_plan_tests(settings)
+        except PlanError as error:
+            raise HTTPException(404, str(error)) from error
+        return convert_plans.plans_response(tests)
+
+    @router.get("/stocks/{ticker}/plans", responses=_NOT_FOUND)
+    def plans_of_stock(ticker: str) -> StockPlansResponse:
+        """Return how to act on a stock by the rules of each strategy, as of the newest scan."""
+        try:
+            plans = stock_plans(canonical_ticker(ticker), settings)
+        except PlanError as error:
+            raise HTTPException(404, str(error)) from error
+        try:
+            tests, no_test = newest_plan_tests(settings).tests, None
+        except PlanError as error:
+            tests, no_test = {}, str(error)
+        return convert_plans.stock_plans_response(plans, tests, no_test, settings)
 
     @router.get("/stocks/{ticker}/check")
     def newest_check(ticker: str) -> StoredCheckResponse:

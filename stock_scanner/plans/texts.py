@@ -1,5 +1,7 @@
 """What plans and their test are called, and what every display of them must say."""
 
+from datetime import date
+
 from stock_scanner.numeric import rounded
 from stock_scanner.plans.backtest import PlanBacktest, PlanPeriod
 from stock_scanner.plans.figures import (
@@ -8,15 +10,22 @@ from stock_scanner.plans.figures import (
     SimulationFigures,
     TradeFigures,
 )
-from stock_scanner.plans.plan import Plan, PlanLevel
+from stock_scanner.plans.plan import LevelId, Plan, PlanLevel
 from stock_scanner.plans.rule_texts import money, percent
-from stock_scanner.plans.rules import PlanId
 from stock_scanner.plans.simulation import ExitReason
+from stock_scanner.strategies import STRATEGIES, Strategy
 
 PLAN_NAMES = {
-    PlanId.SHORT_TERM: "Short-term plan",
-    PlanId.MEDIUM_TERM: "Medium-term plan",
-    PlanId.LONG_TERM: "Long-term plan",
+    Strategy.SHORT_TERM: "Short-term plan",
+    Strategy.MEDIUM_TERM: "Medium-term plan",
+    Strategy.LONG_TERM: "Long-term plan",
+}
+
+LEVEL_NAMES = {
+    LevelId.BUY_LIMIT: "Buy limit",
+    LevelId.STOP: "Stop-loss",
+    LevelId.TARGET: "Sell level",
+    LevelId.EXIT_LEVEL: "Exit level",
 }
 
 EXIT_NAMES = {
@@ -68,11 +77,24 @@ BACKTEST_NOTES = [
 ]
 
 
-def backtest_notes(plan_id: PlanId) -> list[str]:
-    """Return the notes that every display of the test of a plan must show."""
-    if plan_id == PlanId.LONG_TERM:
-        return [OPEN_TRADES_NOTE, *BACKTEST_NOTES]
-    return BACKTEST_NOTES
+def entry_text(strategy: Strategy, min_rating: float) -> str:
+    """Return on which days the test of a plan buys, and what that leaves out."""
+    return (
+        f"The test buys after the days on which the {STRATEGIES[strategy].name.lower()} strategy "
+        f"fitted a stock by its signs: the signs part of the rating was at least {min_rating:g}. "
+        "Company quality of the past is not known, so the test uses the signs alone."
+    )
+
+
+def backtest_notes(strategy: Strategy, min_rating: float) -> list[str]:
+    """Return the notes that every display of the test of a plan must show.
+
+    Args:
+        strategy: The strategy of the plan.
+        min_rating: The signs rating from which on the test buys.
+    """
+    open_trades = [OPEN_TRADES_NOTE] if strategy == Strategy.LONG_TERM else []
+    return [entry_text(strategy, min_rating), *open_trades, *BACKTEST_NOTES]
 
 
 def too_few_text(min_trades: int) -> str:
@@ -83,17 +105,11 @@ def too_few_text(min_trades: int) -> str:
 def plan_lines(plan: Plan) -> list[str]:
     """Return a plan as lines of text, with the notes that belong to it."""
     lines = [
-        f"{PLAN_NAMES[plan.plan_id]} after the close of {plan.day}, {money(plan.reference_price)}"
+        f"{PLAN_NAMES[plan.strategy]} after the close of {plan.day}, {money(plan.reference_price)}"
     ]
     if plan.no_plan_text is not None:
         return [*lines, plan.no_plan_text, ADVICE_NOTE]
-    levels = {
-        "Buy limit": plan.buy_limit,
-        "Stop-loss": plan.stop,
-        "Sell level": plan.target,
-        "Exit level": plan.exit_level,
-    }
-    lines += [_level_line(name, level) for name, level in levels.items() if level is not None]
+    lines += [_level_line(LEVEL_NAMES[name], level) for name, level in plan.levels.items()]
     if plan.time_limit_rule is not None:
         lines.append(f"Time limit: {plan.max_sessions} sessions. {plan.time_limit_rule}")
     if plan.risk is not None:
@@ -112,12 +128,12 @@ def _level_line(name: str, level: PlanLevel) -> str:
 def backtest_lines(backtest: PlanBacktest) -> list[str]:
     """Return the whole result of a test as lines of text, with its notes."""
     lines = [
-        f"{PLAN_NAMES[backtest.plan_id]}, tested from {backtest.first_day} to {backtest.as_of}, "
+        f"{PLAN_NAMES[backtest.strategy]}, tested from {backtest.first_day} to {backtest.as_of}, "
         f"with a cost of {percent(backtest.cost_per_side, decimals=2)} per purchase and per sale"
     ]
     for period in [backtest.overall, *backtest.years]:
         lines += period_lines(period, backtest)
-    return lines + backtest_notes(backtest.plan_id)
+    return lines + backtest_notes(backtest.strategy, backtest.min_rating)
 
 
 def period_lines(period: PlanPeriod, backtest: PlanBacktest) -> list[str]:
@@ -215,3 +231,29 @@ def _returns_text(figures: ReturnFigures, backtest: PlanBacktest) -> str:
     if figures.enough_trades:
         return text
     return f"{text} ({too_few_text(backtest.min_trades)})"
+
+
+def no_plan_tests_text(as_of: date) -> str:
+    """Return why the newest stored backtest says nothing about the plans."""
+    return (
+        f"The stored backtest of {as_of} has no test of the plans: it was made before there was "
+        "one, or the test failed. Run a scan to test them."
+    )
+
+
+def plan_tests_failed_text(reason: str) -> str:
+    """Return the notice that the plans could not be tested."""
+    return f"The plans were not tested on the past prices: {reason}"
+
+
+def no_bars_text(ticker: str, scan_date: date) -> str:
+    """Return why there are no plans for a stock."""
+    return f"No prices up to the scan date {scan_date} are cached for {ticker}."
+
+
+def old_prices_text(ticker: str, day: date, scan_date: date) -> str:
+    """Return the warning that the plans of a stock are not from the scan date."""
+    return (
+        f"The last price of {ticker} is of {day}, before the scan date {scan_date}. These plans "
+        "were for the session after that day and are out of date."
+    )

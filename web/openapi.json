@@ -563,6 +563,85 @@
         }
       }
     },
+    "/api/plans": {
+      "get": {
+        "summary": "Plan Tests",
+        "description": "Return how the plans of the strategies did on past prices, overall and per year.",
+        "operationId": "plan_tests",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlansResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stocks/{ticker}/plans": {
+      "get": {
+        "summary": "Plans Of Stock",
+        "description": "Return how to act on a stock by the rules of each strategy, as of the newest scan.",
+        "operationId": "plans_of_stock",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPlansResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/stocks/{ticker}/check": {
       "get": {
         "summary": "Newest Check",
@@ -3289,6 +3368,18 @@
         "title": "ExcludedStockOut",
         "description": "A stock without a rating, and the ids of the reasons."
       },
+      "ExitReason": {
+        "type": "string",
+        "enum": [
+          "target",
+          "stop",
+          "time_limit",
+          "moving_exit",
+          "open"
+        ],
+        "title": "ExitReason",
+        "description": "Why a trade ended; `OPEN` if it has not."
+      },
       "ExplainedInvalidationOut": {
         "properties": {
           "text": {
@@ -4207,6 +4298,28 @@
         "title": "HistoryEntryOut",
         "description": "What was known and said about a stock at one time.\n\n`group` says whether it was a top stock. `ratings` is empty if it was not rated, for the\nreasons in `not_rated`. `best_strategy` is null if none fitted, and in entries from before the\nstrategies. `adjustment` is null without an explanation; then `no_outlook`\nsays so for a rated stock."
       },
+      "HoldingComparisonOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/ReturnFiguresOut"
+          },
+          "holding": {
+            "$ref": "#/components/schemas/ReturnFiguresOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "plan",
+          "holding"
+        ],
+        "title": "HoldingComparisonOut",
+        "description": "The plan against just holding, for the same purchases. `text` says it as a sentence."
+      },
       "HorizonChanceOut": {
         "properties": {
           "span": {
@@ -4370,6 +4483,7 @@
           "scanning",
           "enriching",
           "backtesting",
+          "testing_plans",
           "fitting_chance",
           "refreshing_figures",
           "rating_again",
@@ -4423,6 +4537,17 @@
         ],
         "title": "LatestPriceOut",
         "description": "The latest price, for display only.\n\n`change` is the move since the close of the check as a fraction; null if the price is not\nfrom a later session."
+      },
+      "LevelId": {
+        "type": "string",
+        "enum": [
+          "buy_limit",
+          "stop",
+          "target",
+          "exit_level"
+        ],
+        "title": "LevelId",
+        "description": "The prices that a plan can have; the names of the fields of `Plan` that hold them."
       },
       "LevelsOut": {
         "properties": {
@@ -4824,6 +4949,9 @@
           "chance": {
             "$ref": "#/components/schemas/ChanceInfo"
           },
+          "plans": {
+            "$ref": "#/components/schemas/PlansInfo"
+          },
           "quality": {
             "$ref": "#/components/schemas/DescribedName"
           },
@@ -4924,6 +5052,7 @@
           "default_order",
           "rating",
           "chance",
+          "plans",
           "quality",
           "company_figures",
           "figure_scopes",
@@ -5217,6 +5346,16 @@
         "title": "NewsSourceOut",
         "description": "A news item that a statement relies on. `link` is null if it has no web address."
       },
+      "NoPlanReason": {
+        "type": "string",
+        "enum": [
+          "short_history",
+          "below_long_average",
+          "too_stretched"
+        ],
+        "title": "NoPlanReason",
+        "description": "Why there is no plan for a stock on a day."
+      },
       "NotCounted": {
         "type": "string",
         "enum": [
@@ -5426,6 +5565,353 @@
         ],
         "title": "OutlookState",
         "description": "How an outlook ended."
+      },
+      "PlanFiguresOut": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/SignalCountsOut"
+          },
+          "stocks": {
+            "type": "integer",
+            "title": "Stocks"
+          },
+          "entry_days": {
+            "type": "integer",
+            "title": "Entry Days"
+          },
+          "closed": {
+            "$ref": "#/components/schemas/TradeFiguresOut"
+          },
+          "open": {
+            "$ref": "#/components/schemas/ReturnFiguresOut"
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/HoldingComparisonOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts",
+          "stocks",
+          "entry_days",
+          "closed",
+          "open",
+          "comparison"
+        ],
+        "title": "PlanFiguresOut",
+        "description": "The figures of simulated trades. `open` are those that have not ended, at the last close."
+      },
+      "PlanInfo": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "test_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Test Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "test_notes"
+        ],
+        "title": "PlanInfo",
+        "description": "The plan of a strategy. `test_notes` belong to every display of its test on past prices."
+      },
+      "PlanLevelOut": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/LevelId"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "price": {
+            "type": "number",
+            "title": "Price"
+          },
+          "change": {
+            "type": "number",
+            "title": "Change"
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "price",
+          "change",
+          "rule"
+        ],
+        "title": "PlanLevelOut",
+        "description": "A price of a plan in dollars, for a line in the chart too.\n\n`change` is from the reference price, as a fraction. `rule` says where the price comes from."
+      },
+      "PlanPeriodOut": {
+        "properties": {
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "chosen": {
+            "$ref": "#/components/schemas/PlanFiguresOut"
+          },
+          "any_stock": {
+            "$ref": "#/components/schemas/PlanFiguresOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "chosen",
+          "any_stock"
+        ],
+        "title": "PlanPeriodOut",
+        "description": "The trades entered in one year; `year` is null for all years together.\n\n`chosen` are those after the entry signal, `any_stock` those by the same rules in every stock."
+      },
+      "PlanTestOut": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "holding_sessions": {
+            "type": "integer",
+            "title": "Holding Sessions"
+          },
+          "cost_per_side": {
+            "type": "number",
+            "title": "Cost Per Side"
+          },
+          "tail_share": {
+            "type": "number",
+            "title": "Tail Share"
+          },
+          "min_trades": {
+            "type": "integer",
+            "title": "Min Trades"
+          },
+          "min_rating": {
+            "type": "number",
+            "title": "Min Rating"
+          },
+          "too_few": {
+            "type": "string",
+            "title": "Too Few"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/PlanPeriodOut"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/PlanPeriodOut"
+            },
+            "type": "array",
+            "title": "Years"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "name",
+          "first_day",
+          "as_of",
+          "holding_sessions",
+          "cost_per_side",
+          "tail_share",
+          "min_trades",
+          "min_rating",
+          "too_few",
+          "overall",
+          "years",
+          "notes"
+        ],
+        "title": "PlanTestOut",
+        "description": "The whole test of the plan of one strategy. `notes` belong to every display of it."
+      },
+      "PlanTestSummaryOut": {
+        "properties": {
+          "first_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "holding_sessions": {
+            "type": "integer",
+            "title": "Holding Sessions"
+          },
+          "tail_share": {
+            "type": "number",
+            "title": "Tail Share"
+          },
+          "too_few": {
+            "type": "string",
+            "title": "Too Few"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "closed": {
+            "$ref": "#/components/schemas/TradeFiguresOut"
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/HoldingComparisonOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "first_day",
+          "as_of",
+          "holding_sessions",
+          "tail_share",
+          "too_few",
+          "notes",
+          "closed",
+          "comparison"
+        ],
+        "title": "PlanTestSummaryOut",
+        "description": "The test of a plan in short: all years, after the entry signal.\n\n`holding_sessions` says after how many sessions \"just holding\" sells, `tail_share` is the share\nof the trades beyond the tail figures. `notes` belong to every display of it."
+      },
+      "PlansInfo": {
+        "properties": {
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PlanInfo"
+            },
+            "type": "array",
+            "title": "Plans"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "type": "array",
+            "title": "Levels"
+          },
+          "exit_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/NamedItem"
+            },
+            "type": "array",
+            "title": "Exit Reasons"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plans",
+          "levels",
+          "exit_reasons",
+          "notes"
+        ],
+        "title": "PlansInfo",
+        "description": "The names and fixed texts of the plans.\n\n`levels` names the prices of a plan and `exit_reasons` how trades of the test ended.\n`notes` belong to every display of a plan."
+      },
+      "PlansResponse": {
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "tests": {
+            "items": {
+              "$ref": "#/components/schemas/PlanTestOut"
+            },
+            "type": "array",
+            "title": "Tests"
+          }
+        },
+        "type": "object",
+        "required": [
+          "created_at",
+          "tests"
+        ],
+        "title": "PlansResponse",
+        "description": "The tests of the plans that are stored with the newest backtest."
       },
       "QualityOut": {
         "properties": {
@@ -5953,6 +6439,109 @@
         "title": "RegimeInfo",
         "description": "Which days count. `today_name` is for the regime that today's market belongs to."
       },
+      "ReturnFiguresOut": {
+        "properties": {
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "enough_trades": {
+            "type": "boolean",
+            "title": "Enough Trades"
+          },
+          "gain_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Share"
+          },
+          "mean_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Return"
+          },
+          "median_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Return"
+          },
+          "worst": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst"
+          },
+          "best": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best"
+          },
+          "low_tail": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Tail"
+          },
+          "high_tail": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Tail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades",
+          "enough_trades",
+          "gain_share",
+          "mean_return",
+          "median_return",
+          "worst",
+          "best",
+          "low_tail",
+          "high_tail"
+        ],
+        "title": "ReturnFiguresOut",
+        "description": "The returns of some trades after costs, as fractions; null without a trade.\n\n`low_tail` is the return that the worst trades did not exceed and `high_tail` the one that the\nbest reached; how many count is the `tail_share` of the test. With `enough_trades` false the\nfigures are shown, but marked with the `too_few` text of the test."
+      },
       "ScanCountsOut": {
         "properties": {
           "members": {
@@ -6424,6 +7013,45 @@
         "title": "ScanStatusResponse",
         "description": "The running or last pipeline job; see `JobStatus` for the fields."
       },
+      "SignalCountsOut": {
+        "properties": {
+          "signals": {
+            "type": "integer",
+            "title": "Signals"
+          },
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "ran_away": {
+            "type": "integer",
+            "title": "Ran Away"
+          },
+          "no_plan": {
+            "type": "integer",
+            "title": "No Plan"
+          },
+          "ignored": {
+            "type": "integer",
+            "title": "Ignored"
+          },
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signals",
+          "trades",
+          "ran_away",
+          "no_plan",
+          "ignored",
+          "waiting"
+        ],
+        "title": "SignalCountsOut",
+        "description": "What became of the entry signals; the numbers after `signals` add up to it."
+      },
       "SignalGroup": {
         "type": "string",
         "enum": [
@@ -6736,6 +7364,250 @@
         ],
         "title": "StockHistoryResponse",
         "description": "The newest log entries of a stock and how many there are. `empty` says why none."
+      },
+      "StockPlanOut": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "fits": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fits"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "reference_price": {
+            "type": "number",
+            "title": "Reference Price"
+          },
+          "no_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoPlanReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_plan_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Plan Text"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/PlanLevelOut"
+            },
+            "type": "array",
+            "title": "Levels"
+          },
+          "stop_adjustment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StopAdjustment"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target_at_high": {
+            "type": "boolean",
+            "title": "Target At High"
+          },
+          "max_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Sessions"
+          },
+          "time_limit_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Rule"
+          },
+          "risk": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk"
+          },
+          "reward": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reward"
+          },
+          "reward_to_risk": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reward To Risk"
+          },
+          "test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanTestSummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "name",
+          "rating",
+          "color",
+          "fits",
+          "day",
+          "reference_price",
+          "no_plan",
+          "no_plan_text",
+          "levels",
+          "stop_adjustment",
+          "target_at_high",
+          "max_sessions",
+          "time_limit_rule",
+          "risk",
+          "reward",
+          "reward_to_risk",
+          "test"
+        ],
+        "title": "StockPlanOut",
+        "description": "The plan of a stock for one strategy, made after the close of `day` for the next session.\n\nWithout a plan `no_plan` and `no_plan_text` say why, and there are no levels. `rating`, `color`\nand `fits` are those of the newest scan and null for a stock without a rating. `risk` and\n`reward` are fractions of the reference price. `stop_adjustment` tells that the stop-loss was\nmoved to the smallest or largest risk allowed, `target_at_high` that the sell level is an\nearlier high. `test` is null if none is stored."
+      },
+      "StockPlansResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "scan_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Scan Date"
+          },
+          "old_prices": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Prices"
+          },
+          "no_test": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Test"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/StockPlanOut"
+            },
+            "type": "array",
+            "title": "Plans"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "scan_date",
+          "old_prices",
+          "no_test",
+          "plans"
+        ],
+        "title": "StockPlansResponse",
+        "description": "The plans of a stock as of the newest scan, one per strategy.\n\n`old_prices` warns that the last price is from before the scan date. `no_test` says why the\nplans have no `test`."
+      },
+      "StopAdjustment": {
+        "type": "string",
+        "enum": [
+          "min_risk",
+          "max_risk"
+        ],
+        "title": "StopAdjustment",
+        "description": "How a stop-loss was moved to keep the risk within its bounds."
       },
       "StoredCheckResponse": {
         "properties": {
@@ -7088,6 +7960,156 @@
         ],
         "title": "TrackRecordTexts",
         "description": "The names and explanations of the sections, and what the columns are about."
+      },
+      "TradeFiguresOut": {
+        "properties": {
+          "trades": {
+            "type": "integer",
+            "title": "Trades"
+          },
+          "enough_trades": {
+            "type": "boolean",
+            "title": "Enough Trades"
+          },
+          "gain_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Share"
+          },
+          "mean_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Return"
+          },
+          "median_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Return"
+          },
+          "worst": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worst"
+          },
+          "best": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best"
+          },
+          "low_tail": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low Tail"
+          },
+          "high_tail": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Tail"
+          },
+          "mean_r": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean R"
+          },
+          "mean_sessions": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Sessions"
+          },
+          "median_sessions": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Sessions"
+          },
+          "exit_shares": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ExitReason"
+            },
+            "type": "object",
+            "title": "Exit Shares"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trades",
+          "enough_trades",
+          "gain_share",
+          "mean_return",
+          "median_return",
+          "worst",
+          "best",
+          "low_tail",
+          "high_tail",
+          "mean_r",
+          "mean_sessions",
+          "median_sessions",
+          "exit_shares"
+        ],
+        "title": "TradeFiguresOut",
+        "description": "More about trades that have ended.\n\n`mean_r` is the mean result as a multiple of the risk, null for a plan without a stop-loss.\n`exit_shares` has the share of the trades by the reason that ended them, without those that\nended none."
       },
       "ValidationError": {
         "properties": {

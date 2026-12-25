@@ -9,7 +9,6 @@ import pytest
 from stock_scanner.config import Settings
 from stock_scanner.plans.backtest import PlanBacktest, backtest_plan, trading_bars
 from stock_scanner.plans.figures import simulation_figures
-from stock_scanner.plans.rules import PlanId
 from stock_scanner.plans.simulation import (
     TRADE_COLUMNS,
     ExitReason,
@@ -24,10 +23,11 @@ from stock_scanner.plans.texts import (
     backtest_notes,
     comparison_text,
 )
+from stock_scanner.strategies import Strategy
 from tests.helpers import bars_from_closes, tune
 from tests.plan_helpers import QUIET, Bar, ohlc, signal_on
 
-SHORT, MEDIUM, LONG = PlanId
+SHORT, MEDIUM, LONG = Strategy
 SIGNAL = 19  # the last of twenty quiet bars
 
 
@@ -37,8 +37,8 @@ def free(settings: Settings) -> Settings:
     return tune(settings, "plans", cost_per_side=0.0)
 
 
-def run(plan_id: PlanId, bars: pd.DataFrame, settings: Settings, *signals: int) -> Simulation:
-    return simulate(plan_id, {"AAA": bars}, {"it": signal_on(bars, *signals)}, settings)["it"]
+def run(strategy: Strategy, bars: pd.DataFrame, settings: Settings, *signals: int) -> Simulation:
+    return simulate(strategy, {"AAA": bars}, {"it": signal_on(bars, *signals)}, settings)["it"]
 
 
 def short_trade(settings: Settings, *after: Bar) -> pd.Series:
@@ -209,8 +209,8 @@ def test_simulation_agrees_with_a_plain_loop(settings: Settings) -> None:
     lows = np.minimum(opens, closes) * (1 - random.uniform(0, 0.01, 1500))
     bars = ohlc(list(zip(opens, highs, lows, closes, strict=True)))
     seen: set[ExitReason] = set()
-    for plan_id, limit in ((SHORT, 10), (MEDIUM, 60)):
-        trades = run(plan_id, bars, settings, *range(1500)).trades
+    for strategy, limit in ((SHORT, 10), (MEDIUM, 60)):
+        trades = run(strategy, bars, settings, *range(1500)).trades
         free_from = bars.index[0]
         for trade in trades.itertuples():
             assert trade.signal_day >= free_from
@@ -381,9 +381,9 @@ def test_counts_add_up(settings: Settings) -> None:
         bars_from_closes(closes).index
     )
     everything = pd.DataFrame(True, index=signal.index, columns=signal.columns)
-    for plan_id in PlanId:
-        result = backtest_plan(plan_id, bars, signal, everything, settings)
-        assert result == backtest_plan(plan_id, bars, signal, everything, settings)
+    for strategy in Strategy:
+        result = backtest_plan(strategy, bars, signal, everything, settings)
+        assert result == backtest_plan(strategy, bars, signal, everything, settings)
         for period in (result.overall, *result.years):
             for figures in (period.chosen, period.any_stock):
                 counts = figures.counts
@@ -423,7 +423,7 @@ def test_backtest_as_text(two_years: PlanBacktest) -> None:
     assert "Entered in 2021" in lines
     assert "  No purchase is old enough yet to compare the plan with holding 10 sessions." in lines
     assert lines[-len(BACKTEST_NOTES) :] == BACKTEST_NOTES
-    assert OPEN_TRADES_NOTE in backtest_notes(LONG)
+    assert OPEN_TRADES_NOTE in backtest_notes(LONG, 60)
 
 
 def test_comparison_as_a_sentence(settings: Settings, two_years: PlanBacktest) -> None:

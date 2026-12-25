@@ -323,6 +323,24 @@ Stage 8c, the plans and the strategy ratings as merged (2026-12-25):
 - The database is at version 13. Backup before it:
   `data/backups/app-before-stage-8d.sqlite`.
 
+Stage 8c, the plans in the app (pull request 25, 2026-12-25):
+
+- A plan is tested on the days on which its strategy fitted the stock by its
+  signs (signs part of the rating at least `[strategies] min_rating`, 60; past
+  company quality is not known). The choice was committed before the run.
+- Real result, same purchases, plan against just holding: short-term +0.10%
+  against +0.24% over 10 sessions (96,963 purchases; worst twentieth -8.1%
+  against -10.6%); medium-term +0.94% against +2.68% over 60 (26,312; -12.1%
+  against -25.9%); long-term +5.63% against +13.01% over 252 (7,711; -18.7%
+  against -40.9%). The median trade of every plan lost money. The entry signal
+  adds little: the same rules in any stock gave +0.12%, +0.95% and +4.11%.
+- The test runs in the pipeline after the backtest (about 24 s; `scan run
+  --no-update --no-company` now takes about 85 s) and is stored with the
+  backtest run. The plans of one stock are computed on demand as of the scan
+  date. The database is at version 14; backup before it:
+  `data/backups/app-before-stage-8f.sqlite`.
+- Known: foreign keys are not enforced in the app's databases.
+
 Design decisions taken by the lead:
 
 - Two database files. `data/prices.sqlite` is the price cache and can always be
