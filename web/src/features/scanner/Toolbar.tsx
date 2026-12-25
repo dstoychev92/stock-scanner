@@ -266,7 +266,7 @@ function FilterSelect<T extends string>({
       <SelectTrigger
         size="sm"
         aria-label={label}
-        className="max-w-48 text-[13px]"
+        className="max-w-52 text-[13px]"
       >
         {/* A sector from an old link may not be in this scan. */}
         <SelectValue placeholder={value} />
