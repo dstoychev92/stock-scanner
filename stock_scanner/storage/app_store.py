@@ -3,8 +3,8 @@
 Unlike the price cache, this file cannot be rebuilt by downloading again. `AppStore` holds
 the scans and backtests; in the same file, the company data belongs to `CompanyStore`, the
 company profiles to `ProfileStore`, the written explanations to `ExplanationStore`, the checks on
-demand to `CheckStore`, the history log to `HistoryStore` and the models of the chance of gain to
-`ChanceStore`.
+demand to `CheckStore`, the history log to `HistoryStore`, the models of the chance of gain to
+`ChanceStore` and the tests of the plans to `PlanStore`.
 """
 
 import json
@@ -432,6 +432,30 @@ ALTER TABLE backtest_runs ADD COLUMN check_horizons TEXT;
 ALTER TABLE history_log ADD COLUMN ratings TEXT;
 ALTER TABLE history_log ADD COLUMN best_strategy TEXT;
 """,
+    # The test of the plans of each strategy (`PlanStore`), stored with a backtest. Backtests from
+    # before this step have none. `document` holds the whole result.
+    """
+CREATE TABLE plan_tests (
+    id INTEGER PRIMARY KEY,
+    backtest_run_id INTEGER NOT NULL REFERENCES backtest_runs (id),
+    strategy TEXT NOT NULL,
+    document TEXT NOT NULL,
+    UNIQUE (backtest_run_id, strategy)
+);
+
+CREATE TRIGGER plan_tests_no_update BEFORE UPDATE ON plan_tests
+BEGIN SELECT RAISE(ABORT, 'the tests of the plans are append-only'); END;
+
+CREATE TRIGGER plan_tests_no_delete BEFORE DELETE ON plan_tests
+BEGIN SELECT RAISE(ABORT, 'the tests of the plans are append-only'); END;
+
+CREATE TRIGGER plan_tests_no_replace BEFORE INSERT ON plan_tests
+WHEN EXISTS (
+    SELECT 1 FROM plan_tests WHERE id = NEW.id
+        OR (backtest_run_id = NEW.backtest_run_id AND strategy = NEW.strategy)
+)
+BEGIN SELECT RAISE(ABORT, 'the tests of the plans are append-only'); END;
+""",
 ]
 
 
@@ -456,6 +480,15 @@ class ScanRun:
     market: MarketDay
     change_sessions: int
     min_rating: float | None
+
+
+@dataclass(frozen=True)
+class BacktestRun:
+    """One stored backtest without its statistics."""
+
+    id: int
+    as_of: date
+    created_at: datetime
 
 
 class AppStore:
@@ -547,6 +580,13 @@ class AppStore:
         ).fetchone()
         return None if row is None else bool(row["eligible"])
 
+    def stock_ratings(self, run_id: int, ticker: str) -> dict[str, StockRating]:
+        """Return the strategy ratings of a stock in a run, without the others; empty if none."""
+        row = self._connection.execute(
+            "SELECT ratings FROM scan_results WHERE run_id = ? AND ticker = ?", (run_id, ticker)
+        ).fetchone()
+        return {} if row is None or row["ratings"] is None else _to_ratings(row["ratings"])
+
     def stock_chance(self, run_id: int, ticker: str) -> StockChance | None:
         """Return the chance of gain of a stock in a run; None if it has none."""
         row = self._connection.execute(
@@ -592,6 +632,14 @@ class AppStore:
         """Return the backtest that was added last; None if there is none."""
         run = self._backtest_run(None)
         return None if run is None else self._to_backtest(run)
+
+    def newest_backtest_run(self) -> BacktestRun | None:
+        """Return which backtest `latest_backtest` is, without its statistics."""
+        run = self._backtest_run(None)
+        if run is None:
+            return None
+        created_at = datetime.fromisoformat(run["created_at"])
+        return BacktestRun(run["id"], date.fromisoformat(run["as_of_date"]), created_at)
 
     def backtest_for_date(self, as_of: date) -> BacktestResult | None:
         """Return the newest backtest of an as-of date; None if there is none."""
@@ -769,9 +817,7 @@ def _to_scan_row(row: sqlite3.Row, *, with_chance: bool) -> ScanRow:
         name=row["name"],
         sector=row["sector"],
         close=row["close"],
-        ratings={
-            name: StockRating(**rating) for name, rating in json.loads(row["ratings"]).items()
-        },
+        ratings=_to_ratings(row["ratings"]),
         best_strategy=row["best_strategy"],
         group_scores=json.loads(row["group_scores"]),
         signals=json.loads(row["signals"]),
@@ -781,6 +827,10 @@ def _to_scan_row(row: sqlite3.Row, *, with_chance: bool) -> ScanRow:
         earnings=None if row["earnings"] is None else _to_earnings(json.loads(row["earnings"])),
         chance=_to_chance(json.loads(row["chance"])) if with_chance and row["chance"] else None,
     )
+
+
+def _to_ratings(document: str) -> dict[str, StockRating]:
+    return {name: StockRating(**rating) for name, rating in json.loads(document).items()}
 
 
 def _to_quality(document: dict[str, Any]) -> DatedQuality:
