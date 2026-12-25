@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 
 from stock_scanner.about import app_version
 from stock_scanner.api import (
@@ -15,6 +15,7 @@ from stock_scanner.api import (
     convert_check,
     convert_history,
     convert_plans,
+    convert_portfolio,
 )
 from stock_scanner.api.schemas import (
     BacktestResponse,
@@ -31,6 +32,10 @@ from stock_scanner.api.schemas import (
     MetaResponse,
     NewsResponse,
     PlansResponse,
+    PortfolioPrefillResponse,
+    PortfolioResponse,
+    PositionResponse,
+    RecordedTransactionResponse,
     ScanResponse,
     ScanRunOut,
     ScanRunRequest,
@@ -40,6 +45,8 @@ from stock_scanner.api.schemas import (
     StockPlansResponse,
     StoredCheckResponse,
     TrackRecordResponse,
+    TransactionRequest,
+    TransactionValues,
 )
 from stock_scanner.assessment import (
     assessment_summaries,
@@ -64,6 +71,29 @@ from stock_scanner.jobs import JobRunningError, PipelineJob
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import company_key_problem, score_chances
 from stock_scanner.plans.on_demand import PlanError, newest_plan_tests, stock_plans
+from stock_scanner.portfolio import texts as portfolio_texts
+from stock_scanner.portfolio.export import (
+    POSITIONS_FILE,
+    TRANSACTIONS_FILE,
+    positions_csv,
+    transactions_csv,
+)
+from stock_scanner.portfolio.positions import OversoldError
+from stock_scanner.portfolio.record import (
+    UnknownStockError,
+    UnknownTransactionError,
+    change_transaction,
+    delete_transaction,
+    local_day,
+    record_transaction,
+)
+from stock_scanner.portfolio.transactions import TransactionError
+from stock_scanner.portfolio.view import (
+    load_adjusted_transactions,
+    load_portfolio,
+    load_position,
+    load_prefill,
+)
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore, no_backtest_text, no_scan_text
@@ -78,6 +108,32 @@ from stock_scanner.track_record.record import track_record
 from stock_scanner.universe import canonical_ticker, find_member, preset_members
 
 _NOT_FOUND = {404: {"model": ErrorResponse}}
+_REFUSED = {
+    400: {"model": ErrorResponse},
+    404: {"model": ErrorResponse},
+    409: {"model": ErrorResponse},
+}
+
+
+class CsvResponse(Response):
+    """A CSV text; its type is in the API description."""
+
+    media_type = "text/csv"
+
+
+def _csv_file(name: str, content: str) -> CsvResponse:
+    return CsvResponse(content, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _refusal(error: TransactionError) -> HTTPException:
+    """Return the answer to a transaction that is refused.
+
+    404 for a stock or a transaction that does not exist, 409 if more would be sold than held, 400
+    for a value that cannot be right.
+    """
+    if isinstance(error, UnknownStockError | UnknownTransactionError):
+        return HTTPException(404, str(error))
+    return HTTPException(409 if isinstance(error, OversoldError) else 400, str(error))
 
 
 def api_router(
@@ -337,6 +393,88 @@ def api_router(
             entries, outcomes = store.explained_entries(Track.MAIN), store.outcomes()
         outlooks = logged_outlooks(entries, outcomes, settings.track_record, calendar)
         return convert_history.outlooks_response(outlooks, limit, settings)
+
+    @router.get("/portfolio")
+    def portfolio() -> PortfolioResponse:
+        """Return what the user recorded: open and closed positions and the totals."""
+        return convert_portfolio.portfolio_response(load_portfolio(settings, utc_now()), settings)
+
+    @router.get("/portfolio/positions/{position_id}", responses=_NOT_FOUND)
+    def portfolio_position(position_id: int) -> PositionResponse:
+        """Return one position with its transactions, by the id of its first purchase."""
+        moment = utc_now()
+        found = load_position(position_id, settings, moment)
+        if found is None:
+            raise HTTPException(404, portfolio_texts.unknown_position_text(position_id))
+        return convert_portfolio.position_response(found, local_day(moment), settings)
+
+    # Like the start of a check, these need a JSON body or a method that no page of another origin
+    # can send without asking first.
+    @router.post("/portfolio/transactions", status_code=201, responses=_REFUSED)
+    def add_transaction(request: TransactionRequest) -> RecordedTransactionResponse:
+        """Record a purchase or a sale that the user made. Nothing is bought or sold here."""
+        try:
+            recorded = record_transaction(
+                request.ticker,
+                request.kind,
+                convert_portfolio.transaction_form(request),
+                settings,
+                utc_now(),
+                strategy=request.strategy,
+                directory=universe_dir,
+            )
+        except TransactionError as error:
+            raise _refusal(error) from error
+        return convert_portfolio.recorded_response(recorded.entry, recorded.snapshot, settings)
+
+    @router.put("/portfolio/transactions/{transaction_id}", responses=_REFUSED)
+    def edit_transaction(
+        transaction_id: int, request: TransactionValues
+    ) -> RecordedTransactionResponse:
+        """Correct a recorded transaction. Its stock, its kind and the snapshot stay."""
+        form = convert_portfolio.transaction_form(request)
+        try:
+            recorded = change_transaction(transaction_id, form, settings, utc_now())
+        except TransactionError as error:
+            raise _refusal(error) from error
+        return convert_portfolio.recorded_response(recorded.entry, recorded.snapshot, settings)
+
+    @router.delete(
+        "/portfolio/transactions/{transaction_id}",
+        status_code=204,
+        responses={code: _REFUSED[code] for code in (404, 409)},
+    )
+    def remove_transaction(transaction_id: int) -> None:
+        """Delete a recorded transaction, with the snapshot of a purchase, for good."""
+        try:
+            delete_transaction(transaction_id, settings)
+        except TransactionError as error:
+            raise _refusal(error) from error
+
+    @router.get("/portfolio/prefill/{ticker}", responses=_NOT_FOUND)
+    def portfolio_prefill(ticker: str) -> PortfolioPrefillResponse:
+        """Return what the forms for a purchase and a sale of a stock start with."""
+        try:
+            prefill = load_prefill(ticker, settings, utc_now(), universe_dir)
+        except TransactionError as error:
+            raise _refusal(error) from error
+        return convert_portfolio.prefill_response(prefill)
+
+    @router.get("/portfolio/export/transactions.csv", response_class=CsvResponse)
+    def export_transactions() -> CsvResponse:
+        """Return all transactions, as typed and in today's shares."""
+        entries = load_adjusted_transactions(settings)
+        content = transactions_csv(entries, settings.portfolio.share_decimals)
+        return _csv_file(TRANSACTIONS_FILE, content)
+
+    @router.get("/portfolio/export/positions.csv", response_class=CsvResponse)
+    def export_positions() -> CsvResponse:
+        """Return all positions with their figures."""
+        view = load_portfolio(settings, utc_now())
+        content = positions_csv(
+            view, settings.universe.benchmark, settings.portfolio.share_decimals
+        )
+        return _csv_file(POSITIONS_FILE, content)
 
     @router.get("/company/status")
     def company_status() -> CompanyStatusResponse:

@@ -5,6 +5,7 @@ and null always means "unknown". Colours are CSS colours.
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
@@ -28,6 +29,8 @@ from stock_scanner.pipeline import JobPhase
 from stock_scanner.plans.plan import LevelId
 from stock_scanner.plans.rules import NoPlanReason, StopAdjustment
 from stock_scanner.plans.simulation import ExitReason
+from stock_scanner.portfolio.snapshot import SnapshotState
+from stock_scanner.portfolio.transactions import TransactionKind
 from stock_scanner.signals.definitions import SignalGroup, SignKind
 from stock_scanner.signals.engine import DetailKind
 from stock_scanner.strategies import ListOrder, Strategy
@@ -1853,3 +1856,320 @@ class PlansResponse(BaseModel):
 
     created_at: AwareDatetime
     tests: list[PlanTestOut]
+
+
+# The portfolio: what the user bought and sold. Prices, amounts and numbers of shares are computed
+# exactly and served unrounded, amounts in dollars. A `..._return` is a fraction.
+
+
+class TransactionValues(BaseModel):
+    """What the user typed. Exactly one of `shares` and `amount`, which is without the fees."""
+
+    date: date
+    price: Decimal
+    shares: Decimal | None = None
+    amount: Decimal | None = None
+    fees: Decimal = Decimal(0)
+    note: str = ""
+
+
+class TransactionRequest(TransactionValues):
+    """A purchase or sale to record. `strategy` is the one that a purchase was made for, if any."""
+
+    ticker: str
+    kind: TransactionKind
+    strategy: Strategy | None = None
+
+
+class TransactionOut(BaseModel):
+    """A stored purchase or sale as it was typed, and in today's shares.
+
+    `money` is what was paid with the fees, or received after them. `split_adjusted_shares` and
+    `split_adjusted_price` count the splits after its date.
+    """
+
+    id: int
+    ticker: str
+    kind: TransactionKind
+    date: date
+    price: float
+    shares: float
+    fees: float
+    note: str
+    created_at: AwareDatetime
+    changed_at: AwareDatetime
+    money: float
+    split_adjusted_shares: float
+    split_adjusted_price: float
+
+
+class MovementOut(BaseModel):
+    """A transaction and what it did to its position. The numbers of shares are today's.
+
+    `realised` is the result of a sale and `sold_cost` what the sold shares cost; null for a
+    purchase. `average_cost` is null if no share is left.
+    """
+
+    transaction: TransactionOut
+    shares_after: float
+    cost_after: float
+    average_cost: float | None
+    sold_cost: float | None
+    realised: float | None
+
+
+class ShownRatingOut(BaseModel):
+    """A strategy rating with its parts; `adjustment` is null without a written text."""
+
+    strategy: Strategy
+    base: float
+    adjustment: int | None
+    final: float
+    color: str | None
+
+
+class ShownOutlookOut(BaseModel):
+    """The outlook of the text that was the newest then. `base_rate` is in words."""
+
+    direction: Direction
+    probability_percent: int
+    horizon_sessions: int
+    text: str
+    base_rate: str | None
+    is_sample: bool
+    source: LogSourceOut
+    as_of: date
+    written_at: AwareDatetime
+
+
+class ShownPlanOut(BaseModel):
+    """The plan of the named strategy as it was shown; `problem` says why it has no levels."""
+
+    day: date | None
+    reference_price: float | None
+    levels: list[PlanLevelOut]
+    max_sessions: int | None
+    time_limit_rule: str | None
+    problem: str | None
+
+
+class PurchaseSnapshotOut(BaseModel):
+    """What the app showed when a purchase was recorded. It never changes.
+
+    Unless `state` is `rated`, the ratings, signs, quality and level are empty. `date_note` is set
+    if the scan is not from before the purchase, so that it knows more than the buyer did.
+    """
+
+    taken_at: AwareDatetime
+    state: SnapshotState
+    scan_date: date | None
+    date_note: str | None
+    close: float | None
+    ratings: list[ShownRatingOut]
+    best_strategy: Strategy | None
+    signals: list[str]
+    warnings: list[str] | None
+    quality: float | None
+    invalidation: InvalidationLevelOut | None
+    market_score: float | None
+    market_text: str | None
+    outlook: ShownOutlookOut | None
+    strategy: Strategy | None
+    plan: ShownPlanOut | None
+
+
+class PlanStatusOut(BaseModel):
+    """Where the plan of a purchase stands, set from the price paid. Prices in today's shares.
+
+    `sentences` say all of it. With a `problem` there is no plan. `session` is 1 on the day of the
+    purchase. The dates say when something happened first, whatever happened before it; `ended_by`
+    and `ended_on` say what ended the plan by the rules of its test.
+    """
+
+    strategy: Strategy
+    name: str
+    day: date | None
+    problem: str | None
+    session: int
+    until: date | None
+    stop: float | None
+    stop_reached_on: date | None
+    target: float | None
+    target_reached_on: date | None
+    max_sessions: int | None
+    time_limit_on: date | None
+    exit_level: float | None
+    closed_below_on: date | None
+    ended_by: ExitReason | None
+    ended_on: date | None
+    sentences: list[str]
+
+
+class LevelStatusOut(BaseModel):
+    """The invalidation level stored at a purchase, in today's shares, and whether it held.
+
+    The closes from `since` on count, that of the scan date itself excepted; `closes` is how many
+    there are so far.
+    """
+
+    price: float
+    name: str
+    since: date
+    closes: int
+    closed_below_on: date | None
+    sentence: str
+
+
+class PurchaseOut(BaseModel):
+    """A purchase, what the app showed then, and where its levels stand."""
+
+    transaction_id: int
+    date: date
+    snapshot: PurchaseSnapshotOut
+    plan: PlanStatusOut | None
+    invalidation: LevelStatusOut | None
+
+
+class RatingsNowOut(BaseModel):
+    """The ratings in the newest scan; `message` says that there are none."""
+
+    scan_date: date | None
+    ratings: list[ShownRatingOut]
+    best_strategy: Strategy | None
+    message: str | None
+
+
+class ValuationOut(BaseModel):
+    """What the shares of an open position are worth at the newest cached close."""
+
+    price: float
+    price_date: date
+    value: float
+    unrealised: float
+    unrealised_return: float
+
+
+class IndexFiguresOut(BaseModel):
+    """The same money in the index: what went in, what sales brought and what is left."""
+
+    paid_in: float
+    paid_out: float
+    value: float
+    result: float
+    result_return: float
+
+
+class IndexComparisonOut(BaseModel):
+    """A position beside the same money in the index.
+
+    `difference` is positive if the stock did better. `plain_return` is that of the index from the
+    first purchase to `until`. `problem` says why something is null.
+    """
+
+    figures: IndexFiguresOut | None
+    plain_return: float | None
+    until: date | None
+    difference: float | None
+    problem: str | None
+
+
+class PositionOut(BaseModel):
+    """A position: all purchases and sales of a stock until no share is left.
+
+    `id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no
+    cached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.
+    `realised` is the result of its sales so far. `notices` must be shown.
+    """
+
+    id: int
+    ticker: str
+    name: str
+    is_open: bool
+    opened_on: date
+    changed_on: date
+    closed_on: date | None
+    days_held: int
+    shares: float
+    average_cost: float | None
+    cost_basis: float
+    valuation: ValuationOut | None
+    total_cost: float
+    total_proceeds: float
+    realised: float
+    realised_return: float | None
+    index: IndexComparisonOut
+    purchases: list[PurchaseOut]
+    ratings_now: RatingsNowOut | None
+    notices: list[str]
+
+
+class BrokenHistoryOut(BaseModel):
+    """A stock whose records give no position, with the transactions to correct."""
+
+    ticker: str
+    problem: str
+    transactions: list[TransactionOut]
+
+
+class PortfolioTotalsOut(BaseModel):
+    """The whole portfolio. `left_out` says which figures leave out which stocks.
+
+    `value` and the unrealised result are those of the shares with a current price.
+    """
+
+    invested: float
+    value: float
+    unrealised: float
+    unrealised_return: float | None
+    realised: float
+    index: IndexFiguresOut | None
+    index_difference: float | None
+    without_price: list[str]
+    left_out: list[str]
+
+
+class PortfolioResponse(BaseModel):
+    """All positions, the newest first. `notes` belong to every display of any of it."""
+
+    today: date
+    currency: str
+    benchmark: str
+    open_positions: list[PositionOut]
+    closed_positions: list[PositionOut]
+    broken: list[BrokenHistoryOut]
+    totals: PortfolioTotalsOut
+    notes: list[str]
+
+
+class PositionResponse(BaseModel):
+    """One position in full, with every transaction in the order in which it counts."""
+
+    today: date
+    currency: str
+    benchmark: str
+    position: PositionOut
+    movements: list[MovementOut]
+    notes: list[str]
+
+
+class RecordedTransactionResponse(BaseModel):
+    """What was stored; `snapshot` is null for a sale."""
+
+    transaction: TransactionOut
+    snapshot: PurchaseSnapshotOut | None
+
+
+class PortfolioPrefillResponse(BaseModel):
+    """What the forms for a purchase and a sale of a stock start with.
+
+    `price` is the newest cached close; null without one. `shares_held` is null if the records of
+    the stock do not add up. `best_strategy` is null if none fits.
+    """
+
+    ticker: str
+    name: str
+    today: date
+    price: float | None
+    price_date: date | None
+    best_strategy: Strategy | None
+    shares_held: float | None

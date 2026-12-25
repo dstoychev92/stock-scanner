@@ -410,6 +410,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio
+         * @description Return what the user recorded: open and closed positions and the totals.
+         */
+        get: operations["portfolio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/positions/{position_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Position
+         * @description Return one position with its transactions, by the id of its first purchase.
+         */
+        get: operations["portfolio_position"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Transaction
+         * @description Record a purchase or a sale that the user made. Nothing is bought or sold here.
+         */
+        post: operations["add_transaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/transactions/{transaction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Transaction
+         * @description Correct a recorded transaction. Its stock, its kind and the snapshot stay.
+         */
+        put: operations["edit_transaction"];
+        post?: never;
+        /**
+         * Remove Transaction
+         * @description Delete a recorded transaction, with the snapshot of a purchase, for good.
+         */
+        delete: operations["remove_transaction"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/prefill/{ticker}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Prefill
+         * @description Return what the forms for a purchase and a sale of a stock start with.
+         */
+        get: operations["portfolio_prefill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/export/transactions.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Transactions
+         * @description Return all transactions, as typed and in today's shares.
+         */
+        get: operations["export_transactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/export/positions.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Positions
+         * @description Return all positions with their figures.
+         */
+        get: operations["export_positions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/company/status": {
         parameters: {
             query?: never;
@@ -639,6 +783,18 @@ export interface components {
             rank: number;
             /** Position */
             position: number;
+        };
+        /**
+         * BrokenHistoryOut
+         * @description A stock whose records give no position, with the transactions to correct.
+         */
+        BrokenHistoryOut: {
+            /** Ticker */
+            ticker: string;
+            /** Problem */
+            problem: string;
+            /** Transactions */
+            transactions: components["schemas"]["TransactionOut"][];
         };
         /**
          * CalibrationBandOut
@@ -1910,6 +2066,40 @@ export interface components {
             text: string | null;
         };
         /**
+         * IndexComparisonOut
+         * @description A position beside the same money in the index.
+         *
+         *     `difference` is positive if the stock did better. `plain_return` is that of the index from the
+         *     first purchase to `until`. `problem` says why something is null.
+         */
+        IndexComparisonOut: {
+            figures: components["schemas"]["IndexFiguresOut"] | null;
+            /** Plain Return */
+            plain_return: number | null;
+            /** Until */
+            until: string | null;
+            /** Difference */
+            difference: number | null;
+            /** Problem */
+            problem: string | null;
+        };
+        /**
+         * IndexFiguresOut
+         * @description The same money in the index: what went in, what sales brought and what is left.
+         */
+        IndexFiguresOut: {
+            /** Paid In */
+            paid_in: number;
+            /** Paid Out */
+            paid_out: number;
+            /** Value */
+            value: number;
+            /** Result */
+            result: number;
+            /** Result Return */
+            result_return: number;
+        };
+        /**
          * InvalidationInfo
          * @description What the invalidation level is; `none` is for a stock without one.
          */
@@ -1967,6 +2157,30 @@ export interface components {
          * @enum {string}
          */
         LevelId: "buy_limit" | "stop" | "target" | "exit_level";
+        /**
+         * LevelStatusOut
+         * @description The invalidation level stored at a purchase, in today's shares, and whether it held.
+         *
+         *     The closes from `since` on count, that of the scan date itself excepted; `closes` is how many
+         *     there are so far.
+         */
+        LevelStatusOut: {
+            /** Price */
+            price: number;
+            /** Name */
+            name: string;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /** Closes */
+            closes: number;
+            /** Closed Below On */
+            closed_below_on: string | null;
+            /** Sentence */
+            sentence: string;
+        };
         /**
          * LevelsOut
          * @description The price levels known on the last bar.
@@ -2181,6 +2395,26 @@ export interface components {
             name: string;
             /** Comparisons */
             comparisons: components["schemas"]["OutlookComparisonOut"][];
+        };
+        /**
+         * MovementOut
+         * @description A transaction and what it did to its position. The numbers of shares are today's.
+         *
+         *     `realised` is the result of a sale and `sold_cost` what the sold shares cost; null for a
+         *     purchase. `average_cost` is null if no share is left.
+         */
+        MovementOut: {
+            transaction: components["schemas"]["TransactionOut"];
+            /** Shares After */
+            shares_after: number;
+            /** Cost After */
+            cost_after: number;
+            /** Average Cost */
+            average_cost: number | null;
+            /** Sold Cost */
+            sold_cost: number | null;
+            /** Realised */
+            realised: number | null;
         };
         /**
          * MovingAverageOut
@@ -2420,6 +2654,48 @@ export interface components {
             any_stock: components["schemas"]["PlanFiguresOut"];
         };
         /**
+         * PlanStatusOut
+         * @description Where the plan of a purchase stands, set from the price paid. Prices in today's shares.
+         *
+         *     `sentences` say all of it. With a `problem` there is no plan. `session` is 1 on the day of the
+         *     purchase. The dates say when something happened first, whatever happened before it; `ended_by`
+         *     and `ended_on` say what ended the plan by the rules of its test.
+         */
+        PlanStatusOut: {
+            strategy: components["schemas"]["Strategy"];
+            /** Name */
+            name: string;
+            /** Day */
+            day: string | null;
+            /** Problem */
+            problem: string | null;
+            /** Session */
+            session: number;
+            /** Until */
+            until: string | null;
+            /** Stop */
+            stop: number | null;
+            /** Stop Reached On */
+            stop_reached_on: string | null;
+            /** Target */
+            target: number | null;
+            /** Target Reached On */
+            target_reached_on: string | null;
+            /** Max Sessions */
+            max_sessions: number | null;
+            /** Time Limit On */
+            time_limit_on: string | null;
+            /** Exit Level */
+            exit_level: number | null;
+            /** Closed Below On */
+            closed_below_on: string | null;
+            ended_by: components["schemas"]["ExitReason"] | null;
+            /** Ended On */
+            ended_on: string | null;
+            /** Sentences */
+            sentences: string[];
+        };
+        /**
          * PlanTestOut
          * @description The whole test of the plan of one strategy. `notes` belong to every display of it.
          */
@@ -2504,6 +2780,207 @@ export interface components {
             created_at: string;
             /** Tests */
             tests: components["schemas"]["PlanTestOut"][];
+        };
+        /**
+         * PortfolioPrefillResponse
+         * @description What the forms for a purchase and a sale of a stock start with.
+         *
+         *     `price` is the newest cached close; null without one. `shares_held` is null if the records of
+         *     the stock do not add up. `best_strategy` is null if none fits.
+         */
+        PortfolioPrefillResponse: {
+            /** Ticker */
+            ticker: string;
+            /** Name */
+            name: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Price */
+            price: number | null;
+            /** Price Date */
+            price_date: string | null;
+            best_strategy: components["schemas"]["Strategy"] | null;
+            /** Shares Held */
+            shares_held: number | null;
+        };
+        /**
+         * PortfolioResponse
+         * @description All positions, the newest first. `notes` belong to every display of any of it.
+         */
+        PortfolioResponse: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Currency */
+            currency: string;
+            /** Benchmark */
+            benchmark: string;
+            /** Open Positions */
+            open_positions: components["schemas"]["PositionOut"][];
+            /** Closed Positions */
+            closed_positions: components["schemas"]["PositionOut"][];
+            /** Broken */
+            broken: components["schemas"]["BrokenHistoryOut"][];
+            totals: components["schemas"]["PortfolioTotalsOut"];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * PortfolioTotalsOut
+         * @description The whole portfolio. `left_out` says which figures leave out which stocks.
+         *
+         *     `value` and the unrealised result are those of the shares with a current price.
+         */
+        PortfolioTotalsOut: {
+            /** Invested */
+            invested: number;
+            /** Value */
+            value: number;
+            /** Unrealised */
+            unrealised: number;
+            /** Unrealised Return */
+            unrealised_return: number | null;
+            /** Realised */
+            realised: number;
+            index: components["schemas"]["IndexFiguresOut"] | null;
+            /** Index Difference */
+            index_difference: number | null;
+            /** Without Price */
+            without_price: string[];
+            /** Left Out */
+            left_out: string[];
+        };
+        /**
+         * PositionOut
+         * @description A position: all purchases and sales of a stock until no share is left.
+         *
+         *     `id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no
+         *     cached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.
+         *     `realised` is the result of its sales so far. `notices` must be shown.
+         */
+        PositionOut: {
+            /** Id */
+            id: number;
+            /** Ticker */
+            ticker: string;
+            /** Name */
+            name: string;
+            /** Is Open */
+            is_open: boolean;
+            /**
+             * Opened On
+             * Format: date
+             */
+            opened_on: string;
+            /**
+             * Changed On
+             * Format: date
+             */
+            changed_on: string;
+            /** Closed On */
+            closed_on: string | null;
+            /** Days Held */
+            days_held: number;
+            /** Shares */
+            shares: number;
+            /** Average Cost */
+            average_cost: number | null;
+            /** Cost Basis */
+            cost_basis: number;
+            valuation: components["schemas"]["ValuationOut"] | null;
+            /** Total Cost */
+            total_cost: number;
+            /** Total Proceeds */
+            total_proceeds: number;
+            /** Realised */
+            realised: number;
+            /** Realised Return */
+            realised_return: number | null;
+            index: components["schemas"]["IndexComparisonOut"];
+            /** Purchases */
+            purchases: components["schemas"]["PurchaseOut"][];
+            ratings_now: components["schemas"]["RatingsNowOut"] | null;
+            /** Notices */
+            notices: string[];
+        };
+        /**
+         * PositionResponse
+         * @description One position in full, with every transaction in the order in which it counts.
+         */
+        PositionResponse: {
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Currency */
+            currency: string;
+            /** Benchmark */
+            benchmark: string;
+            position: components["schemas"]["PositionOut"];
+            /** Movements */
+            movements: components["schemas"]["MovementOut"][];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * PurchaseOut
+         * @description A purchase, what the app showed then, and where its levels stand.
+         */
+        PurchaseOut: {
+            /** Transaction Id */
+            transaction_id: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            snapshot: components["schemas"]["PurchaseSnapshotOut"];
+            plan: components["schemas"]["PlanStatusOut"] | null;
+            invalidation: components["schemas"]["LevelStatusOut"] | null;
+        };
+        /**
+         * PurchaseSnapshotOut
+         * @description What the app showed when a purchase was recorded. It never changes.
+         *
+         *     Unless `state` is `rated`, the ratings, signs, quality and level are empty. `date_note` is set
+         *     if the scan is not from before the purchase, so that it knows more than the buyer did.
+         */
+        PurchaseSnapshotOut: {
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+            state: components["schemas"]["SnapshotState"];
+            /** Scan Date */
+            scan_date: string | null;
+            /** Date Note */
+            date_note: string | null;
+            /** Close */
+            close: number | null;
+            /** Ratings */
+            ratings: components["schemas"]["ShownRatingOut"][];
+            best_strategy: components["schemas"]["Strategy"] | null;
+            /** Signals */
+            signals: string[];
+            /** Warnings */
+            warnings: string[] | null;
+            /** Quality */
+            quality: number | null;
+            invalidation: components["schemas"]["InvalidationLevelOut"] | null;
+            /** Market Score */
+            market_score: number | null;
+            /** Market Text */
+            market_text: string | null;
+            outlook: components["schemas"]["ShownOutlookOut"] | null;
+            strategy: components["schemas"]["Strategy"] | null;
+            plan: components["schemas"]["ShownPlanOut"] | null;
         };
         /**
          * QualityOut
@@ -2641,6 +3118,19 @@ export interface components {
             quality_points: number;
         };
         /**
+         * RatingsNowOut
+         * @description The ratings in the newest scan; `message` says that there are none.
+         */
+        RatingsNowOut: {
+            /** Scan Date */
+            scan_date: string | null;
+            /** Ratings */
+            ratings: components["schemas"]["ShownRatingOut"][];
+            best_strategy: components["schemas"]["Strategy"] | null;
+            /** Message */
+            message: string | null;
+        };
+        /**
          * RatingsOut
          * @description The ratings of a stock, by the id of the strategy.
          */
@@ -2708,6 +3198,14 @@ export interface components {
             text: string;
             /** Sessions */
             sessions: string[];
+        };
+        /**
+         * RecordedTransactionResponse
+         * @description What was stored; `snapshot` is null for a sale.
+         */
+        RecordedTransactionResponse: {
+            transaction: components["schemas"]["TransactionOut"];
+            snapshot: components["schemas"]["PurchaseSnapshotOut"] | null;
         };
         /**
          * Regime
@@ -2914,6 +3412,67 @@ export interface components {
             finished_at: string | null;
         };
         /**
+         * ShownOutlookOut
+         * @description The outlook of the text that was the newest then. `base_rate` is in words.
+         */
+        ShownOutlookOut: {
+            direction: components["schemas"]["Direction"];
+            /** Probability Percent */
+            probability_percent: number;
+            /** Horizon Sessions */
+            horizon_sessions: number;
+            /** Text */
+            text: string;
+            /** Base Rate */
+            base_rate: string | null;
+            /** Is Sample */
+            is_sample: boolean;
+            source: components["schemas"]["LogSourceOut"];
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Written At
+             * Format: date-time
+             */
+            written_at: string;
+        };
+        /**
+         * ShownPlanOut
+         * @description The plan of the named strategy as it was shown; `problem` says why it has no levels.
+         */
+        ShownPlanOut: {
+            /** Day */
+            day: string | null;
+            /** Reference Price */
+            reference_price: number | null;
+            /** Levels */
+            levels: components["schemas"]["PlanLevelOut"][];
+            /** Max Sessions */
+            max_sessions: number | null;
+            /** Time Limit Rule */
+            time_limit_rule: string | null;
+            /** Problem */
+            problem: string | null;
+        };
+        /**
+         * ShownRatingOut
+         * @description A strategy rating with its parts; `adjustment` is null without a written text.
+         */
+        ShownRatingOut: {
+            strategy: components["schemas"]["Strategy"];
+            /** Base */
+            base: number;
+            /** Adjustment */
+            adjustment: number | null;
+            /** Final */
+            final: number;
+            /** Color */
+            color: string | null;
+        };
+        /**
          * SignKind
          * @description What a sign claims: a buy signal is a good sign, the other kind is a warning sign.
          * @enum {string}
@@ -2977,6 +3536,12 @@ export interface components {
             /** Description */
             description: string;
         };
+        /**
+         * SnapshotState
+         * @description What the newest stored scan had about the stock.
+         * @enum {string}
+         */
+        SnapshotState: "rated" | "excluded" | "not_in_scan" | "no_scan";
         /**
          * StatisticOut
          * @description The figures of one subject; returns, drops and shares are fractions.
@@ -3310,6 +3875,113 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /**
+         * TransactionKind
+         * @description What the user did. Purchases of a day count before its sales.
+         * @enum {string}
+         */
+        TransactionKind: "buy" | "sell";
+        /**
+         * TransactionOut
+         * @description A stored purchase or sale as it was typed, and in today's shares.
+         *
+         *     `money` is what was paid with the fees, or received after them. `split_adjusted_shares` and
+         *     `split_adjusted_price` count the splits after its date.
+         */
+        TransactionOut: {
+            /** Id */
+            id: number;
+            /** Ticker */
+            ticker: string;
+            kind: components["schemas"]["TransactionKind"];
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Price */
+            price: number;
+            /** Shares */
+            shares: number;
+            /** Fees */
+            fees: number;
+            /** Note */
+            note: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Money */
+            money: number;
+            /** Split Adjusted Shares */
+            split_adjusted_shares: number;
+            /** Split Adjusted Price */
+            split_adjusted_price: number;
+        };
+        /**
+         * TransactionRequest
+         * @description A purchase or sale to record. `strategy` is the one that a purchase was made for, if any.
+         */
+        TransactionRequest: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Price */
+            price: number | string;
+            /** Shares */
+            shares?: number | string | null;
+            /** Amount */
+            amount?: number | string | null;
+            /**
+             * Fees
+             * @default 0
+             */
+            fees: number | string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Ticker */
+            ticker: string;
+            kind: components["schemas"]["TransactionKind"];
+            strategy?: components["schemas"]["Strategy"] | null;
+        };
+        /**
+         * TransactionValues
+         * @description What the user typed. Exactly one of `shares` and `amount`, which is without the fees.
+         */
+        TransactionValues: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Price */
+            price: number | string;
+            /** Shares */
+            shares?: number | string | null;
+            /** Amount */
+            amount?: number | string | null;
+            /**
+             * Fees
+             * @default 0
+             */
+            fees: number | string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -3334,6 +4006,25 @@ export interface components {
             verdict: components["schemas"]["Verdict"];
             /** Sentence */
             sentence: string;
+        };
+        /**
+         * ValuationOut
+         * @description What the shares of an open position are worth at the newest cached close.
+         */
+        ValuationOut: {
+            /** Price */
+            price: number;
+            /**
+             * Price Date
+             * Format: date
+             */
+            price_date: string;
+            /** Value */
+            value: number;
+            /** Unrealised */
+            unrealised: number;
+            /** Unrealised Return */
+            unrealised_return: number;
         };
         /**
          * Verdict
@@ -4061,6 +4752,315 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioResponse"];
+                };
+            };
+        };
+    };
+    portfolio_position: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                position_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PositionResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_transaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedTransactionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_transaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionValues"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedTransactionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_transaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio_prefill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioPrefillResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_transactions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+        };
+    };
+    export_positions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
         };
