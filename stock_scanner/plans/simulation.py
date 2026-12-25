@@ -1,7 +1,8 @@
 """What the rules of the plans would have done on past prices, trade by trade.
 
-Entry is at the open of the session after the signal. Where a daily bar does not tell what came
-first, the outcome that is worse for the trade counts. The stock's own bars are the sessions and
+Entry is at the open of the session after the signal. The open is the first price of a session, so
+an open beyond a level decides. What came first after it a daily bar does not tell: then the
+outcome that is worse for the trade counts. The stock's own bars are the sessions and
 all prices are adjusted, so dividends are part of a return.
 """
 
@@ -231,27 +232,35 @@ def _fixed_exits(
 ) -> _Exits:
     """Return how trades with a stop-loss, a sell level and a time limit end.
 
-    In a session that reaches both levels the stop counts, even if the open was above the target.
+    An open at or beyond a level is where the trade is sold. If a session reaches both levels only
+    after its open, the order is unknown and the stop counts.
     """
     opens, highs, lows, closes = (
         bars[column].to_numpy(dtype=float) for column in ("open", "high", "low", "close")
     )
     exits = _never_ending(bars, len(entry_bars))
+    stop_reason, target_reason = (
+        _REASONS.index(reason) for reason in (ExitReason.STOP, ExitReason.TARGET)
+    )
     running = np.arange(len(entry_bars))
     for held in range(max_sessions):
         running = running[entry_bars[running] + held < len(bars)]
         if not len(running):
             break
         bar = entry_bars[running] + held
-        stopped = lows[bar] <= stop[running]
-        reached = ~stopped & (highs[bar] >= target[running])
-        ended = stopped | reached | (held == max_sessions - 1)
-        price = np.where(reached, np.maximum(opens[bar], target[running]), closes[bar])
-        price = np.where(stopped, np.minimum(opens[bar], stop[running]), price)
-        reason = np.where(
-            reached, _REASONS.index(ExitReason.TARGET), _REASONS.index(ExitReason.TIME_LIMIT)
+        opened, stop_price, target_price = opens[bar], stop[running], target[running]
+        # The first condition that holds decides.
+        conditions = [
+            opened <= stop_price,
+            opened >= target_price,
+            lows[bar] <= stop_price,
+            highs[bar] >= target_price,
+        ]
+        price = np.select(conditions, [opened, opened, stop_price, target_price], closes[bar])
+        reason = np.select(
+            conditions, [stop_reason, target_reason] * 2, _REASONS.index(ExitReason.TIME_LIMIT)
         )
-        reason = np.where(stopped, _REASONS.index(ExitReason.STOP), reason)
+        ended = np.any(conditions, axis=0) | (held == max_sessions - 1)
         exits.bar[running[ended]] = bar[ended]
         exits.price[running[ended]] = price[ended]
         exits.reason[running[ended]] = reason[ended]
