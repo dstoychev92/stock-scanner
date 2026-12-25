@@ -8,7 +8,9 @@ import type {
 } from "@/api/types"
 
 import { type Answer, CHART, fakeNews, META, ok } from "./fakeApi"
+import { noChance } from "./fakeChance"
 import { noProfile } from "./fakeCompany"
+import { fakePlans } from "./fakePlans"
 import { fakeHistory } from "./fakeTrackRecord"
 
 const ORDER: NewsSource = {
@@ -148,13 +150,15 @@ export function dataEndpoints(ticker: string) {
   }
 }
 
-/** The endpoints about the rated stocks of a scan. */
+/** The endpoints about the rated stocks of a scan, without a chance of gain. */
 export function stockEndpoints(rows: ScanRow[]) {
   return Object.assign(
     {},
     ...rows.map((row) => ({
       ...dataEndpoints(row.ticker),
       [`GET /api/stocks/${row.ticker}/explanation`]: ok(answerFor(row)),
+      [`GET /api/stocks/${row.ticker}/chance`]: ok(noChance(row.ticker)),
+      [`GET /api/stocks/${row.ticker}/plans`]: ok(fakePlans(row.ticker)),
     }))
   ) as Record<string, Answer>
 }

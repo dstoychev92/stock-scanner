@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 
-import type { Chart, Meta } from "@/api/types"
+import type { Chart, Meta, PlanLevel } from "@/api/types"
 import { useMediaQuery } from "@/lib/useMediaQuery"
 
 import { DARK, LIGHT } from "./chartColors"
@@ -10,10 +10,18 @@ import { drawChart } from "./drawChart"
 interface PriceChartProps {
   chart: Chart
   meta: Meta
+  /** Must stay the same between renders. */
+  planLevels?: PlanLevel[]
 }
 
+const NO_LEVELS: PlanLevel[] = []
+
 /** Candles with moving averages, price levels and volume, and the numbers of one bar. */
-export function PriceChart({ chart, meta }: PriceChartProps) {
+export function PriceChart({
+  chart,
+  meta,
+  planLevels = NO_LEVELS,
+}: PriceChartProps) {
   const colors = useMediaQuery("(prefers-color-scheme: dark)") ? DARK : LIGHT
   const elementRef = useRef<HTMLDivElement>(null)
   const [hovered, setHovered] = useState<number | null>(null)
@@ -22,6 +30,7 @@ export function PriceChart({ chart, meta }: PriceChartProps) {
     if (!elementRef.current) return
     const api = drawChart(elementRef.current, {
       chart,
+      planLevels,
       colors,
       onHover: setHovered,
     })
@@ -29,12 +38,17 @@ export function PriceChart({ chart, meta }: PriceChartProps) {
       api.remove()
       setHovered(null)
     }
-  }, [chart, colors])
+  }, [chart, planLevels, colors])
 
   return (
     <>
       <ChartReadout chart={chart} index={hovered} colors={colors} />
-      <ChartLevels chart={chart} meta={meta} colors={colors} />
+      <ChartLevels
+        chart={chart}
+        planLevels={planLevels}
+        meta={meta}
+        colors={colors}
+      />
       <div
         ref={elementRef}
         role="img"

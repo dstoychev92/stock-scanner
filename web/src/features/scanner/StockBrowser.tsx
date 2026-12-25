@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react"
 
-import type { Meta, Scan } from "@/api/types"
+import type { Meta, Scan, Strategy } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { useMediaQuery, WIDE_WINDOW } from "@/lib/useMediaQuery"
 
@@ -17,14 +17,16 @@ import { NO_FILTERS } from "./view"
 
 /** The list of stocks with its filters, and the details of the selected one. */
 export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
-  const [view, onChange] = useScannerView(meta)
+  const [view, onChange, onOpenView] = useScannerView(meta)
   const hasRoom = useMediaQuery(WIDE_WINDOW)
   const tableRef = useRef<HTMLTableElement>(null)
 
-  // Remembered so that the arrow keys go on from there after closing the details.
+  // The row that the keys act on. It follows the selection, and stays after closing the details.
+  const [current, setCurrent] = useState(view.selected)
   const [lastSelected, setLastSelected] = useState(view.selected)
-  if (view.selected !== null && view.selected !== lastSelected) {
+  if (view.selected !== lastSelected) {
     setLastSelected(view.selected)
+    if (view.selected !== null) setCurrent(view.selected)
   }
 
   const rated = useMemo(
@@ -47,15 +49,28 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
     tableRef.current?.focus({ preventScroll: true })
   }, [])
   const close = useCallback(() => {
-    onChange({ selected: null })
+    onChange({ selected: null, plan: null })
     focusTable()
   }, [onChange, focusTable])
+
+  // Counts the clicks on "How to act": each brings the plan into view, also the same one again.
+  const [planRequest, setPlanRequest] = useState(0)
+  const openPlan = (ticker: string, plan: Strategy) => {
+    setPlanRequest((count) => count + 1)
+    // The back button leads back to the list as it was.
+    if (ticker !== view.selected || plan !== view.plan) {
+      onOpenView({ selected: ticker, plan })
+    }
+  }
 
   const isFiltered =
     view.search !== "" ||
     view.sector !== null ||
     (!view.showExcluded &&
-      (view.group !== null || view.minRating > 0 || view.withExplanation))
+      (view.group !== null ||
+        view.bestStrategy !== null ||
+        view.minRating > 0 ||
+        view.withExplanation))
   const clear = () => {
     onChange(NO_FILTERS)
   }
@@ -107,7 +122,8 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
               rows={excluded}
               view={view}
               onChange={onChange}
-              lastSelected={lastSelected}
+              current={current}
+              onCurrent={setCurrent}
               tableRef={tableRef}
               empty={empty}
             />
@@ -118,7 +134,9 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
               rows={rated}
               view={view}
               onChange={onChange}
-              lastSelected={lastSelected}
+              current={current}
+              onCurrent={setCurrent}
+              onOpenPlan={openPlan}
               tableRef={tableRef}
               empty={empty}
             />
@@ -136,6 +154,14 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
                 row={ratedStock}
                 scan={scan}
                 meta={meta}
+                plan={view.plan}
+                planRequest={planRequest}
+                onPlan={(plan) => {
+                  onChange({ plan })
+                }}
+                onOpenPlan={(plan) => {
+                  openPlan(ratedStock.ticker, plan)
+                }}
                 onClose={close}
                 coversTable={!hasRoom}
               />

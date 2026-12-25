@@ -2,7 +2,7 @@ import { lazy, type ReactNode, Suspense, useState } from "react"
 
 import { ApiError } from "@/api/client"
 import { useChart } from "@/api/queries"
-import type { ChartRange, Meta } from "@/api/types"
+import type { ChartRange, Meta, PlanLevel } from "@/api/types"
 import { Choice } from "@/components/Choice"
 import { Button } from "@/components/ui/button"
 import { useSettledValue } from "@/lib/useSettledValue"
@@ -19,10 +19,12 @@ const TICKER_DELAY_MS = 200
 interface ChartSectionProps {
   ticker: string
   meta: Meta
+  /** The prices of a plan, to draw as lines. */
+  planLevels?: PlanLevel[]
 }
 
 /** The price chart of a stock with the choice of its range. */
-export function ChartSection({ ticker, meta }: ChartSectionProps) {
+export function ChartSection({ ticker, meta, planLevels }: ChartSectionProps) {
   const [range, setRange] = useState<ChartRange>(DEFAULT_RANGE)
   const settledTicker = useSettledValue(ticker, TICKER_DELAY_MS)
   const query = useChart(settledTicker, range)
@@ -33,7 +35,7 @@ export function ChartSection({ ticker, meta }: ChartSectionProps) {
     content = (
       <div aria-busy={query.isPlaceholderData}>
         <Suspense fallback={<Note>Loading the chart</Note>}>
-          <PriceChart chart={chart} meta={meta} />
+          <PriceChart chart={chart} meta={meta} planLevels={planLevels} />
         </Suspense>
         <p className="text-xs text-muted-foreground">
           {chart.interval === "week" ? "Weekly" : "Daily"} bars; hollow ones

@@ -240,6 +240,46 @@ export const ROWS: ScanRow[] = [
   },
 ]
 
+/**
+ * A stock that "Long-term" fits best. Its other two ratings are equal, and one sign of the best
+ * strategy is missing.
+ */
+export const LONG_TERM_STOCK: ScanRow = {
+  ticker: "DDD",
+  name: "Delta",
+  sector: "Energy",
+  close: 30,
+  best: {
+    strategy: "long_term",
+    rating: 90,
+    color: "rgb(5, 200, 90)",
+    rank: 5,
+    position: 5,
+  },
+  ratings: {
+    short_term: short(5, 50),
+    medium_term: { ...rating(5, 50), signs_only: false },
+    long_term: {
+      ...rating(5, 90),
+      signs_only: false,
+      components: {
+        long_trend: { score: 100, points: 50 },
+        accumulation: { score: 0, points: 0 },
+      },
+      quality_points: 40,
+    },
+  },
+  group_scores: { ...NO_SCORES, trend: 50 },
+  signals: ["T1"],
+  details: {},
+  backtest_subjects: [],
+  quality: ALL_FIGURES,
+  no_quality_reason: null,
+  earnings: null,
+  invalidation: null,
+  explanation: null,
+}
+
 export const EXCLUDED: ExcludedStock[] = [
   {
     ticker: "XXX",

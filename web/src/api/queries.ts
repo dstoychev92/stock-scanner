@@ -22,6 +22,10 @@ const keys = {
   companies: ["company"],
   news: ["news"],
   explanations: ["explanation"],
+  stockChances: ["stock-chance"],
+  chanceModel: ["chance-model"],
+  stockPlans: ["stock-plans"],
+  planTests: ["plan-tests"],
   stockHistory: ["stock-history"],
   trackRecord: ["track-record"],
   loggedOutlooks: ["logged-outlooks"],
@@ -101,6 +105,38 @@ export function useExplanation(ticker: string, scanDate: string) {
   })
 }
 
+/** The chance of gain of a stock in the scan of a date, or why it has none. */
+export function useStockChance(ticker: string, scanDate: string) {
+  return useQuery({
+    queryKey: [...keys.stockChances, ticker, scanDate],
+    queryFn: ({ signal }) => api.stockChance(ticker, scanDate, signal),
+  })
+}
+
+/** The model of the chance of gain and its check; a "not found" error if none is stored. */
+export function useChanceModel() {
+  return useQuery({
+    queryKey: keys.chanceModel,
+    queryFn: ({ signal }) => api.chanceModel(signal),
+  })
+}
+
+/** How to act on a stock by each strategy, with the test of these rules in short. */
+export function useStockPlans(ticker: string) {
+  return useQuery({
+    queryKey: [...keys.stockPlans, ticker],
+    queryFn: ({ signal }) => api.stockPlans(ticker, signal),
+  })
+}
+
+/** The whole tests of the plans; a "not found" error if none are stored. */
+export function usePlanTests() {
+  return useQuery({
+    queryKey: keys.planTests,
+    queryFn: ({ signal }) => api.planTests(signal),
+  })
+}
+
 /** The newest log entries of a stock, as many as the settings say. */
 export function useStockHistory(ticker: string) {
   return useQuery({
@@ -146,9 +182,18 @@ export function useScanStatus() {
       const outdated = new Set<string[]>()
       // A run can store a second scan, with the company figures that it downloaded.
       if (isNew("run_id")) {
-        outdated.add(keys.latestScan).add(keys.charts).add(keys.news)
+        outdated
+          .add(keys.latestScan)
+          .add(keys.charts)
+          .add(keys.news)
+          .add(keys.stockPlans)
       }
-      if (isNew("backtest_run_id")) outdated.add(keys.latestBacktest)
+      if (isNew("backtest_run_id")) {
+        outdated
+          .add(keys.latestBacktest)
+          .add(keys.planTests)
+          .add(keys.stockPlans)
+      }
       if (before && before.state !== status.state) {
         outdated.add(keys.companyStatus)
         // These are written or downloaded last, after the scan was stored.
@@ -157,6 +202,10 @@ export function useScanStatus() {
             .add(keys.latestScan)
             .add(keys.explanations)
             .add(keys.companies)
+            .add(keys.stockChances)
+            .add(keys.chanceModel)
+            .add(keys.stockPlans)
+            .add(keys.planTests)
             .add(keys.stockHistory)
             .add(keys.trackRecord)
             .add(keys.loggedOutlooks)
@@ -234,6 +283,7 @@ export function useRunCheck() {
           keys.stockHistory,
           keys.trackRecord,
           keys.loggedOutlooks,
+          keys.chanceModel,
         ]) {
           void queryClient.invalidateQueries({ queryKey: outdated })
         }

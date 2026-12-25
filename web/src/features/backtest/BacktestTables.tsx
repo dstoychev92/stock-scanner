@@ -4,6 +4,7 @@ import type { Backtest, Meta } from "@/api/types"
 import { Choice } from "@/components/Choice"
 import { Notes } from "@/components/Notes"
 import { formatCount, formatSessionDate } from "@/lib/format"
+import { PlanTests } from "@/features/plans/PlanTests"
 import { useUrlView } from "@/lib/useUrlView"
 import { cn } from "@/lib/utils"
 
@@ -14,7 +15,13 @@ import { findCheck, referenceRows, rowsFor, sortRows } from "./statistics"
 import { StatisticsTable } from "./StatisticsTable"
 import { horizonsOf, KINDS, sortedBy, viewFromUrl, viewToUrl } from "./view"
 
-const SUBJECT_KIND = { signals: "signal", groups: "groups" } as const
+const SUBJECT_KIND = {
+  signals: "signal",
+  groups: "groups",
+  ratings: "band",
+  // They have a test of their own.
+  plans: null,
+} as const
 
 /** The backtest page: what to show, the tables, and what to keep in mind. */
 export function BacktestTables({
@@ -25,10 +32,10 @@ export function BacktestTables({
   meta: Meta
 }) {
   const [view, onChange] = useUrlView(
-    (params) => viewFromUrl(params, backtest),
+    (params) => viewFromUrl(params, backtest, meta),
     (shown) => viewToUrl(shown, backtest)
   )
-  const { kind, horizon, regime, sortBy, descending } = view
+  const { kind, horizon, regime, strategy, sortBy, descending } = view
   const { definition } = backtest
   const columns = useMemo(
     () => columnsFor(definition.benchmark),
@@ -40,10 +47,8 @@ export function BacktestTables({
   )
 
   const references = referenceRows(all)
-  const inKind = all.filter(({ subject }) =>
-    kind === "ratings"
-      ? subject.kind === "band"
-      : subject.kind === SUBJECT_KIND[kind]
+  const inKind = all.filter(
+    ({ subject }) => subject.kind === SUBJECT_KIND[kind]
   )
   // Of the many combinations, only those that occurred.
   const listed =
@@ -79,7 +84,7 @@ export function BacktestTables({
       className={cn(
         "flex flex-col gap-3",
         // The long tables scroll by themselves, so that the notes stay in view.
-        kind !== "ratings" && "h-full min-h-120"
+        kind !== "ratings" && kind !== "plans" && "h-full min-h-120"
       )}
     >
       <section
@@ -102,88 +107,112 @@ export function BacktestTables({
             })
           }}
         />
-        <div className="flex items-center gap-1.5">
-          <span className="text-muted-foreground">Sessions</span>
-          <Choice
-            label="Sessions"
-            options={horizonsOf(kind, backtest).map((sessions) => ({
-              id: String(sessions),
-              name: String(sessions),
-            }))}
-            value={String(horizon)}
-            onChange={(sessions) => {
-              onChange({ horizon: Number(sessions) })
-            }}
-          />
-        </div>
-        <Choice
-          label="Days"
-          options={backtest.regimes}
-          value={regime}
-          onChange={(chosen) => {
-            onChange({ regime: chosen })
-          }}
-        />
+        {kind === "plans" ? (
+          strategy !== null && (
+            <Choice
+              label="Strategy"
+              options={meta.strategies}
+              value={strategy}
+              onChange={(chosen) => {
+                onChange({ strategy: chosen })
+              }}
+            />
+          )
+        ) : (
+          <>
+            {" "}
+            <div className="flex items-center gap-1.5">
+              <span className="text-muted-foreground">Sessions</span>
+              <Choice
+                label="Sessions"
+                options={horizonsOf(kind, backtest).map((sessions) => ({
+                  id: String(sessions),
+                  name: String(sessions),
+                }))}
+                value={String(horizon)}
+                onChange={(sessions) => {
+                  onChange({ horizon: Number(sessions) })
+                }}
+              />
+            </div>
+            <Choice
+              label="Days"
+              options={backtest.regimes}
+              value={regime}
+              onChange={(chosen) => {
+                onChange({ regime: chosen })
+              }}
+            />
+          </>
+        )}
       </section>
-      <p className="text-muted-foreground">
-        As of{" "}
-        <time dateTime={backtest.as_of} className="text-foreground">
-          {formatSessionDate(backtest.as_of)}
-        </time>
-        , preset <span className="text-foreground">{backtest.preset}</span>. A
-        case is one stock on one day. Entry at the next session&apos;s open,
-        exit at the close {horizon} sessions after that day.
-      </p>
-      {kind === "ratings" ? (
-        <div className="grid gap-x-4 gap-y-5 min-[1500px]:grid-cols-2">
-          {meta.strategies.map(({ id, name }) => {
-            const check = findCheck(backtest, id, horizon, regime)
-            const bands = rows.filter(({ subject }) => subject.strategy === id)
-            return (
-              <section
-                key={id}
-                aria-label={name}
-                className="flex min-w-0 flex-col gap-2"
-              >
-                <h2 className="text-sm font-semibold">{name}</h2>
-                {check ? (
-                  <RatingCheckSummary check={check} />
-                ) : (
-                  <p>
-                    Not checked at {horizon} sessions. This rating is meant for{" "}
-                    {definition.check_horizons[id]?.join(" and ")}.
-                  </p>
-                )}
-                {bands.length > 0 && (
-                  <StatisticsTable
-                    label={`Rating bands of ${name}`}
-                    subjectHeading="Rating"
-                    rows={bands}
-                    {...table}
-                  />
-                )}
-              </section>
-            )
-          })}
-        </div>
+      {kind === "plans" ? (
+        <PlanTests strategy={strategy} meta={meta} />
       ) : (
-        <StatisticsTable
-          label={kind === "signals" ? "Signals" : "Signal groups"}
-          subjectHeading={
-            kind === "signals" ? "Signal" : "Groups with an active signal"
-          }
-          rows={rows}
-          {...table}
-        />
+        <>
+          <p className="text-muted-foreground">
+            As of{" "}
+            <time dateTime={backtest.as_of} className="text-foreground">
+              {formatSessionDate(backtest.as_of)}
+            </time>
+            , preset <span className="text-foreground">{backtest.preset}</span>.
+            A case is one stock on one day. Entry at the next session&apos;s
+            open, exit at the close {horizon} sessions after that day.
+          </p>
+          {kind === "ratings" ? (
+            <div className="grid gap-x-4 gap-y-5 min-[1500px]:grid-cols-2">
+              {meta.strategies.map(({ id, name }) => {
+                const check = findCheck(backtest, id, horizon, regime)
+                const bands = rows.filter(
+                  ({ subject }) => subject.strategy === id
+                )
+                return (
+                  <section
+                    key={id}
+                    aria-label={name}
+                    className="flex min-w-0 flex-col gap-2"
+                  >
+                    <h2 className="text-sm font-semibold">{name}</h2>
+                    {check ? (
+                      <RatingCheckSummary check={check} />
+                    ) : (
+                      <p>
+                        Not checked at {horizon} sessions. This rating is meant
+                        for {definition.check_horizons[id]?.join(" and ")}.
+                      </p>
+                    )}
+                    {bands.length > 0 && (
+                      <StatisticsTable
+                        label={`Rating bands of ${name}`}
+                        subjectHeading="Rating"
+                        rows={bands}
+                        {...table}
+                      />
+                    )}
+                  </section>
+                )
+              })}
+            </div>
+          ) : (
+            <StatisticsTable
+              label={kind === "signals" ? "Signals" : "Signal groups"}
+              subjectHeading={
+                kind === "signals" ? "Signal" : "Groups with an active signal"
+              }
+              rows={rows}
+              {...table}
+            />
+          )}
+          {kind === "groups" && (
+            <p>
+              {formatCount(inKind.length - listed.length)} of{" "}
+              {formatCount(inKind.length)} combinations never occurred on these
+              days.
+            </p>
+          )}
+          <Notes notes={backtest.notes} />
+        </>
       )}
-      {kind === "groups" && (
-        <p>
-          {formatCount(inKind.length - listed.length)} of{" "}
-          {formatCount(inKind.length)} combinations never occurred on these
-          days.
-        </p>
-      )}
-      <Notes notes={backtest.notes} />
     </div>
   )
 }

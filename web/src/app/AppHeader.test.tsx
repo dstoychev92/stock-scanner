@@ -57,7 +57,7 @@ it("shows the market conditions, the dates and the footer note", async () => {
     header()
       .getAllByRole("link")
       .map((link) => link.textContent)
-  ).toEqual(["Scanner", "Backtest", "Track record"])
+  ).toEqual(["Scanner", "Backtest", "Track record", "Chance model"])
   expect(runButton()).toBeEnabled()
   expect(screen.queryByRole("alert")).toBeNull()
 })

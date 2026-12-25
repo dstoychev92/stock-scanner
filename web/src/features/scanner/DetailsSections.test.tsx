@@ -390,7 +390,7 @@ describe("an excluded stock", () => {
 
   it("is not shown beside the rated stocks", async () => {
     await open("?stock=XXX")
-    expect(table("Rated stocks")).toBeVisible()
+    expect(screen.getByRole("treegrid", { name: "Rated stocks" })).toBeVisible()
     expect(screen.queryByRole("complementary")).toBeNull()
   })
 })

@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-import { SelectedRowContext } from "./selectedRow"
+import { CurrentRowContext } from "./currentRow"
 
 interface RowHintProps {
   /** The explanation that appears on hover and on keyboard focus. */
@@ -18,14 +18,14 @@ interface RowHintProps {
   children: ReactNode
 }
 
-/** Something in a table row with an explanation. Only the selected row has tab stops. */
+/** Something in a table row with an explanation. Only the current row has tab stops. */
 export function RowHint({ text, label, className, children }: RowHintProps) {
-  const isInSelectedRow = useContext(SelectedRowContext)
+  const isInCurrentRow = useContext(CurrentRowContext)
   return (
     <Tooltip>
       <TooltipTrigger
         aria-label={label}
-        tabIndex={isInSelectedRow ? 0 : -1}
+        tabIndex={isInCurrentRow ? 0 : -1}
         className={cn("cursor-pointer rounded-xs", className)}
       >
         {children}

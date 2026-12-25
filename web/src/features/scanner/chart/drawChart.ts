@@ -5,12 +5,13 @@ import {
   createChart,
   CrosshairMode,
   HistogramSeries,
+  type AutoscaleInfo,
   type IChartApi,
   LineSeries,
   LineStyle,
 } from "lightweight-charts"
 
-import type { Chart } from "@/api/types"
+import type { Chart, PlanLevel } from "@/api/types"
 
 import type { ChartColors } from "./chartColors"
 
@@ -18,6 +19,8 @@ const PRICE_SHARE = 4
 const VOLUME_SHARE = 1
 // Keeps the newest bar off the price axis.
 const SPACE_AFTER_LAST_BAR = 12
+// The names of the plan's lines stand there, at the right end of the lines.
+const SPACE_FOR_LINE_NAMES = 72
 
 /** How the lines of the price levels look, in the order of the levels. */
 export const LEVEL_STYLES = [
@@ -28,6 +31,8 @@ export const LEVEL_STYLES = [
 
 interface DrawChartOptions {
   chart: Chart
+  /** The prices of a plan, drawn as lines with their names. */
+  planLevels: PlanLevel[]
   colors: ChartColors
   /** Gets the position of the bar under the crosshair; null when it leaves the chart. */
   onHover: (index: number | null) => void
@@ -36,7 +41,7 @@ interface DrawChartOptions {
 /** Fills the element with the chart and keeps to its size. `remove()` it at the end. */
 export function drawChart(
   element: HTMLElement,
-  { chart, colors, onHover }: DrawChartOptions
+  { chart, planLevels, colors, onHover }: DrawChartOptions
 ): IChartApi {
   const { bars, averages, levels } = chart
   const api = createChart(element, {
@@ -57,7 +62,8 @@ export function drawChart(
     rightPriceScale: { borderVisible: false },
     timeScale: {
       borderColor: colors.grid,
-      rightOffsetPixels: SPACE_AFTER_LAST_BAR,
+      rightOffsetPixels:
+        planLevels.length > 0 ? SPACE_FOR_LINE_NAMES : SPACE_AFTER_LAST_BAR,
     },
     crosshair: { mode: CrosshairMode.Magnet },
     // The range buttons choose what is shown; the wheel scrolls the panel.
@@ -73,6 +79,9 @@ export function drawChart(
     borderDownColor: colors.down,
     wickDownColor: colors.down,
     priceLineVisible: false,
+    // The library makes room for the bars only.
+    autoscaleInfoProvider: (original: () => AutoscaleInfo | null) =>
+      withRoomFor(planLevels, original()),
   })
   candles.setData(
     bars.map(({ date, open, high, low, close }) =>
@@ -110,6 +119,17 @@ export function drawChart(
     })
   })
 
+  planLevels.forEach(({ name, price }) => {
+    candles.createPriceLine({
+      price,
+      title: name,
+      color: colors.plan,
+      lineWidth: 1,
+      lineStyle: LineStyle.Solid,
+      axisLabelVisible: true,
+    })
+  })
+
   const volume = api.addSeries(
     HistogramSeries,
     {
@@ -135,4 +155,21 @@ export function drawChart(
   })
   api.timeScale().fitContent()
   return api
+}
+
+/** The range of prices in view, widened so that every level is inside it. */
+function withRoomFor(
+  levels: PlanLevel[],
+  info: AutoscaleInfo | null
+): AutoscaleInfo | null {
+  if (!info?.priceRange) return info
+  const prices = levels.map(({ price }) => price)
+  const { minValue, maxValue } = info.priceRange
+  return {
+    ...info,
+    priceRange: {
+      minValue: Math.min(minValue, ...prices),
+      maxValue: Math.max(maxValue, ...prices),
+    },
+  }
 }

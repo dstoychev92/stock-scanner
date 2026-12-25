@@ -14,12 +14,13 @@ const URL_DELAY_MS = 200
 
 /**
  * The view of a page. It starts from the URL and is written back to it shortly after each
- * change, so that a reload or a copied link shows the same.
+ * change, so that a reload or a copied link shows the same. The third function makes a change that
+ * the back button takes back.
  */
 export function useUrlView<T extends object>(
   fromUrl: (params: URLSearchParams) => T,
   toUrl: (view: T) => URLSearchParams
-): [T, (change: Partial<T>) => void] {
+): [T, (change: Partial<T>) => void, (change: Partial<T>) => void] {
   const [params, setParams] = useSearchParams()
   const { key } = useLocation()
   const navigationType = useNavigationType()
@@ -45,5 +46,12 @@ export function useUrlView<T extends object>(
   const update = useCallback((change: Partial<T>) => {
     setView((current) => ({ ...current, ...change }))
   }, [])
-  return [view, update]
+  const open = (change: Partial<T>) => {
+    // First the address to come back to, which may be a moment behind.
+    setParams(toUrl(view), { replace: true })
+    const next = { ...view, ...change }
+    setView(next)
+    setParams(toUrl(next))
+  }
+  return [view, update, open]
 }

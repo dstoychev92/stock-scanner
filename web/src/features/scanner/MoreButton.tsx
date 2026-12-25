@@ -1,26 +1,28 @@
 import { useContext } from "react"
 
-import { Button } from "@/components/ui/button"
+import { RowStateContext } from "./currentRow"
+import { RowButton } from "./RowButton"
 
-import { HasSelectionContext, SelectedRowContext } from "./selectedRow"
+interface MoreButtonProps {
+  ticker: string
+  onOpen: (ticker: string) => void
+}
 
-/**
- * The button at the end of a table row that opens the details of its stock. It has no handler: its
- * click reaches the row, which opens them. As long as the details of a stock are open, only the
- * button of that row is a tab stop, so that the way to them does not lead through all other rows.
- */
-export function MoreButton({ ticker }: { ticker: string }) {
-  const isSelected = useContext(SelectedRowContext)
-  const hasSelection = useContext(HasSelectionContext)
+/** The button at the end of a table row that opens the details of its stock. */
+export function MoreButton({ ticker, onOpen }: MoreButtonProps) {
+  const { isSelected } = useContext(RowStateContext)
   return (
-    <Button
-      size="xs"
+    <RowButton
       variant="outline"
       aria-label={`More about ${ticker}`}
       aria-expanded={isSelected}
-      tabIndex={hasSelection && !isSelected ? -1 : 0}
+      onClick={(event) => {
+        // A click on the row itself may do something else.
+        event.stopPropagation()
+        onOpen(ticker)
+      }}
     >
       More
-    </Button>
+    </RowButton>
   )
 }

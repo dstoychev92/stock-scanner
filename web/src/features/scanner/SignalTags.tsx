@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-import { SelectedRowContext } from "./selectedRow"
+import { CurrentRowContext } from "./currentRow"
 
 // How many tags fit in the column, whose width is in `RatedTable`.
 const FIT = 9
@@ -60,13 +60,13 @@ interface RestProps {
 
 /** The tag "+n" with the list of all active signals. */
 function Rest({ count, signals }: RestProps) {
-  const isInSelectedRow = useContext(SelectedRowContext)
+  const isInCurrentRow = useContext(CurrentRowContext)
   return (
     <Tooltip>
       <TooltipTrigger
         aria-label={`+${count} more signals`}
-        // Tab stops at the selected row only, not at every row in view.
-        tabIndex={isInSelectedRow ? 0 : -1}
+        // Tab stops at the current row only, not at every row in view.
+        tabIndex={isInCurrentRow ? 0 : -1}
         className={cn(SIGNAL_TAG, "cursor-pointer font-medium text-foreground")}
       >
         +{count}

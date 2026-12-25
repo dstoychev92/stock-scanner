@@ -1,21 +1,28 @@
 import { type ColumnDef } from "@tanstack/react-table"
-import { type ReactNode, type RefObject, useMemo } from "react"
+import { type ReactNode, type RefObject, useCallback, useMemo } from "react"
 
-import type { ListOrder, Meta, Scan, ScanRow } from "@/api/types"
+import type { Meta, Scan, ScanRow, Strategy } from "@/api/types"
 import { RatingChip } from "@/components/RatingChip"
 import { DASH, formatPrice } from "@/lib/format"
-import { cn } from "@/lib/utils"
 
 import { EarningsTag } from "./EarningsTag"
+import { ExpandButton } from "./ExpandButton"
+import { ExpandedRow } from "./ExpandedRow"
 import { ExplanationTag } from "./ExplanationTag"
 import { MoreButton } from "./MoreButton"
-import { RatingWithChange } from "./RatingWithChange"
 import { SignalTags } from "./SignalTags"
 import { StockName } from "./StockName"
 import { StockTable } from "./StockTable"
+import { StrategyCell } from "./StrategyCell"
 import { positionIn, rankBy as rankOf } from "./filterStocks"
 import { features } from "./tableFeatures"
-import { isSortColumn, rankedBy, type ScannerView, sortedBy } from "./view"
+import {
+  isSortColumn,
+  rankedBy,
+  type ScannerView,
+  sortedBy,
+  toggled,
+} from "./view"
 
 interface RatedTableProps {
   scan: Scan
@@ -24,14 +31,17 @@ interface RatedTableProps {
   rows: ScanRow[]
   view: ScannerView
   onChange: (change: Partial<ScannerView>) => void
-  lastSelected: string | null
+  current: string | null
+  onCurrent: (ticker: string) => void
+  /** Opens the details of a stock at the plan of a strategy. */
+  onOpenPlan: (ticker: string, strategy: Strategy) => void
   tableRef: RefObject<HTMLTableElement | null>
   empty: ReactNode
 }
 
 /**
- * The rated stocks in the chosen order. A narrow table leaves out the sector,
- * then the signals, then the ratings that it is not ranked by.
+ * The rated stocks in the chosen order, with the one rating that it goes by. A row expands to
+ * show all of them. A narrow table leaves out the sector, then the signals.
  */
 export function RatedTable({
   scan,
@@ -39,14 +49,41 @@ export function RatedTable({
   rows,
   view,
   onChange,
-  lastSelected,
+  current,
+  onCurrent,
+  onOpenPlan,
   tableRef,
   empty,
 }: RatedTableProps) {
   const { rankBy, sortBy, descending } = view
+  const onOpen = useCallback(
+    (ticker: string) => {
+      onChange({ selected: ticker, plan: null })
+    },
+    [onChange]
+  )
   const columns = useMemo(
-    () => ratedColumns(meta, rankBy, scan.change_sessions),
-    [meta, rankBy, scan.change_sessions]
+    () => ratedColumns(meta, rankBy, onOpen),
+    [meta, rankBy, onOpen]
+  )
+  const expansion = useMemo(
+    () => ({
+      expanded: new Set(view.expanded),
+      onToggle: (ticker: string) => {
+        onChange(toggled(view, ticker))
+      },
+      render: (row: ScanRow) => (
+        <ExpandedRow
+          row={row}
+          scan={scan}
+          meta={meta}
+          onOpenPlan={(strategy) => {
+            onOpenPlan(row.ticker, strategy)
+          }}
+        />
+      ),
+    }),
+    [view, onChange, onOpenPlan, scan, meta]
   )
   const sorting = useMemo(
     () => [
@@ -69,12 +106,17 @@ export function RatedTable({
           onChange(sortedBy(view, id))
         }
       }}
-      onSelect={(ticker) => {
-        onChange({ selected: ticker })
-      }}
+      onOpen={onOpen}
+      expansion={expansion}
       selected={view.selected}
-      lastSelected={lastSelected}
-      scrollKey={JSON.stringify({ ...view, selected: null })}
+      current={current}
+      onCurrent={onCurrent}
+      scrollKey={JSON.stringify({
+        ...view,
+        selected: null,
+        plan: null,
+        expanded: null,
+      })}
       tableRef={tableRef}
       empty={empty}
     />
@@ -84,16 +126,25 @@ export function RatedTable({
 function ratedColumns(
   meta: Meta,
   rankBy: ScannerView["rankBy"],
-  sessions: number
+  onOpen: (ticker: string) => void
 ): ColumnDef<typeof features, ScanRow>[] {
+  const shown =
+    rankBy === "best"
+      ? meta.best_strategy
+      : meta.strategies.find(({ id }) => id === rankBy)
   return [
     {
       id: "rank",
       header: "Rank",
       accessorFn: (row) => rankOf(row, rankBy),
-      cell: ({ row }) => rankOf(row.original, rankBy),
+      cell: ({ row }) => (
+        <span className="flex items-center justify-between">
+          <ExpandButton ticker={row.original.ticker} />
+          {rankOf(row.original, rankBy)}
+        </span>
+      ),
       meta: {
-        className: "w-11 text-right text-muted-foreground tabular-nums",
+        className: "w-18 text-right text-muted-foreground tabular-nums",
       },
     },
     {
@@ -144,47 +195,21 @@ function ratedColumns(
       },
     },
     {
-      id: "best" satisfies ListOrder,
-      header: () => (
-        <span title={meta.best_strategy.description}>
-          {meta.best_strategy.name}
-        </span>
-      ),
-      accessorFn: (row) => -positionIn(row, "best"),
+      // The order that the list is ranked by: a click on the header turns it around.
+      id: rankBy,
+      header: () => <span title={shown?.description}>{shown?.name}</span>,
+      // The position also decides between equal ratings.
+      accessorFn: (row) => -positionIn(row, rankBy),
       sortFn: "basic",
-      cell: ({ row }) => <BestStrategy row={row.original} meta={meta} />,
-      meta: { className: "w-35", sortBy: "rating", note: "its rating" },
+      cell: ({ row }) => (
+        <StrategyCell row={row.original} order={rankBy} meta={meta} />
+      ),
+      meta: {
+        className: "w-48 @4xl:w-88",
+        sortBy: "rating",
+        note: rankBy === "best" ? "that fits best, its rating" : "its rating",
+      },
     },
-    ...meta.strategies.map(
-      ({ id, name }): ColumnDef<typeof features, ScanRow> => ({
-        id,
-        header: () => (
-          <span
-            title={`${name} rating, and its change over ${sessions} sessions`}
-          >
-            {name}
-          </span>
-        ),
-        // The position also decides between equal ratings.
-        accessorFn: (row) => -positionIn(row, id),
-        sortFn: "basic",
-        cell: ({ row }) => (
-          <RatingWithChange
-            label={name}
-            rating={row.original.ratings[id]}
-            sessions={sessions}
-            meta={meta}
-            noQualityReason={row.original.no_quality_reason}
-          />
-        ),
-        meta: {
-          // A narrow table has only the one that it is ranked by.
-          className: cn("w-27", id !== rankBy && "hidden @4xl:table-cell"),
-          sortBy: "rating",
-          note: "rating, change",
-        },
-      })
-    ),
     {
       id: "quality",
       header: () => (
@@ -208,34 +233,12 @@ function ratedColumns(
     {
       id: "more",
       header: () => <span className="sr-only">Details</span>,
-      cell: ({ row }) => <MoreButton ticker={row.original.ticker} />,
+      cell: ({ row }) => (
+        <MoreButton ticker={row.original.ticker} onOpen={onOpen} />
+      ),
       meta: { className: "w-15 text-right" },
     },
   ]
-}
-
-/** The strategy that fits a stock best with its rating; a dash if none does. */
-function BestStrategy({ row, meta }: { row: ScanRow; meta: Meta }) {
-  const { strategy, rating, color } = row.best
-  const name = meta.strategies.find(({ id }) => id === strategy)?.name
-  if (name === undefined) {
-    return (
-      <span
-        role="img"
-        aria-label={meta.best_strategy.none}
-        title={meta.best_strategy.none}
-        className="text-muted-foreground"
-      >
-        {DASH}
-      </span>
-    )
-  }
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="w-22 whitespace-nowrap">{name}</span>
-      <RatingChip label={`Best: ${name}`} value={rating} color={color} />
-    </span>
-  )
 }
 
 /** The quality rating and how many figures it is made of; a dash without any. */

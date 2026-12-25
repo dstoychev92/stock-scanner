@@ -1,4 +1,4 @@
-import type { Chart, Meta } from "@/api/types"
+import type { Chart, Meta, PlanLevel } from "@/api/types"
 import { formatPrice, formatSessionDate, formatVolume } from "@/lib/format"
 
 import type { ChartColors } from "./chartColors"
@@ -51,19 +51,27 @@ export function ChartReadout({ chart, index, colors }: ChartReadoutProps) {
 
 interface ChartLevelsProps {
   chart: Chart
+  planLevels: PlanLevel[]
   meta: Meta
   colors: ChartColors
 }
 
 /** Names the price levels of the chart, which are the same for every bar. */
-export function ChartLevels({ chart, meta, colors }: ChartLevelsProps) {
+export function ChartLevels({
+  chart,
+  planLevels,
+  meta,
+  colors,
+}: ChartLevelsProps) {
   const levels = Object.entries(chart.levels).map(([id, price], position) => ({
     id,
     name: meta.details.find((detail) => detail.id === id)?.name ?? id,
     price,
     dashes: LEVEL_STYLES[position % LEVEL_STYLES.length]?.dashes,
   }))
-  if (levels.every(({ price }) => price === null)) return null
+  if (levels.every(({ price }) => price === null) && planLevels.length === 0) {
+    return null
+  }
   return (
     <div role="group" aria-label="Price levels" className="text-xs">
       <dl className="flex flex-wrap gap-x-2 tabular-nums">
@@ -77,6 +85,14 @@ export function ChartLevels({ chart, meta, colors }: ChartLevelsProps) {
               line={{ color: colors.level, dashes }}
             />
           ))}
+        {planLevels.map(({ id, name, price }) => (
+          <Value
+            key={id}
+            name={name}
+            value={formatPrice(price)}
+            line={{ color: colors.plan }}
+          />
+        ))}
       </dl>
     </div>
   )

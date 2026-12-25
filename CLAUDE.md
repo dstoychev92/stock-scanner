@@ -423,18 +423,26 @@ In `web/src/`:
   1280 px on: the market sentence gives way first, then the scan time while a scan runs.
   `CheckBox.tsx` is its box for any ticker.
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
-  selection) and the form of it in the URL, `filterStocks.ts` applies the filters and knows the
+  selection, chosen plan, expanded rows) and the form of it in the URL, `filterStocks.ts` applies the filters and knows the
   rank and the position of a stock in each order. `StockBrowser.tsx` puts the page
   together: `Toolbar.tsx`, `ExclusionCounts.tsx`, `StockTable.tsx` (the virtualised table under
-  `RatedTable.tsx` and `ExcludedTable.tsx`, whose rows end with `MoreButton.tsx`; its click
-  reaches the row, which opens the details), `DetailsPanel.tsx` (the frame),
+  `RatedTable.tsx` and `ExcludedTable.tsx`, whose rows end with `MoreButton.tsx`, which opens the
+  details), `DetailsPanel.tsx` (the frame),
   `DetailsLayout.tsx` (the header and the scrolling part) and its content, `StockDetails.tsx` for a
   rated stock and `ExcludedDetails.tsx` for one without a rating. Three short sections come first:
   `CompanySection.tsx`, then why it is rated so and the outlook, both in `AssessmentSections.tsx`.
   Below them are `SimilarCases.tsx` for the backtest of the
   stock's groups, rating bands and signals, `StrategyRatings.tsx` (the best
-  strategy, and the three ratings as the sums of their parts), `CompanyQuality.tsx`,
-  `EarningsSection.tsx` and `NewsSection.tsx`. `RowHint.tsx` is a hint in a table row.
+  strategy and the three ratings), `HowToAct.tsx` of `features/plans/`, `CompanyQuality.tsx`, `StockChanceSection.tsx` of
+  `features/chance/`, `EarningsSection.tsx` and `NewsSection.tsx`.
+  A row of a rated stock shows one rating, `StrategyCell.tsx`, and expands on a click, Enter or
+  Space (`ExpandButton.tsx`) to `ExpandedRow.tsx`; a row of an excluded stock opens the details.
+  `StrategyLines.tsx` shows the three strategies there and in the details, with `StrategyChip.tsx`,
+  `RatingBar.tsx`, `RatingChange.tsx` and `StrategyChecklist.tsx`; its button "How to act" opens the details
+  at the plan of the strategy, as a step that the back button takes back. A rating never stands without
+  the mark of the backtest visible beside it. Each stock of the table is its own `tbody`, whose
+  height is measured while it is expanded. `currentRow.ts` tells the parts of a row whether the
+  keys act on it: only its controls are tab stops. `RowHint.tsx` is a hint in a table row.
   The newest written text of a stock is loaded once, in `StockDetails.tsx`.
   `AssessmentSections.tsx` shows it with its dates, or why there is none; opening the details never
   writes one, only its button "Write assessment" does, and the page stays. `isOfAnotherDay.ts` tells
@@ -459,14 +467,29 @@ In `web/src/`:
   the form of it in the URL. `TrackRecordSections.tsx` puts the page together:
   `SideBySideTable.tsx` (a model beside the base rate) under `Forecasts.tsx`, with
   `CalibrationBar.tsx`; `AdjustmentTables.tsx`, `LoggedOutlooksTable.tsx`.
+- `features/plans/`: the plans and their test on past prices. `HowToAct.tsx` is the section in the
+  details of a stock: `PlanLevels.tsx` the prices with their rules, and always with them
+  `PlanTestSummary.tsx`, what the same rules did against just holding. `StockDetails.tsx` loads the
+  plans and gives the chosen levels to the chart. `PlanTests.tsx` is the kind "Plans" of the Backtest
+  page, the whole test. `returnColumns.ts` names and formats the figures of both, `exitShares.ts`
+  says how trades ended. Neutral colours: no level looks like a warning or a promise.
+- `features/chance/`: the chance of gain, which is evidence and never a rating: no rating colours,
+  and `ChanceMark.tsx` beside each time span. `StockChanceSection.tsx` is the section in the
+  details of a stock. The rest is the page Chance model, `/chance`: `view.ts` is its state (time
+  span) and the form of it in the URL, `ChanceSections.tsx` puts the page together:
+  `CheckOnLaterYears.tsx` (the check per test year, and stated chances against what happened) with
+  the names of `checkFigures.ts`, `BreakoutsTable.tsx`, `FitsTable.tsx`, `LoggedChances.tsx`.
 - `features/scanner/chart/`: the price chart. `drawChart.ts` is the only user of
   `lightweight-charts`, which is loaded when the first stock is selected; its
-  colours are in `chartColors.ts`.
+  colours are in `chartColors.ts`. The levels of a plan are lines with names at their right end, and
+  the price scale is widened to hold them.
 - `components/`: shared pieces, among them `Notes.tsx`, the notes under every display of
-  statistics, and `LogSourceTag.tsx`, the mark of what a check on demand logged; `components/ui/` comes from shadcn/ui, without its
+  statistics, `PageSection.tsx`, a titled section of a page of statistics,
+  `FiguresOrReason.tsx`, a table or why there is none yet, and `LogSourceTag.tsx`, the mark of what a check on demand logged; `components/ui/` comes from shadcn/ui, without its
   shadows and with the colours of `index.css`.
 - `lib/`: `format.ts` is how numbers, dates and times are written, with the same
-  rounding as `rounded` in `stock_scanner/numeric.py`; `useUrlView.ts` keeps the state of a page and the URL
+  rounding as `rounded` in `stock_scanner/numeric.py`; `formatRating` adds decimals to a rating that
+  would otherwise read as if it were on the other side of the limit from where on a strategy fits; `useUrlView.ts` keeps the state of a page and the URL
   in step; small hooks.
 - `test/`: the fake API, and the stocks, the explanations, the backtest, the track record, the
-  checks and the company profiles of the tests.
+  chance of gain, the plans, the checks and the company profiles of the tests.

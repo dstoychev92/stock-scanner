@@ -1,5 +1,5 @@
 import { type ColumnDef } from "@tanstack/react-table"
-import { type ReactNode, type RefObject, useMemo } from "react"
+import { type ReactNode, type RefObject, useCallback, useMemo } from "react"
 
 import type { ExcludedStock, Meta } from "@/api/types"
 import { formatPrice } from "@/lib/format"
@@ -18,7 +18,8 @@ interface ExcludedTableProps {
   rows: ExcludedStock[]
   view: ScannerView
   onChange: (change: Partial<ScannerView>) => void
-  lastSelected: string | null
+  current: string | null
+  onCurrent: (ticker: string) => void
   tableRef: RefObject<HTMLTableElement | null>
   empty: ReactNode
 }
@@ -29,22 +30,28 @@ export function ExcludedTable({
   rows,
   view,
   onChange,
-  lastSelected,
+  current,
+  onCurrent,
   tableRef,
   empty,
 }: ExcludedTableProps) {
-  const columns = useMemo(() => excludedColumns(meta), [meta])
+  const onOpen = useCallback(
+    (ticker: string) => {
+      onChange({ selected: ticker, plan: null })
+    },
+    [onChange]
+  )
+  const columns = useMemo(() => excludedColumns(meta, onOpen), [meta, onOpen])
   return (
     <StockTable
       label="Excluded stocks"
       columns={columns}
       rows={rows}
       sorting={BY_TICKER}
-      onSelect={(ticker) => {
-        onChange({ selected: ticker })
-      }}
+      onOpen={onOpen}
       selected={view.selected}
-      lastSelected={lastSelected}
+      current={current}
+      onCurrent={onCurrent}
       scrollKey={`${view.search}|${view.sector ?? ""}`}
       tableRef={tableRef}
       empty={empty}
@@ -53,7 +60,8 @@ export function ExcludedTable({
 }
 
 function excludedColumns(
-  meta: Meta
+  meta: Meta,
+  onOpen: (ticker: string) => void
 ): ColumnDef<typeof features, ExcludedStock>[] {
   const reasonNames = new Map(
     meta.exclusion_reasons.map(({ id, name }) => [id, name])
@@ -104,7 +112,9 @@ function excludedColumns(
     {
       id: "more",
       header: () => <span className="sr-only">Details</span>,
-      cell: ({ row }) => <MoreButton ticker={row.original.ticker} />,
+      cell: ({ row }) => (
+        <MoreButton ticker={row.original.ticker} onOpen={onOpen} />
+      ),
       meta: { className: "w-15 text-right" },
     },
   ]

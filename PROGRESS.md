@@ -16,15 +16,13 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
-| 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; then three strategy ratings with a plan of how to act and its test, and the screens | In progress: the model is merged; the strategy ratings, the plans and the screens are open |
+| 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26), waiting for the user's approval |
 | 9 | Portfolio | Paused before it was started; its answers are recorded below |
 | 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the rest of stage 8c: the three strategy ratings that replace "All
-groups" and "Best entry", the plan of how to act per strategy with its test on
-past prices, then the screens (expandable rows, the plan, the evidence about
-the chance model). After the user's approval of 8c: stage 9 (portfolio), then
-stage 9b (alerts).
+Next step: the user's approval of stage 8c and their answers to the open
+points listed under "Stage 8c, the screens" below. Then stage 9 (portfolio)
+with the answers recorded for it, then stage 9b (alerts).
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -340,6 +338,46 @@ Stage 8c, the plans in the app (pull request 25, 2026-12-25):
   date. The database is at version 14; backup before it:
   `data/backups/app-before-stage-8f.sqlite`.
 - Known: foreign keys are not enforced in the app's databases.
+
+Stage 8c, the screens (pull request 26, 2026-12-25):
+
+- Scanner: one rating per row, that of the best-fitting strategy (or of the
+  strategy the list is ranked by), with its backtest mark on the row. A click
+  expands the row to the three strategies: rating as a number and a bar with the
+  line at 60, the mark, the checklist of components with what each adds, and the
+  button "How to act". "More" opens the details. A filter by best strategy. Open
+  rows, the filter and the chosen plan are in the address.
+- "How to act" in the details: the plan of the chosen strategy (buy limit,
+  stop-loss or exit level, sell level, time limit, each with its rule as a
+  sentence; risk and reward), and directly under it, without a click, how the
+  same rules did on past prices beside just holding. The levels are drawn on the
+  price chart. A plan is shown also where the strategy does not fit, and says so.
+- Backtest page: a kind "Plans" with the full test per strategy and per year.
+- Chance of gain: a section in the details marked as evidence, and the page
+  "Chance model" with the check on later years, stated chance against what
+  happened, the check at each fit, the logged chances and the breakouts from a
+  long low base.
+- A rating just under the limit is shown with a decimal in the strategy lines
+  (59.9, not 60) so that "does not fit" is not contradicted by rounding.
+- Verified by the lead at 1600x900 with the real data: expanded rows, the
+  details with the chance section, the Chance model page, "How to act" for TPC
+  with its lines on the chart, the Backtest kind "Plans"; no console errors.
+  1,389 Python and 279 web tests.
+- Open points for the user:
+  1. The medium-term stop is often at its minimum of 3%, so most medium-term
+     trades end at the stop within days. Changing the rule after its test was
+     seen needs the user's decision; a changed rule would be tested once and
+     shown with the result of the old one.
+  2. The top stocks are now the top 20 of each of three ratings (39 stocks on
+     the real scan, 22 before): more model calls per run once a real model is
+     switched on. `[company.enrich] top` can be lowered.
+  3. The default list is topped by 52 stocks with a short-term rating of 100,
+     because that rating has only five values.
+- Known: at 1280 px the toolbar takes two rows and the market sentence in the
+  header is almost gone; `plan show` in the terminal rounds a rating of 59.9 to
+  "60, the strategy does not fit"; the check page does not show plans; states
+  "old prices", "too few trades" and "no plan test" were seen in tests only; no
+  outcome of a logged chance exists before the close of 2026-12-29.
 
 Design decisions taken by the lead:
 

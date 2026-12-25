@@ -27,6 +27,11 @@ function ratingBy(row: ScanRow, order: ListOrder): number {
   return order === "best" ? (row.best.rating ?? 0) : row.ratings[order].rating
 }
 
+/** Whether a rating is not below a minimum. */
+export function reaches(rating: number, minimum: number): boolean {
+  return rating >= minimum - RATING_TOLERANCE
+}
+
 export function filterRated(
   rows: ScanRow[],
   view: ScannerView,
@@ -37,7 +42,9 @@ export function filterRated(
   )
   return filterMembers(rows, view).filter(
     (row) =>
-      ratingBy(row, view.rankBy) >= view.minRating - RATING_TOLERANCE &&
+      reaches(ratingBy(row, view.rankBy), view.minRating) &&
+      (view.bestStrategy === null ||
+        (row.best.strategy ?? "none") === view.bestStrategy) &&
       (!view.withExplanation || hasExplanation(row)) &&
       (view.group === null || row.signals.some((id) => inGroup.has(id)))
   )

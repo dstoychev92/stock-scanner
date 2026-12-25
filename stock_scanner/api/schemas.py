@@ -238,8 +238,10 @@ class ChanceInfo(DescribedName):
 
     `description` says that it is evidence and no rating: it belongs beside every chance.
     `span` names the time span and `no_span` a chance that stands out at none.
-    `confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display
-    of the check, and to the explanation of a chance.
+    `confirmed` and `not_confirmed` are the marks of a horizon. `figures` names those of the check
+    by their field in `ChanceJudgementOut`. `too_few_cases` marks figures of `BaseBreakoutsOut`
+    with `enough_cases` false. `notes` belong to every display of the check, and to the
+    explanation of a chance.
     """
 
     span: DescribedName
@@ -251,6 +253,8 @@ class ChanceInfo(DescribedName):
     not_confirmed: str
     spans: list[TimeSpanInfo]
     features: list[ChanceFeatureInfo]
+    figures: list["FigureTextOut"]
+    too_few_cases: DescribedName
     notes: list[str]
 
 
@@ -265,12 +269,14 @@ class PlansInfo(BaseModel):
     """The names and fixed texts of the plans.
 
     `levels` names the prices of a plan and `exit_reasons` how trades of the test ended.
-    `notes` belong to every display of a plan.
+    `notes` belong to every display of a plan, and `not_fitting` to that of a strategy that does
+    not fit the stock.
     """
 
     plans: list[PlanInfo]
     levels: list[NamedItem]
     exit_reasons: list[NamedItem]
+    not_fitting: str
     notes: list[str]
 
 
@@ -1734,7 +1740,8 @@ class StockPlanOut(BaseModel):
     """The plan of a stock for one strategy, made after the close of `day` for the next session.
 
     Without a plan `no_plan` and `no_plan_text` say why, and there are no levels. `rating`, `color`
-    and `fits` are those of the newest scan and null for a stock without a rating. `risk` and
+    and `fits` are those of the newest scan and null for a stock without a rating, which
+    `fits_text` says in words. `risk` and
     `reward` are fractions of the reference price. `stop_adjustment` tells that the stop-loss was
     moved to the smallest or largest risk allowed, `target_at_high` that the sell level is an
     earlier high. `test` is null if none is stored.
@@ -1745,6 +1752,7 @@ class StockPlanOut(BaseModel):
     rating: float | None
     color: str | None
     fits: bool | None
+    fits_text: str
     day: date
     reference_price: float
     no_plan: NoPlanReason | None

@@ -170,6 +170,7 @@ from stock_scanner.plans.texts import (
     backtest_lines,
     backtest_notes,
     comparison_text,
+    fits_text,
     plan_lines,
 )
 from stock_scanner.prices.adjust import adjusted_bars
@@ -828,9 +829,8 @@ def _plan_show(settings: Settings, options: argparse.Namespace) -> int:
 def _plan_rating_text(strategy: Strategy, entry: StockPlan) -> str:
     name = STRATEGIES[strategy].name
     if entry.rating is None:
-        return f"{name}: the stock has no rating in the latest scan"
-    fitting = "the strategy fits" if entry.fits else "the strategy does not fit"
-    return f"{name}: rating {rounded(entry.rating):.0f}, {fitting}"
+        return f"{name}: {fits_text(entry.fits)}"
+    return f"{name}: rating {rounded(entry.rating):.0f}, {fits_text(entry.fits)}"
 
 
 def _plan_test(settings: Settings, options: argparse.Namespace) -> int:

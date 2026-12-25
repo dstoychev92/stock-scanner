@@ -1821,6 +1821,16 @@
             "type": "array",
             "title": "Features"
           },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/FigureTextOut"
+            },
+            "type": "array",
+            "title": "Figures"
+          },
+          "too_few_cases": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -1842,10 +1852,12 @@
           "not_confirmed",
           "spans",
           "features",
+          "figures",
+          "too_few_cases",
           "notes"
         ],
         "title": "ChanceInfo",
-        "description": "The fixed texts of the chance of gain.\n\n`description` says that it is evidence and no rating: it belongs beside every chance.\n`span` names the time span and `no_span` a chance that stands out at none.\n`confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display\nof the check, and to the explanation of a chance."
+        "description": "The fixed texts of the chance of gain.\n\n`description` says that it is evidence and no rating: it belongs beside every chance.\n`span` names the time span and `no_span` a chance that stands out at none.\n`confirmed` and `not_confirmed` are the marks of a horizon. `figures` names those of the check\nby their field in `ChanceJudgementOut`. `too_few_cases` marks figures of `BaseBreakoutsOut`\nwith `enough_cases` false. `notes` belong to every display of the check, and to the\nexplanation of a chance."
       },
       "ChanceJudgementOut": {
         "properties": {
@@ -5860,6 +5872,10 @@
             "type": "array",
             "title": "Exit Reasons"
           },
+          "not_fitting": {
+            "type": "string",
+            "title": "Not Fitting"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -5873,10 +5889,11 @@
           "plans",
           "levels",
           "exit_reasons",
+          "not_fitting",
           "notes"
         ],
         "title": "PlansInfo",
-        "description": "The names and fixed texts of the plans.\n\n`levels` names the prices of a plan and `exit_reasons` how trades of the test ended.\n`notes` belong to every display of a plan."
+        "description": "The names and fixed texts of the plans.\n\n`levels` names the prices of a plan and `exit_reasons` how trades of the test ended.\n`notes` belong to every display of a plan, and `not_fitting` to that of a strategy that does\nnot fit the stock."
       },
       "PlansResponse": {
         "properties": {
@@ -7395,6 +7412,10 @@
             ],
             "title": "Fits"
           },
+          "fits_text": {
+            "type": "string",
+            "title": "Fits Text"
+          },
           "day": {
             "type": "string",
             "format": "date",
@@ -7519,6 +7540,7 @@
           "rating",
           "color",
           "fits",
+          "fits_text",
           "day",
           "reference_price",
           "no_plan",
@@ -7534,7 +7556,7 @@
           "test"
         ],
         "title": "StockPlanOut",
-        "description": "The plan of a stock for one strategy, made after the close of `day` for the next session.\n\nWithout a plan `no_plan` and `no_plan_text` say why, and there are no levels. `rating`, `color`\nand `fits` are those of the newest scan and null for a stock without a rating. `risk` and\n`reward` are fractions of the reference price. `stop_adjustment` tells that the stop-loss was\nmoved to the smallest or largest risk allowed, `target_at_high` that the sell level is an\nearlier high. `test` is null if none is stored."
+        "description": "The plan of a stock for one strategy, made after the close of `day` for the next session.\n\nWithout a plan `no_plan` and `no_plan_text` say why, and there are no levels. `rating`, `color`\nand `fits` are those of the newest scan and null for a stock without a rating, which\n`fits_text` says in words. `risk` and\n`reward` are fractions of the reference price. `stop_adjustment` tells that the stop-loss was\nmoved to the smallest or largest risk allowed, `target_at_high` that the sell level is an\nearlier high. `test` is null if none is stored."
       },
       "StockPlansResponse": {
         "properties": {

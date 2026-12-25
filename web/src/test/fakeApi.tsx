@@ -20,6 +20,8 @@ import type {
 import { AppRoutes } from "@/app/AppRoutes"
 
 import { BACKTEST } from "./fakeBacktest"
+import { CHANCE_META, CHANCE_MODEL } from "./fakeChance"
+import { PLAN_TESTS, PLANS_META } from "./fakePlans"
 import { fakeOutlooks, NOTHING_SCORED } from "./fakeTrackRecord"
 
 function component(id: string, name: string, signals: string[]) {
@@ -104,36 +106,33 @@ export const META: Meta = {
     },
     confirmed: "Confirmed",
     not_confirmed: "Not confirmed",
-    spans: [
+    ...CHANCE_META,
+    figures: [
+      { id: "cases", name: "Cases", description: "Days with an outcome." },
+      { id: "gain_share", name: "Gains", description: "Closed higher." },
+      { id: "brier", name: "Error, chances", description: "Lower is better." },
       {
-        id: "medium",
-        name: "Medium",
-        description: "About a month.",
-        horizon: 20,
+        id: "reference_brier",
+        name: "Error, normal chance",
+        description: "Always the same chance.",
+      },
+      { id: "skill", name: "Skill", description: "Below zero is worse." },
+      {
+        id: "within_day_auc",
+        name: "Ranked right in a day",
+        description: "Lots give 50%.",
+      },
+      { id: "top_share", name: "Gains, highest 10%", description: "The top." },
+      {
+        id: "bottom_share",
+        name: "Gains, lowest 10%",
+        description: "The bottom.",
       },
     ],
-    features: [
-      {
-        id: "rsi",
-        name: "RSI",
-        description: "Recent movement.",
-        unit: "number",
-      },
-    ],
+    too_few_cases: { name: "too few cases", description: "Fewer than 30." },
     notes: ["The chance is a statistic of the past."],
   },
-  plans: {
-    plans: [
-      {
-        id: "short_term",
-        name: "Short-term plan",
-        test_notes: ["Past prices."],
-      },
-    ],
-    levels: [{ id: "buy_limit", name: "Buy limit" }],
-    exit_reasons: [{ id: "stop", name: "Stop-loss" }],
-    notes: ["No advice."],
-  },
+  plans: PLANS_META,
   rating: {
     description: "A checklist of good signs.",
     parts: "Signs and quality.",
@@ -405,6 +404,8 @@ export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
     "GET /api/scan/latest": ok(SCAN),
     "GET /api/backtest/latest": ok(BACKTEST),
     "GET /api/scan/status": ok(IDLE),
+    "GET /api/chance": ok(CHANCE_MODEL),
+    "GET /api/plans": ok(PLAN_TESTS),
     "GET /api/track-record": ok(NOTHING_SCORED),
     "GET /api/history/outlooks": ok(fakeOutlooks([])),
     "GET /api/company/status": ok(COMPANY_STATUS),

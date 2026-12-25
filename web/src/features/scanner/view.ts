@@ -1,9 +1,12 @@
 /** What the scanner page shows: its filters, order and selection, and their form in the URL. */
 
-import type { Meta, ListOrder, SignalGroup } from "@/api/types"
+import type { Meta, ListOrder, SignalGroup, Strategy } from "@/api/types"
 
 /** The columns that the table can be sorted by. "rating" is the one ranked by. */
 export type SortColumn = "rating" | "ticker" | "sector" | "close" | "quality"
+
+/** The best strategy to filter by; "none" is for the stocks that no strategy fits. */
+export type StrategyFilter = Strategy | "none"
 
 export interface ScannerView {
   rankBy: ListOrder
@@ -13,6 +16,7 @@ export interface ScannerView {
   search: string
   sector: string | null
   group: SignalGroup | null
+  bestStrategy: StrategyFilter | null
   /** Applies to the rating ranked by. */
   minRating: number
   /** Only stocks with an explanation. */
@@ -20,6 +24,10 @@ export interface ScannerView {
   showExcluded: boolean
   /** The ticker of the selected stock. */
   selected: string | null
+  /** The strategy whose plan its details show; null for the one that fits it best. */
+  plan: Strategy | null
+  /** The tickers of the rows that show all their strategy ratings. */
+  expanded: string[]
 }
 
 /** The part of the view that "Clear filters" resets. */
@@ -27,9 +35,17 @@ export const NO_FILTERS = {
   search: "",
   sector: null,
   group: null,
+  bestStrategy: null,
   minRating: 0,
   withExplanation: false,
 } satisfies Partial<ScannerView>
+
+/** What a choice of the best strategy offers. */
+export function strategyFilters(
+  meta: Meta
+): { id: StrategyFilter; name: string }[] {
+  return [...meta.strategies, { id: "none", name: meta.best_strategy.none }]
+}
 
 const MAX_RATING = 100
 const DESCENDING_FIRST: Record<SortColumn, boolean> = {
@@ -61,10 +77,17 @@ export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {
     group:
       meta.signal_groups.find(({ id }) => id === params.get("group"))?.id ??
       null,
+    bestStrategy:
+      strategyFilters(meta).find(({ id }) => id === params.get("strategy"))
+        ?.id ?? null,
     minRating: parseMinRating(params.get("min") ?? ""),
     withExplanation: params.get("explained") === "1",
     showExcluded: params.get("view") === "excluded",
     selected: params.get("stock"),
+    plan:
+      meta.strategies.find(({ id }) => id === params.get("plan"))?.id ?? null,
+    // Written with spaces, which are a plain "+" in an address.
+    expanded: params.get("open")?.split(" ").filter(Boolean) ?? [],
   }
 }
 
@@ -84,10 +107,13 @@ export function viewToUrl(view: ScannerView, meta: Meta): URLSearchParams {
   add("q", view.search, view.search !== "")
   add("sector", view.sector)
   add("group", view.group)
+  add("strategy", view.bestStrategy)
   add("min", String(view.minRating), view.minRating > 0)
   add("explained", "1", view.withExplanation)
   add("view", "excluded", view.showExcluded)
   add("stock", view.selected)
+  add("plan", view.plan, view.selected !== null && view.plan !== null)
+  add("open", view.expanded.join(" "), view.expanded.length > 0)
   return params
 }
 
@@ -119,6 +145,18 @@ export function rankedBy(
       ? sortedBy(view, "rating")
       : { sortBy: "rating" as const, descending: DESCENDING_FIRST.rating }
   return { rankBy: order, ...sorting }
+}
+
+/** The expanded rows after a click on one of them. */
+export function toggled(
+  { expanded }: ScannerView,
+  ticker: string
+): Pick<ScannerView, "expanded"> {
+  return {
+    expanded: expanded.includes(ticker)
+      ? expanded.filter((entry) => entry !== ticker)
+      : [...expanded, ticker],
+  }
 }
 
 function known(value: string | null, values: string[]): string | null {

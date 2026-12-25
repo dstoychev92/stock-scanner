@@ -5,6 +5,8 @@ interface RatingChipProps {
   /** Which rating it is, for screen readers and the tooltip: "Long-term". */
   label: string
   value: number | null
+  /** The value as it is written, if not as a whole number. */
+  text?: string
   /** The colour that the API sends with the value; never computed here. */
   color: string | null
   /** Set for a rating without company quality: marked with an "S" and a dashed line. */
@@ -16,20 +18,19 @@ interface RatingChipProps {
 export function RatingChip({
   label,
   value,
+  text = value === null ? DASH : formatScore(value),
   color,
   isSignsOnly = false,
   className,
 }: RatingChipProps) {
   const number =
-    value === null
-      ? `${label}: ${UNKNOWN}`
-      : `${label}: ${formatScore(value)} of 100`
-  const text = isSignsOnly ? `${number}, signs only` : number
+    value === null ? `${label}: ${UNKNOWN}` : `${label}: ${text} of 100`
+  const title = isSignsOnly ? `${number}, signs only` : number
   return (
     <span
       role="img"
-      aria-label={text}
-      title={text}
+      aria-label={title}
+      title={title}
       className={cn(
         "inline-flex h-5 min-w-8 items-center justify-center rounded-sm px-1.5 text-xs font-semibold tabular-nums",
         color === null
@@ -41,7 +42,7 @@ export function RatingChip({
       )}
       style={color === null ? undefined : { backgroundColor: color }}
     >
-      {value === null ? DASH : formatScore(value)}
+      {text}
       {isSignsOnly && <span className="text-[10px]">S</span>}
     </span>
   )

@@ -1,16 +1,17 @@
 /** What the backtest page shows, and its form in the URL. */
 
 import { BACKTEST } from "@/app/sections"
-import type { Backtest, Regime } from "@/api/types"
+import type { Backtest, Meta, Regime, Strategy } from "@/api/types"
 
 import { COLUMN_IDS, type ColumnId } from "./columns"
 
-export type Kind = "signals" | "groups" | "ratings"
+export type Kind = "signals" | "groups" | "ratings" | "plans"
 
 export const KINDS: { id: Kind; name: string }[] = [
   { id: "signals", name: "Signals" },
   { id: "groups", name: "Signal groups" },
   { id: "ratings", name: "Rating bands" },
+  { id: "plans", name: "Plans" },
 ]
 
 export interface BacktestView {
@@ -18,6 +19,8 @@ export interface BacktestView {
   /** In sessions. */
   horizon: number
   regime: Regime
+  /** Whose plan is shown; only for the plans. */
+  strategy: Strategy | null
   /** The column that the tables are sorted by; null for the usual order. */
   sortBy: ColumnId | null
   descending: boolean
@@ -29,6 +32,11 @@ export const ALL_DAYS: Regime = "all"
 /** The address of the rating bands for a horizon and all days. */
 export function ratingBandsLink(horizon: number): string {
   return `${BACKTEST.path}?show=${"ratings" satisfies Kind}&horizon=${horizon}`
+}
+
+/** The address of the test of the plan of a strategy. */
+export function planTestLink(strategy: Strategy): string {
+  return `${BACKTEST.path}?show=${"plans" satisfies Kind}&strategy=${strategy}`
 }
 
 /** The horizons to choose from: ratings also have those at which only they are checked. */
@@ -45,7 +53,8 @@ export function horizonsOf(
 
 export function viewFromUrl(
   params: URLSearchParams,
-  { definition, regimes }: Backtest
+  { definition, regimes }: Backtest,
+  { strategies }: Pick<Meta, "strategies">
 ): BacktestView {
   const horizon = Number(params.get("horizon"))
   const kind =
@@ -56,6 +65,10 @@ export function viewFromUrl(
       ? horizon
       : definition.default_horizon,
     regime: regimes.find(({ id }) => id === params.get("days"))?.id ?? ALL_DAYS,
+    strategy:
+      strategies.find(({ id }) => id === params.get("strategy"))?.id ??
+      strategies[0]?.id ??
+      null,
     sortBy: COLUMN_IDS.find((id) => id === params.get("sort")) ?? null,
     descending: params.get("dir") !== "asc",
   }
@@ -68,6 +81,10 @@ export function viewToUrl(
 ): URLSearchParams {
   const params = new URLSearchParams()
   if (view.kind !== DEFAULT_KIND) params.set("show", view.kind)
+  if (view.kind === "plans") {
+    if (view.strategy !== null) params.set("strategy", view.strategy)
+    return params
+  }
   if (view.horizon !== definition.default_horizon) {
     params.set("horizon", String(view.horizon))
   }

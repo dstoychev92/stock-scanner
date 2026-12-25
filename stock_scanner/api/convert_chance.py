@@ -26,6 +26,7 @@ from stock_scanner.api.schemas import (
     ChanceScoringOut,
     ChanceYearOut,
     DescribedName,
+    FigureTextOut,
     FitHorizonOut,
     FollowingReturnsOut,
     GroupReturnsOut,
@@ -73,6 +74,7 @@ from stock_scanner.chance.texts import (
     SPAN_NAMES,
     base_breakout_text,
     chance_text,
+    check_figure_texts,
     check_text,
     evidence_text,
     failed_texts,
@@ -83,7 +85,7 @@ from stock_scanner.chance.texts import (
 )
 from stock_scanner.config import Settings
 from stock_scanner.track_record.chances import ChanceHalf, ChanceScore, ChanceScoring
-from stock_scanner.track_record.texts import few_cases_text
+from stock_scanner.track_record.texts import FEW_CASES_MARK, few_cases_text
 
 
 def chance_info(settings: Settings) -> ChanceInfo:
@@ -113,6 +115,13 @@ def chance_info(settings: Settings) -> ChanceInfo:
             )
             for entry in feature_registry(settings).values()
         ],
+        figures=[
+            FigureTextOut(id=figure, name=name, description=description)
+            for figure, (name, description) in check_figure_texts(settings.chance).items()
+        ],
+        too_few_cases=DescribedName(
+            name=FEW_CASES_MARK, description=few_cases_text(settings.backtest.min_cases)
+        ),
         notes=CHANCE_NOTES,
     )
 
