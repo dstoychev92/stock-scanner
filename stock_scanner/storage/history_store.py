@@ -79,6 +79,14 @@ class HistoryStore:
         )
         return [_to_entry(row) for row in rows]
 
+    def chance_entries(self, track: Track) -> list[LogEntry]:
+        """Return all entries of a track that have a chance of gain, in the order of the log."""
+        rows = self._connection.execute(
+            "SELECT * FROM history_log WHERE track = ? AND chance_model_id IS NOT NULL ORDER BY id",
+            (track,),
+        )
+        return [_to_entry(row) for row in rows]
+
     def newest_entries(
         self, scan_date: date, source: LogSource, track: Track
     ) -> dict[str, LogEntry]:
@@ -185,7 +193,6 @@ def _entry_columns(entry: LogEntry) -> dict[str, object]:
 def _chance_columns(chance: LoggedChance) -> dict[str, object]:
     return {
         "chance_model_id": chance.model_id,
-        "chance_rating": chance.value,
         "chance_span": chance.span,
         "chance_horizons": _to_json([asdict(entry) for entry in chance.horizons]),
     }
@@ -276,7 +283,6 @@ def _to_chance(row: Row) -> LoggedChance:
     span = row["chance_span"]
     return LoggedChance(
         model_id=row["chance_model_id"],
-        value=row["chance_rating"],
         span=None if span is None else TimeSpan(span),
         horizons=tuple(HorizonChance(**entry) for entry in json.loads(row["chance_horizons"])),
     )

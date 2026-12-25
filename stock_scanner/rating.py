@@ -47,38 +47,8 @@ VARIANTS: dict[TimingVariant, VariantDescription] = {
     ),
 }
 
-# The buy rating that is shown first where only the two variants are compared.
+# The rating that a list of stocks is sorted by unless the user chooses the other one.
 DEFAULT_VARIANT = TimingVariant.ALL_GROUPS
-
-
-class ListOrder(StrEnum):
-    """The ratings that a list of stocks can be ranked by. Two of them are the `TimingVariant`s."""
-
-    CHANCE = "chance"
-    BEST_ENTRY = "best_entry"
-    ALL_GROUPS = "all_groups"
-
-
-CHANCE_NAME = "Chance of gain"
-CHANCE_TEXT = (
-    "How likely the price is higher at the end of the time span, in percent: how often it was so "
-    "for past days on which stocks had similar indicator values. It is a statistic of the past "
-    "and no promise."
-)
-
-# What the columns of a list are called. "Best entry" stays the name of the variant itself.
-LIST_RATINGS: dict[ListOrder, VariantDescription] = {
-    ListOrder.CHANCE: VariantDescription(CHANCE_NAME, CHANCE_TEXT),
-    ListOrder.BEST_ENTRY: VariantDescription(
-        "Good signs",
-        "The buy rating by Best entry: how many of the classic good signs a stock shows today. It "
-        "is no probability. " + VARIANTS[TimingVariant.BEST_ENTRY].description,
-    ),
-    ListOrder.ALL_GROUPS: VARIANTS[TimingVariant.ALL_GROUPS],
-}
-
-# The rating that a list of stocks is sorted by unless the user chooses another one.
-DEFAULT_ORDER = ListOrder.CHANCE
 
 # The groups that are alternative ways to enter, and the name of the best of them.
 ENTRY_GROUPS = (SignalGroup.BREAKOUT, SignalGroup.PULLBACK, SignalGroup.MOMENTUM)

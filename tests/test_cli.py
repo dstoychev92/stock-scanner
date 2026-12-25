@@ -230,8 +230,7 @@ def test_scan_run_and_show(capsys: pytest.CaptureFixture[str]) -> None:
     assert ALL_TIMING_ONLY_TEXT in output
     assert output.count("timing only  not known") == 3
     assert "All groups" in output
-    assert "Good signs" in output
-    assert "Sorted by Chance of gain. This scan has no chance of gain." in output
+    assert "Best entry" in output
     assert "change over 5 sessions" in output
     assert output.index("Alpha") < output.index("Beta") < output.index("Gamma")
     assert "Delta" not in output
@@ -264,13 +263,13 @@ def test_scan_show_sorts_by_either_rating(
     store.close()
 
     capsys.readouterr()
-    cli.main(["scan", "show", "--sort", "all_groups"])
+    cli.main(["scan", "show"])
     output = capsys.readouterr().out
-    assert "Sorted by All groups" in output
+    assert "Buy ratings, sorted by All groups" in output
     assert output.index("Alpha") < output.index("Beta")
     cli.main(["scan", "show", "--sort", "best_entry"])
     output = capsys.readouterr().out
-    assert "Sorted by Good signs" in output
+    assert "Buy ratings, sorted by Best entry" in output
     assert output.index("Beta") < output.index("Alpha") < output.index("Gamma")
 
 

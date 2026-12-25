@@ -20,8 +20,8 @@ from stock_scanner.chance.features import (
 from stock_scanner.chance.model import ChanceError, Scorecard, fit_scorecard, ridge_penalty
 from stock_scanner.config import Settings
 
-# Settings that say how a chance is shown or when a fit is due, not how it is estimated.
-_DISPLAY_SETTINGS = {"default_horizon", "refit_days", "min_edge_points", "color"}
+# Settings that say what is a time span or when a fit is due, not how it is estimated.
+_DISPLAY_SETTINGS = {"refit_days", "min_edge_points"}
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,12 @@ def is_due(model: ChanceModel | None, preset: str, settings: Settings, moment: d
     """Return whether a model has to be fitted: there is no usable one, or it is too old."""
     if model is None or not is_usable(model, preset, settings):
         return True
-    return moment - model.fitted_at >= timedelta(days=settings.chance.refit_days)
+    return moment >= next_fit(model, settings)
+
+
+def next_fit(model: ChanceModel, settings: Settings) -> datetime:
+    """Return from when on the next run fits a usable model again."""
+    return model.fitted_at + timedelta(days=settings.chance.refit_days)
 
 
 def has_enough_history(analysis: UniverseAnalysis, settings: Settings) -> bool:

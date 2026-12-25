@@ -22,7 +22,6 @@ def quick(settings: Settings) -> Settings:
         settings,
         "chance",
         horizons=[2, 5, 10, 20],
-        default_horizon=5,
         case_steps=[1, 2, 3, 4],
         min_training_sessions=60,
     )
@@ -59,7 +58,6 @@ def brief(settings: Settings) -> Settings:
         settings,
         "chance",
         horizons=[1, 2, 3, 5],
-        default_horizon=2,
         case_steps=[1, 1, 1, 1],
         min_training_sessions=20,
     )

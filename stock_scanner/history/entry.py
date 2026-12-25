@@ -56,13 +56,11 @@ class LoggedChance:
 
     Attributes:
         model_id: Id of the stored model.
-        value: The rating in percent.
         span: Its time span; None if the chance stood out at no horizon.
         horizons: The chances at every horizon.
     """
 
     model_id: int
-    value: float
     span: TimeSpan | None
     horizons: tuple[HorizonChance, ...]
 

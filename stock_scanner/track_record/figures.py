@@ -49,7 +49,7 @@ class ForecastFigures:
             they were neither too sure nor too careful.
         brier_score: Mean squared difference between the stated probability and 1 or 0, for
             came true or not. 0 is perfect; always saying 50% gives 0.25.
-        bands: The same by stated probability, every band from 50% on.
+        bands: The same by stated probability, every band from the lowest that can be stated.
         enough_cases: Whether the cases are enough to judge by.
     """
 
@@ -111,12 +111,23 @@ class AdjustedCase:
 
 
 def forecast_figures(
-    forecasts: Sequence[ScoredForecast], settings: TrackRecordSettings
+    forecasts: Sequence[ScoredForecast],
+    settings: TrackRecordSettings,
+    *,
+    lowest: int = MIN_PROBABILITY,
+    band_width: int | None = None,
 ) -> ForecastFigures:
-    """Return the figures of some scored forecasts."""
-    width = settings.band_width
+    """Return the figures of some scored forecasts.
+
+    Args:
+        forecasts: The forecasts.
+        settings: The number of cases that are enough, and the width of a band.
+        lowest: The lowest probability that can be stated: where the first band begins.
+        band_width: Points per band, if they are others than those of the settings.
+    """
+    width = settings.band_width if band_width is None else band_width
     bands = []
-    for lower in range(MIN_PROBABILITY, _HIGHEST, width):
+    for lower in range(lowest, _HIGHEST, width):
         upper = lower + width
         inside = [
             forecast.came_true

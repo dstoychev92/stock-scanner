@@ -54,7 +54,7 @@ from stock_scanner.history.entry import Track
 from stock_scanner.history.timeline import stock_history
 from stock_scanner.jobs import JobRunningError, PipelineJob
 from stock_scanner.market_calendar import MarketCalendar
-from stock_scanner.pipeline import company_key_problem
+from stock_scanner.pipeline import company_key_problem, score_chances
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore
@@ -152,9 +152,11 @@ def api_router(
         """Return the newest model of the chance of gain and its check on later years."""
         with closing(ChanceStore(settings.storage.app_db)) as store:
             model = store.newest()
-        if model is None:
-            raise HTTPException(404, NO_MODEL_TEXT)
-        return convert_chance.chance_response(model, settings, utc_now())
+            if model is None:
+                raise HTTPException(404, NO_MODEL_TEXT)
+            fits = store.models(model.preset)
+        scoring = score_chances(settings)
+        return convert_chance.chance_response(model, fits, scoring, settings, utc_now())
 
     @router.post("/scan/run", status_code=202, responses={409: {"model": ErrorResponse}})
     def run_scan(request: ScanRunRequest) -> ScanStatusResponse:

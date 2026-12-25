@@ -407,7 +407,6 @@ BEGIN SELECT RAISE(ABORT, 'the models are append-only'); END;
 ALTER TABLE scan_results ADD COLUMN chance TEXT;
 
 ALTER TABLE history_log ADD COLUMN chance_model_id INTEGER REFERENCES chance_models (id);
-ALTER TABLE history_log ADD COLUMN chance_rating REAL;
 ALTER TABLE history_log ADD COLUMN chance_span TEXT;
 ALTER TABLE history_log ADD COLUMN chance_horizons TEXT;
 """,

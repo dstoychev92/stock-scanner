@@ -4,6 +4,7 @@ Append-only, and the database refuses changes: a stored rating names the model i
 """
 
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from sqlite3 import Row
 
@@ -52,6 +53,18 @@ class ChanceStore:
                 {"preset": preset},
             ).fetchone()
         )
+
+    def models(self, preset: str) -> list[ChanceModel]:
+        """Return every model of a preset, the newest first: the history of the check."""
+        rows = self._connection.execute(
+            "SELECT id, document FROM chance_models WHERE preset = ? ORDER BY id DESC", (preset,)
+        )
+        return [_to_model(row) for row in rows]
+
+    def as_of_dates(self) -> dict[int, date]:
+        """Return by id the newest date that each model was fitted to."""
+        rows = self._connection.execute("SELECT id, as_of FROM chance_models")
+        return {row["id"]: date.fromisoformat(row["as_of"]) for row in rows}
 
     def model(self, model_id: int) -> ChanceModel | None:
         """Return a model by its id; None if there is none."""

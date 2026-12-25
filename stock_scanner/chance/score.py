@@ -1,7 +1,7 @@
 """The chance of gain of single stocks: from a fitted model to what is shown and stored.
 
 Chances are stated in percent with one decimal. Everything that follows from a chance, such as its
-distance from normal, the time span, the rank and the colour, comes from the stated number, so
+distance from normal and the time span, comes from the stated number, so
 that the numbers on a screen always fit together.
 """
 
@@ -16,9 +16,8 @@ from stock_scanner.chance.features import feature_registry, feature_values
 from stock_scanner.chance.fit import ChanceModel
 from stock_scanner.chance.horizons import TimeSpan
 from stock_scanner.chance.model import points_of, start_chance, stated_chances
-from stock_scanner.config import ChanceColorSettings, ChanceSettings, RatingColorSettings, Settings
+from stock_scanner.config import ChanceSettings, Settings
 from stock_scanner.numeric import plain_value, rounded
-from stock_scanner.rating import MAX_RATING, rating_color
 
 DECIMALS = 1
 
@@ -44,12 +43,10 @@ class HorizonChance:
 
 @dataclass(frozen=True)
 class StockChance:
-    """The rating "chance of gain" of a stock on a scan date.
+    """The chance of gain of a stock on a scan date: evidence, no rating.
 
     Attributes:
         model_id: The stored model that it comes from.
-        value: The rating: the chance at `horizon`, in percent.
-        horizon: The horizon of the time span; the default one if there is none.
         span: The horizon at which the chance is furthest above normal; None if it stands out
             at none.
         horizons: The chances at every horizon, the shortest first.
@@ -57,8 +54,6 @@ class StockChance:
     """
 
     model_id: int
-    value: float
-    horizon: int
     span: TimeSpan | None
     horizons: tuple[HorizonChance, ...]
     values: dict[str, float | None]
@@ -146,12 +141,9 @@ def rate_chances(
             for card, stated in zip(model.scorecards, chances, strict=True)
         )
         span = time_span(horizons, settings.min_edge_points)
-        shown = settings.default_horizon if span is None else dict(_by_span(horizons))[span].horizon
         values = zip(features.names, features.values[position], strict=True)
         result[ticker] = StockChance(
             model_id=_stored_id(model),
-            value=next(entry.chance for entry in horizons if entry.horizon == shown),
-            horizon=shown,
             span=span,
             horizons=horizons,
             values={name: plain_value(value) for name, value in values},
@@ -192,11 +184,6 @@ def chance_reasons(model: ChanceModel, chance: StockChance) -> tuple[ChanceReaso
         contributions.sort(key=lambda entry: -abs(entry.points))
         result.append(ChanceReasons(card.horizon, 100 * start_chance(card), tuple(contributions)))
     return tuple(result)
-
-
-def chance_color(chance: float, ends: ChanceColorSettings, colors: RatingColorSettings) -> str:
-    """Return the CSS colour of a chance on its own scale from red to green."""
-    return rating_color(MAX_RATING * (chance - ends.red) / (ends.green - ends.red), colors) or ""
 
 
 def _horizon_chance(horizon: int, stated: float, base: float, model: ChanceModel) -> HorizonChance:

@@ -453,19 +453,6 @@ class BacktestSettings(_Section):
         return self
 
 
-class ChanceColorSettings(_Section):
-    """The chances of gain at the red and the green end of the colour scale."""
-
-    red: float = Field(ge=0, le=100)
-    green: float = Field(ge=0, le=100)
-
-    @model_validator(mode="after")
-    def _red_is_lower(self) -> "ChanceColorSettings":
-        if self.red >= self.green:
-            raise ValueError("red must be below green")
-        return self
-
-
 class ChanceFeatureSettings(_Section):
     """Periods of the values that the chance of gain is estimated from."""
 
@@ -487,6 +474,7 @@ class ChanceCheckSettings(_Section):
     """The check of the chance of gain on later years."""
 
     min_good_years: float = Field(gt=0, le=1)
+    min_within_day_auc_margin: float = Field(ge=0, lt=0.5)
     tail_share: float = Field(gt=0, le=0.5)
     band_width: int = Field(ge=1, le=100)
 
@@ -507,7 +495,6 @@ class ChanceSettings(_Section):
     """The chance of gain."""
 
     horizons: list[Annotated[int, Field(ge=1)]] = Field(min_length=4, max_length=4)
-    default_horizon: int
     case_steps: list[Annotated[int, Field(ge=1)]]
     ranges: int = Field(ge=2)
     typical_effect: float = Field(gt=0)
@@ -515,7 +502,6 @@ class ChanceSettings(_Section):
     min_training_sessions: int = Field(ge=1)
     refit_days: int = Field(ge=1)
     min_edge_points: float = Field(ge=0)
-    color: ChanceColorSettings
     features: ChanceFeatureSettings
     check: ChanceCheckSettings
     base_breakout: BaseBreakoutSettings
@@ -524,8 +510,6 @@ class ChanceSettings(_Section):
     def _horizons_fit_together(self) -> "ChanceSettings":
         if self.horizons != sorted(set(self.horizons)):
             raise ValueError("horizons must be increasing")
-        if self.default_horizon not in self.horizons:
-            raise ValueError(f"default_horizon {self.default_horizon} is not one of the horizons")
         if len(self.case_steps) != len(self.horizons):
             raise ValueError("case_steps needs one number per horizon")
         return self
@@ -688,6 +672,7 @@ class CliSettings(_Section):
     scan_top: int = Field(ge=1)
     company_progress_step: int = Field(ge=1)
     company_news: int = Field(ge=0)
+    chance_reasons: int = Field(ge=0)
 
 
 class Settings(_Section):

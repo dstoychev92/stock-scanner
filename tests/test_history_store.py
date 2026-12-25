@@ -179,7 +179,7 @@ def test_a_database_of_version_9_keeps_its_log(path: Path) -> None:
         assert (entry.source, entry.close, entry.check) == (LogSource.DAILY_RUN, 10.0, None)
     with closing(sqlite3.connect(path)) as connection:
         row = connection.execute("SELECT * FROM history_log").fetchone()
-        assert row == (*before, *[None] * 6)
+        assert row == (*before, *[None] * 5)
         assert connection.execute("SELECT COUNT(*) FROM checks").fetchone() == (0,)
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             connection.execute("UPDATE history_log SET check_parts = 'x'")

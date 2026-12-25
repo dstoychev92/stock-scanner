@@ -16,11 +16,13 @@ from stock_scanner.chance.base_breakout import (
 from stock_scanner.chance.cases import ChanceCases, forward_returns, stock_days, training_cases
 from stock_scanner.chance.check import (
     Criterion,
+    Judgement,
     area_under_curve,
     calibration_bands,
     check_horizon,
     failed_criteria,
     judge,
+    mean_within_day_auc,
 )
 from stock_scanner.chance.fit import (
     ChanceError,
@@ -275,16 +277,90 @@ def test_calibration_bands() -> None:
     assert bands[1].gain_share == 0.5
 
 
+def judged(chances: list[float], gained: list[bool], rows: list[int] | None = None) -> Judgement:
+    """Judge chances of one day, or of the given days, against a reference of 50%."""
+    returns = [1.0 if gain else -1.0 for gain in gained]
+    days = [0] * len(chances) if rows is None else rows
+    return judge(np.array(chances), np.full(len(chances), 0.5), make_cases(returns, rows=days), 0.1)
+
+
+def test_area_within_a_day_by_hand() -> None:
+    chances = np.array([0.6, 0.4, 0.5, 0.9, 0.2, 0.8, 0.7])
+    gained = np.array([1, 0, 1, 0, 1, 1, 1], dtype=bool)
+    days = np.array([1, 1, 1, 2, 2, 2, 3])
+    # Day 1: both pairs right. Day 2: both wrong. Day 3 has only a gain.
+    assert mean_within_day_auc(chances, gained, days) == pytest.approx(0.5)
+    shuffled = np.array([5, 0, 6, 3, 1, 4, 2])
+    assert mean_within_day_auc(chances[shuffled], gained[shuffled], days[shuffled]) == 0.5
+    assert mean_within_day_auc(chances[-1:], gained[-1:], days[-1:]) is None
+
+
 def test_the_rule_for_confirmed(settings: Settings) -> None:
     config = tune(settings, "chance.check", min_good_years=0.66).chance
-    good = judge(np.array([0.4, 0.6]), np.full(2, 0.5), make_cases([-1.0, 1.0]), 0.1)
-    bad = judge(np.array([0.6, 0.4]), np.full(2, 0.5), make_cases([-1.0, 1.0]), 0.1)
+    good, bad = judged([0.4, 0.6], [False, True]), judged([0.6, 0.4], [False, True])
     assert good.is_skilled
     assert not bad.is_skilled
-    yearly = (Criterion.YEARLY_SKILL, Criterion.YEARLY_SEPARATION)
+    assert (good.within_day_auc, bad.within_day_auc) == (1.0, 0.0)
+    yearly = (Criterion.YEARLY_SKILL, Criterion.YEARLY_SEPARATION, Criterion.YEARLY_RANKING)
     assert failed_criteria(good, [good, good, bad], config) == ()  # Two of three are enough.
     assert failed_criteria(good, [good, bad], config) == yearly
-    assert failed_criteria(bad, [good, good, bad], config) == (Criterion.POOLED_SKILL,)
+    assert failed_criteria(bad, [good, good, bad], config) == (
+        Criterion.POOLED_SKILL,
+        Criterion.POOLED_RANKING,
+    )
+
+
+@pytest.mark.parametrize(
+    ("pooled", "expected"),
+    [
+        (0.5101, ()),
+        (0.51, (Criterion.POOLED_RANKING,)),  # It must be above the limit.
+        (0.4, (Criterion.POOLED_RANKING,)),
+        (None, (Criterion.POOLED_RANKING,)),
+    ],
+)
+def test_the_margin_of_the_ranking_within_a_day(
+    settings: Settings, pooled: float | None, expected: tuple[Criterion, ...]
+) -> None:
+    config = tune(settings, "chance.check", min_within_day_auc_margin=0.01).chance
+    good = judged([0.4, 0.6], [False, True])
+    assert failed_criteria(replace(good, within_day_auc=pooled), [good], config) == expected
+
+
+def test_a_year_is_ranked_above_a_half_without_the_margin(settings: Settings) -> None:
+    good = judged([0.4, 0.6], [False, True])
+    just, not_quite = replace(good, within_day_auc=0.5001), replace(good, within_day_auc=0.5)
+    config = settings.chance
+    assert failed_criteria(good, [just, just, not_quite], config) == ()
+    assert failed_criteria(good, [just, not_quite], config) == (Criterion.YEARLY_RANKING,)
+
+
+def test_knowing_only_good_and_bad_days_confirms_nothing(settings: Settings) -> None:
+    """Outcomes dealt out at random among the stocks of each day must never be confirmed."""
+    config = tune(settings, "chance", min_training_sessions=200).chance
+    dates = pd.bdate_range("2016-01-01", "2020-12-31")
+    random = np.random.default_rng(4)
+    stocks = 40
+    rows = np.repeat(np.arange(len(dates)), stocks)
+    good_day = random.random(len(dates)) < 0.5
+    # A feature of the day, which tells how many gains there are, and one of the stock.
+    values = np.column_stack([good_day[rows], random.normal(size=len(rows))])
+    gained = random.random(len(rows)) < np.where(good_day[rows], 0.65, 0.4)
+    columns = np.tile(np.arange(stocks), len(dates))
+    cases = ChanceCases(values, np.where(gained, 1.0, -1.0), rows, columns)
+
+    def fit(training: ChanceCases) -> Scorecard:
+        return fit_scorecard(
+            ["day", "stock"], [True, False], training.values, training.gained, 5, 5, 0.01
+        )
+
+    result = check_horizon(cases, 5, 1, dates, fit, config)
+    assert [entry.year for entry in result.years] == [2017, 2018, 2019, 2020]
+    assert result.pooled.skill > 0.05
+    assert result.skilled_years == result.separated_years == 4
+    assert result.pooled.within_day_auc == pytest.approx(0.5, abs=0.01)
+    assert Criterion.POOLED_RANKING in result.failed
+    assert not result.confirmed
 
 
 # The whole model

@@ -29,27 +29,9 @@ export const META: Meta = {
     { id: "best_entry", name: "Best entry", description: "The best." },
   ],
   default_variant: "all_groups",
-  list_ratings: [
-    {
-      id: "chance",
-      name: "Chance of gain",
-      description: "How likely the price is higher at the end.",
-    },
-    {
-      id: "best_entry",
-      name: "Good signs",
-      description: "How many good signs there are.",
-    },
-    {
-      id: "all_groups",
-      name: "All groups",
-      description: "Rewards broad agreement.",
-    },
-  ],
-  default_order: "chance",
   chance: {
     name: "Chance of gain",
-    description: "How likely the price is higher at the end.",
+    description: "A statistic kept as evidence, not a rating.",
     span: {
       name: "Time span",
       description: "Where the chance stands out most.",

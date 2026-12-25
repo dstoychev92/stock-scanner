@@ -1432,6 +1432,10 @@
             "type": "integer",
             "title": "Separated Years"
           },
+          "ranked_years": {
+            "type": "integer",
+            "title": "Ranked Years"
+          },
           "pooled": {
             "anyOf": [
               {
@@ -1470,6 +1474,7 @@
           "separate_periods",
           "skilled_years",
           "separated_years",
+          "ranked_years",
           "pooled",
           "years",
           "bands"
@@ -1560,6 +1565,98 @@
         "title": "ChanceFeatureInfo",
         "description": "A value that the chance of gain is estimated from.\n\n`percent` values are fractions, `flag` is 1 for yes and 0 for no."
       },
+      "ChanceFitOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "fitted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fitted At"
+          },
+          "fitted_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Fitted To"
+          },
+          "horizons": {
+            "items": {
+              "$ref": "#/components/schemas/FitHorizonOut"
+            },
+            "type": "array",
+            "title": "Horizons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "fitted_at",
+          "fitted_to",
+          "horizons"
+        ],
+        "title": "ChanceFitOut",
+        "description": "A stored model and how its check came out."
+      },
+      "ChanceFitsOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChanceFitOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "items"
+        ],
+        "title": "ChanceFitsOut",
+        "description": "The check at every fit, the newest first."
+      },
+      "ChanceHalfOut": {
+        "properties": {
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "gain_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Share"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cases",
+          "gain_share",
+          "enough_cases"
+        ],
+        "title": "ChanceHalfOut",
+        "description": "What happened after the higher or the lower logged chances."
+      },
       "ChanceInfo": {
         "properties": {
           "name": {
@@ -1632,7 +1729,7 @@
           "notes"
         ],
         "title": "ChanceInfo",
-        "description": "The fixed texts of the chance of gain.\n\n`span` names the column of the time span and `no_span` a chance that stands out at none.\n`confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display\nof the check, and to the explanation of a chance."
+        "description": "The fixed texts of the chance of gain.\n\n`description` says that it is evidence and no rating: it belongs beside every chance.\n`span` names the time span and `no_span` a chance that stands out at none.\n`confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display\nof the check, and to the explanation of a chance."
       },
       "ChanceJudgementOut": {
         "properties": {
@@ -1675,6 +1772,17 @@
             ],
             "title": "Auc"
           },
+          "within_day_auc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Day Auc"
+          },
           "top_share": {
             "type": "number",
             "title": "Top Share"
@@ -1706,6 +1814,7 @@
           "reference_brier",
           "skill",
           "auc",
+          "within_day_auc",
           "top_share",
           "bottom_share",
           "lowest_chance",
@@ -1713,18 +1822,10 @@
           "highest_chance"
         ],
         "title": "ChanceJudgementOut",
-        "description": "How stated chances did. Chances and shares are fractions.\n\n`brier` is the mean squared error, `reference_brier` that of always stating the normal chance,\nand `skill` by which share the first is smaller. `auc` is 0.5 for a chance that ranks no better\nthan drawing lots. `top_share` and `bottom_share` are the shares of gains among the highest and\nthe lowest chances. 90% of the chances lie from `lowest_chance` to `highest_chance`."
+        "description": "How stated chances did. Chances and shares are fractions.\n\n`brier` is the mean squared error, `reference_brier` that of always stating the normal chance,\nand `skill` by which share the first is smaller. `auc` is 0.5 for a chance that ranks no better\nthan drawing lots. `top_share` and `bottom_share` are the shares of gains among the highest and\nthe lowest chances. 90% of the chances lie from `lowest_chance` to `highest_chance`.\n`within_day_auc` is the mean of the `auc` among the stocks of each day."
       },
       "ChanceOut": {
         "properties": {
-          "value": {
-            "type": "number",
-            "title": "Value"
-          },
-          "color": {
-            "type": "string",
-            "title": "Color"
-          },
           "span": {
             "anyOf": [
               {
@@ -1739,10 +1840,6 @@
             "type": "string",
             "title": "Span Name"
           },
-          "horizon": {
-            "type": "integer",
-            "title": "Horizon"
-          },
           "horizons": {
             "items": {
               "$ref": "#/components/schemas/HorizonChanceOut"
@@ -1753,15 +1850,12 @@
         },
         "type": "object",
         "required": [
-          "value",
-          "color",
           "span",
           "span_name",
-          "horizon",
           "horizons"
         ],
         "title": "ChanceOut",
-        "description": "The rating \"chance of gain\" of a stock.\n\n`value` is the chance at `horizon`, in percent, and `color` its own scale. `span` is the time\nspan at which the chance is furthest above normal; null if it stands out at none."
+        "description": "The chance of gain of a stock: evidence, no rating. See `MetaResponse.chance`.\n\n`span` is the time span at which the model puts the chance furthest above normal; null if it\nstands out at none."
       },
       "ChanceReasonsOut": {
         "properties": {
@@ -1806,20 +1900,24 @@
       },
       "ChanceResponse": {
         "properties": {
+          "evidence": {
+            "type": "string",
+            "title": "Evidence"
+          },
           "fitted_at": {
             "type": "string",
             "format": "date-time",
             "title": "Fitted At"
           },
-          "as_of": {
-            "type": "string",
-            "format": "date",
-            "title": "As Of"
-          },
           "first_date": {
             "type": "string",
             "format": "date",
             "title": "First Date"
+          },
+          "fitted_to": {
+            "type": "string",
+            "format": "date",
+            "title": "Fitted To"
           },
           "preset": {
             "type": "string",
@@ -1832,6 +1930,15 @@
           "refit_due": {
             "type": "boolean",
             "title": "Refit Due"
+          },
+          "next_fit_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Next Fit At"
+          },
+          "next_fit": {
+            "type": "string",
+            "title": "Next Fit"
           },
           "notes": {
             "items": {
@@ -1847,24 +1954,149 @@
             "type": "array",
             "title": "Horizons"
           },
+          "fits": {
+            "$ref": "#/components/schemas/ChanceFitsOut"
+          },
+          "scoring": {
+            "$ref": "#/components/schemas/ChanceScoringOut"
+          },
           "base_breakouts": {
             "$ref": "#/components/schemas/BaseBreakoutsOut"
           }
         },
         "type": "object",
         "required": [
+          "evidence",
           "fitted_at",
-          "as_of",
           "first_date",
+          "fitted_to",
           "preset",
           "in_use",
           "refit_due",
+          "next_fit_at",
+          "next_fit",
           "notes",
           "horizons",
+          "fits",
+          "scoring",
           "base_breakouts"
         ],
         "title": "ChanceResponse",
-        "description": "The newest model of the chance of gain and its check on later years.\n\n`in_use` is false if it was made with other settings. `notes` belong to every display."
+        "description": "The newest model of the chance of gain and its check on later years.\n\n`evidence` says that the chance is no rating and what the check confirms. `first_date` and\n`fitted_to` are the first and the last day of the prices it was fitted to. `in_use` is false\nif it was made with other settings. From `next_fit_at` on a scan run fits it again, and\n`next_fit` says so. `notes` belong to every display."
+      },
+      "ChanceScoreOut": {
+        "properties": {
+          "span": {
+            "$ref": "#/components/schemas/TimeSpan"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "horizon": {
+            "type": "integer",
+            "title": "Horizon"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/OutlookCountsOut"
+          },
+          "chances": {
+            "$ref": "#/components/schemas/ForecastFiguresOut"
+          },
+          "normal": {
+            "$ref": "#/components/schemas/ForecastFiguresOut"
+          },
+          "upper": {
+            "$ref": "#/components/schemas/ChanceHalfOut"
+          },
+          "lower": {
+            "$ref": "#/components/schemas/ChanceHalfOut"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MissingFiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "span",
+          "name",
+          "horizon",
+          "counts",
+          "chances",
+          "normal",
+          "upper",
+          "lower",
+          "missing"
+        ],
+        "title": "ChanceScoreOut",
+        "description": "How good the logged chances of one time span were.\n\n`normal` are the figures of always stating the normal chance, on the same cases. `missing` is\nset if nothing is scored."
+      },
+      "ChanceScoringOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "halves": {
+            "type": "string",
+            "title": "Halves"
+          },
+          "too_few_cases": {
+            "type": "string",
+            "title": "Too Few Cases"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/OutlookCountsOut"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MissingFiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "horizons": {
+            "items": {
+              "$ref": "#/components/schemas/ChanceScoreOut"
+            },
+            "type": "array",
+            "title": "Horizons"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "halves",
+          "too_few_cases",
+          "counts",
+          "missing",
+          "horizons",
+          "notes"
+        ],
+        "title": "ChanceScoringOut",
+        "description": "The logged chances against what happened. `notes` belong to every display.\n\n`halves` explains `upper` and `lower`, `too_few_cases` marks figures with `enough_cases`\nfalse. `missing` says when the first result can exist while nothing is scored."
       },
       "ChanceYearOut": {
         "properties": {
@@ -3480,6 +3712,53 @@
         "title": "FigureUnit",
         "description": "What the number of a figure means."
       },
+      "FitHorizonOut": {
+        "properties": {
+          "span": {
+            "$ref": "#/components/schemas/TimeSpan"
+          },
+          "horizon": {
+            "type": "integer",
+            "title": "Horizon"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed"
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill"
+          },
+          "within_day_auc": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Day Auc"
+          }
+        },
+        "type": "object",
+        "required": [
+          "span",
+          "horizon",
+          "confirmed",
+          "skill",
+          "within_day_auc"
+        ],
+        "title": "FitHorizonOut",
+        "description": "How the check of one time span came out at a fit; null figures without a test year."
+      },
       "FlagInfo": {
         "properties": {
           "name": {
@@ -4084,39 +4363,6 @@
         "title": "LevelsOut",
         "description": "The price levels known on the last bar."
       },
-      "ListOrder": {
-        "type": "string",
-        "enum": [
-          "chance",
-          "best_entry",
-          "all_groups"
-        ],
-        "title": "ListOrder",
-        "description": "The ratings that a list of stocks can be ranked by. Two of them are the `TimingVariant`s."
-      },
-      "ListRatingInfo": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "id": {
-            "$ref": "#/components/schemas/ListOrder"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "description",
-          "id"
-        ],
-        "title": "ListRatingInfo",
-        "description": "A rating that a list of stocks shows as a column and can be sorted by."
-      },
       "LogSource": {
         "type": "string",
         "enum": [
@@ -4447,16 +4693,6 @@
           "default_variant": {
             "$ref": "#/components/schemas/TimingVariant"
           },
-          "list_ratings": {
-            "items": {
-              "$ref": "#/components/schemas/ListRatingInfo"
-            },
-            "type": "array",
-            "title": "List Ratings"
-          },
-          "default_order": {
-            "$ref": "#/components/schemas/ListOrder"
-          },
           "chance": {
             "$ref": "#/components/schemas/ChanceInfo"
           },
@@ -4562,8 +4798,6 @@
           "disclaimer",
           "variants",
           "default_variant",
-          "list_ratings",
-          "default_order",
           "chance",
           "buy_rating",
           "quality",
@@ -4586,7 +4820,7 @@
           "chart_ranges"
         ],
         "title": "MetaResponse",
-        "description": "Names and descriptions for everything the other endpoints refer to by id.\n\n`variants` are the two buy ratings, and `default_variant` is the one to show first where only\nthey are compared. `list_ratings` are the columns of a list of stocks, with the chance of\ngain, and `default_order` is the one that `ScanResponse.rows` are sorted by."
+        "description": "Names and descriptions for everything the other endpoints refer to by id."
       },
       "MissingFiguresOut": {
         "properties": {
@@ -5676,27 +5910,6 @@
           "ratings": {
             "$ref": "#/components/schemas/RatingsOut"
           },
-          "chance": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChanceOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "chance_rank": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Chance Rank"
-          },
           "group_scores": {
             "additionalProperties": {
               "anyOf": [
@@ -5801,8 +6014,6 @@
           "sector",
           "close",
           "ratings",
-          "chance",
-          "chance_rank",
           "group_scores",
           "signals",
           "details",
@@ -5814,7 +6025,7 @@
           "explanation"
         ],
         "title": "ScanRowOut",
-        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each timing rating, then its active signals. `quality` is null without\nusable company figures, `earnings` in scans stored before it was recorded.\n`timing_only_reason` is a sentence for stocks without a quality rating, else null.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for. `chance` and `chance_rank` are null without a model, and in scans stored before it\nwas recorded."
+        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nits band in each timing rating, then its active signals. `quality` is null without\nusable company figures, `earnings` in scans stored before it was recorded.\n`timing_only_reason` is a sentence for stocks without a quality rating, else null.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for."
       },
       "ScanRunOut": {
         "properties": {
@@ -6235,6 +6446,34 @@
             "format": "date",
             "title": "Scan Date"
           },
+          "evidence": {
+            "type": "string",
+            "title": "Evidence"
+          },
+          "fitted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fitted At"
+          },
+          "fitted_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fitted To"
+          },
           "chance": {
             "anyOf": [
               {
@@ -6268,12 +6507,15 @@
         "required": [
           "ticker",
           "scan_date",
+          "evidence",
+          "fitted_at",
+          "fitted_to",
           "chance",
           "empty",
           "reasons"
         ],
         "title": "StockChanceResponse",
-        "description": "The chance of gain of a stock in a scan. Without one, `empty` says why."
+        "description": "The chance of gain of a stock in a scan. Without one, `empty` says why.\n\n`evidence` says that it is no rating and what the check confirms; it belongs beside every\nchance. `fitted_at` and `fitted_to` are when its model was fitted and the newest date of the\nprices it was fitted to; null without a chance."
       },
       "StockHistoryResponse": {
         "properties": {

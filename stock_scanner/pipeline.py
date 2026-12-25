@@ -39,6 +39,7 @@ from stock_scanner.explain.report import ExplainReport
 from stock_scanner.explain.run import explain_stocks
 from stock_scanner.explain.selection import ModelFactory, SelectedModel
 from stock_scanner.explain.texts import explain_notice, no_model_key_text
+from stock_scanner.history.entry import Track
 from stock_scanner.history.fill import FillReport, awaited_outcomes, fill_outcomes
 from stock_scanner.history.outcomes import DueOutcome
 from stock_scanner.history.record import LogReport, log_scan
@@ -63,6 +64,7 @@ from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.profile_store import ProfileStore
+from stock_scanner.track_record.chances import ChanceScoring, chance_scoring
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 
 logger = logging.getLogger(__name__)
@@ -92,7 +94,7 @@ PHASE_NAMES: dict[JobPhase, str] = {
     JobPhase.SCANNING: "Rating all stocks",
     JobPhase.ENRICHING: "Downloading earnings dates and news",
     JobPhase.BACKTESTING: "Testing past signals",
-    JobPhase.FITTING_CHANCE: "Estimating the chance of gain",
+    JobPhase.FITTING_CHANCE: "Fitting and checking the model of the chance",
     JobPhase.REFRESHING_FIGURES: "Downloading company figures",
     JobPhase.RATING_AGAIN: "Rating again with the new figures",
     JobPhase.FILLING_OUTCOMES: "Filling in what happened since",
@@ -583,6 +585,21 @@ def fit_chance(
         ChanceError: If the history is too short.
     """
     return store_model(settings, fit_model(_analyse(settings, preset, directory), settings, now()))
+
+
+def score_chances(settings: Settings) -> ChanceScoring:
+    """Compare the chances of gain in the history log with what happened since."""
+    with (
+        closing(HistoryStore(settings.storage.app_db)) as store,
+        closing(ChanceStore(settings.storage.app_db)) as models,
+    ):
+        return chance_scoring(
+            store.chance_entries(Track.MAIN),
+            store.outcomes(),
+            models.as_of_dates(),
+            settings,
+            MarketCalendar(settings.market),
+        )
 
 
 def study_weights(

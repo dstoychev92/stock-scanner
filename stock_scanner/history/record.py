@@ -249,7 +249,7 @@ def rated_entry(
         explanation=explanation,
         chance=None
         if chance is None
-        else LoggedChance(chance.model_id, chance.value, chance.span, chance.horizons),
+        else LoggedChance(chance.model_id, chance.span, chance.horizons),
         **values,
     )
 

@@ -45,23 +45,38 @@ from stock_scanner.backtest.weight_study import (
 from stock_scanner.chance.base_breakout import FollowingReturns
 from stock_scanner.chance.check import HorizonCheck
 from stock_scanner.chance.check import Judgement as ChanceJudgement
-from stock_scanner.chance.fit import ChanceModel, is_due, is_usable
+from stock_scanner.chance.features import FeatureUnit, feature_registry
+from stock_scanner.chance.fit import ChanceModel
 from stock_scanner.chance.horizons import TimeSpan
 from stock_scanner.chance.model import ChanceError
-from stock_scanner.chance.score import StockChance, chances_by_span
+from stock_scanner.chance.score import Contribution, StockChance, chance_reasons, chances_by_span
 from stock_scanner.chance.texts import (
     BASE_BREAKOUT_TITLE,
     BASE_NAME,
+    CHANCE_NAME,
     CHANCE_NOTES,
+    CONTRIBUTIONS_NAME,
+    EVIDENCE_NOTE,
+    FITS_TITLE,
+    HALVES_TEXT,
+    LOGGED_CHANCES_NAME,
+    LOWER_HALF_NAME,
     NO_MODEL_TEXT,
     NO_SPAN_NAME,
-    SPAN_COLUMN_NAME,
+    SCORING_TEXT,
+    SCORING_TITLE,
+    SPAN_FIELD_NAME,
     SPAN_NAMES,
+    UPPER_HALF_NAME,
     base_breakout_text,
+    chance_text,
     check_text,
     confirmation_name,
+    evidence_text,
     failed_texts,
+    next_fit_text,
     no_chance_text,
+    scoring_notes,
 )
 from stock_scanner.chance.texts import GROUP_NAMES as BREAKOUT_GROUP_NAMES
 from stock_scanner.check.result import CheckResult, CheckState, StockCheck
@@ -154,6 +169,7 @@ from stock_scanner.pipeline import (
     preset_tickers,
     record_history,
     run_pipeline,
+    score_chances,
     study_weights,
     update_price_cache,
 )
@@ -162,14 +178,7 @@ from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport
 from stock_scanner.quality import CompanyQuality, FigureScore
-from stock_scanner.rating import (
-    CHANCE_NAME,
-    DEFAULT_ORDER,
-    LIST_RATINGS,
-    VARIANTS,
-    ListOrder,
-    TimingVariant,
-)
+from stock_scanner.rating import DEFAULT_VARIANT, VARIANTS, TimingVariant
 from stock_scanner.scan import (
     NextEarnings,
     ScanResult,
@@ -190,6 +199,7 @@ from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.model_costs import DayTotal
 from stock_scanner.storage.profile_store import ProfileStore, StoredProfile
 from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, BUY_RATING_NAME, EARNINGS_FLAG, QUALITY_NAME
+from stock_scanner.track_record.chances import ChanceScoring
 from stock_scanner.track_record.figures import ForecastFigures
 from stock_scanner.track_record.outlooks import NotCounted
 from stock_scanner.track_record.record import AdjustmentRecord, TrackRecord, track_record
@@ -211,6 +221,7 @@ from stock_scanner.track_record.texts import (
     horizon_name,
     late_count_text,
     late_text,
+    missing_figures,
     model_name,
 )
 from stock_scanner.universe import UNIVERSE_DIR, find_member, preset_members, unique_tickers
@@ -276,9 +287,9 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     stored.add_argument("--top", type=int, default=settings.cli.scan_top, help="stocks to list")
     stored.add_argument(
         "--sort",
-        type=ListOrder,
-        choices=list(ListOrder),
-        default=DEFAULT_ORDER,
+        type=TimingVariant,
+        choices=list(TimingVariant),
+        default=DEFAULT_VARIANT,
         help="the rating to sort by",
     )
     stored.add_argument(
@@ -318,12 +329,19 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     weights.add_argument("--preset", choices=sorted(settings.universe.presets))
     weights.set_defaults(command=_backtest_weights)
 
-    chance = groups.add_parser("chance", help="the chance of gain: its model and its check")
+    chance = groups.add_parser(
+        "chance", help="the chance of gain, evidence and no rating: its model and its check"
+    )
     chances = chance.add_subparsers(required=True)
     fit = chances.add_parser("fit", help="fit and check it on the cached prices and store it")
     fit.add_argument("--preset", choices=sorted(settings.universe.presets))
     fit.set_defaults(command=_chance_fit)
-    checked = chances.add_parser("show", help="show how good it was on later years")
+    checked = chances.add_parser(
+        "show", help="show how good it was on later years, or the figures of some stocks"
+    )
+    checked.add_argument(
+        "--tickers", help="the chances of these stocks in the latest scan instead: A,B,C"
+    )
     checked.add_argument(
         "--horizon",
         type=int,
@@ -619,7 +637,7 @@ class _PipelinePrinter(PipelineObserver):
         print(f"Stocks: {counts.members}, rated: {counts.eligible}, excluded: {counts.excluded}")
         for reason, count in counts.excluded_by_reason.items():
             print(f"  {reason:<13} {count:>5}")
-        _print_scan_table(scan, DEFAULT_ORDER, self._settings.cli.scan_top)
+        _print_scan_table(scan, DEFAULT_VARIANT, self._settings.cli.scan_top)
         print()
 
     def backtest_stored(self, run_id: int) -> None:
@@ -659,19 +677,10 @@ def _print_scan_header(result: ScanResult) -> None:
         )
 
 
-def _print_scan_table(result: ScanResult, sort: ListOrder, top: int) -> None:
-    names = f"{CHANCE_NAME:>14}  {SPAN_COLUMN_NAME:<9}  {'Normal':>6}  "
-    names += "  ".join(f"{LIST_RATINGS[ListOrder(variant)].name:>14}" for variant in TimingVariant)
+def _print_scan_table(result: ScanResult, sort: TimingVariant, top: int) -> None:
+    names = "  ".join(f"{VARIANTS[variant].name:>14}" for variant in TimingVariant)
     names += f"  {QUALITY_NAME:<11}  {'Next earnings':<24}"
-    print(f"\nSorted by {LIST_RATINGS[sort].name}.", end=" ")
-    if all(row.chance is None for row in result.rows):
-        print("This scan has no chance of gain.", end=" ")
-    else:
-        print(
-            "A * marks a chance that the check on later years does not confirm; "
-            f"{BASE_NAME.lower()}: that of any stock over the same time.",
-            end=" ",
-        )
+    print(f"\nBuy ratings, sorted by {VARIANTS[sort].name}.", end=" ")
     print(
         f"In brackets: change over {result.change_sessions} sessions, number of company figures, "
         "sessions until the report."
@@ -682,23 +691,13 @@ def _print_scan_table(result: ScanResult, sort: ListOrder, top: int) -> None:
     for row in shown:
         ratings = "  ".join(f"{_rating_text(row.ratings[v]):>14}" for v in TimingVariant)
         print(
-            f"{ranks.get(row.ticker, '-'):>4}  {row.ticker:<7} {row.name[:28]:<28} "
-            f"{row.sector[:24]:<24} {rounded(row.close, 2):>10,.2f}  {_chance_cells(row.chance)}  "
-            f"{ratings}  {_quality_text(row):<11}  {_earnings_text(row.earnings):<24}  "
-            f"{' '.join(row.signals)}"
+            f"{ranks[row.ticker]:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
+            f"{rounded(row.close, 2):>10,.2f}  {ratings}  {_quality_text(row):<11}  "
+            f"{_earnings_text(row.earnings):<24}  {' '.join(row.signals)}"
         )
     for row in shown:
         if row.timing_only_reason is not None:
             print(f"{row.ticker} is timing only: {row.timing_only_reason}")
-
-
-def _chance_cells(chance: StockChance | None) -> str:
-    if chance is None:
-        return f"{'-':>14}  {'-':<9}  {'-':>6}"
-    shown = next(entry for entry in chance.horizons if entry.horizon == chance.horizon)
-    span = NO_SPAN_NAME if chance.span is None else SPAN_NAMES[chance.span]
-    value = f"{chance.value:.1f}%{' ' if shown.confirmed else '*'}"
-    return f"{value:>14}  {span:<9}  {shown.base:>5.1f}%"
 
 
 def _rating_text(rating: StockRating) -> str:
@@ -1046,6 +1045,7 @@ def _chance_fit(settings: Settings, options: argparse.Namespace) -> int:
     _print_chance_model(model, settings)
     for check in model.checks:
         print(check_text(check, settings.chance))
+    print(evidence_text(model))
     print("Run 'chance show' for the whole check.")
     return 0
 
@@ -1060,9 +1060,7 @@ def _newest_model(settings: Settings) -> ChanceModel | None:
 
 def _print_chance_model(model: ChanceModel, settings: Settings) -> None:
     print(f"Fitted on {model.fitted_at:%Y-%m-%d %H:%M} UTC for preset {model.preset}.")
-    print(f"Past days from {model.first_date} to {model.as_of}.")
-    if not is_usable(model, model.preset, settings):
-        print(no_chance_text(model, model.preset, settings))
+    print(f"Prices from {model.first_date} to {model.as_of}.")
 
 
 def _chance_status(settings: Settings, options: argparse.Namespace) -> int:
@@ -1071,11 +1069,8 @@ def _chance_status(settings: Settings, options: argparse.Namespace) -> int:
         return 1
     _print_chance_model(model, settings)
     moment = utc_now()
-    due = is_due(model, model.preset, settings, moment)
-    print(
-        f"Age: {(moment - model.fitted_at).days} days; fitted again after "
-        f"{settings.chance.refit_days} days. Due now: {'yes' if due else 'no'}."
-    )
+    print(f"Age: {(moment - model.fitted_at).days} days. {next_fit_text(model, settings, moment)}")
+    print(evidence_text(model))
     rows = {
         f"{SPAN_NAMES[span]} ({check.horizon} sessions)": [
             f"{rounded(100 * model.scorecard(check.horizon).base, 1):.1f}%",
@@ -1089,19 +1084,164 @@ def _chance_status(settings: Settings, options: argparse.Namespace) -> int:
 
 
 def _chance_show(settings: Settings, options: argparse.Namespace) -> int:
+    if options.tickers is not None:
+        return _chance_of_stocks(settings, options)
     model = _newest_model(settings)
     if model is None:
         return 1
     _print_chance_model(model, settings)
+    print(next_fit_text(model, settings, utc_now()))
+    print(evidence_text(model))
     for span, check in zip(TimeSpan, model.checks, strict=True):
         if options.horizon in (None, check.horizon):
             print(f"\n=== {SPAN_NAMES[span]}: {check.horizon} sessions ===")
             _print_chance_check(check, settings)
+    _print_fits(settings, model.preset, options.horizon)
+    _print_chance_scoring(score_chances(settings), options.horizon, settings)
     _print_base_breakouts(model, options.horizon, settings)
     print()
     for note in [*CHANCE_NOTES, PAST_NOTE]:
         print(f"NOTE: {note}")
     return 0
+
+
+def _chance_of_stocks(settings: Settings, options: argparse.Namespace) -> int:
+    path = settings.storage.app_db
+    with closing(AppStore(path)) as scans, closing(ChanceStore(path)) as models:
+        run = scans.find_run()
+        if run is None:
+            print("No stored scan. Run 'scan run'.")
+            return 1
+        print(f"Scan date: {run.scan_date} (preset {run.preset})")
+        for ticker in unique_tickers(options.tickers.split(",")):
+            chance = scans.stock_chance(run.id, ticker)
+            print(f"\n=== {ticker} ===")
+            if chance is None:
+                if scans.is_rated(run.id, ticker):
+                    print(no_chance_text(models.newest(run.preset), run.preset, settings))
+                else:
+                    print("Not rated in the latest scan.")
+                continue
+            _print_stock_chance(models.model(chance.model_id), chance, options.horizon, settings)
+    return 0
+
+
+def _print_stock_chance(
+    model: ChanceModel, chance: StockChance, horizon: int | None, settings: Settings
+) -> None:
+    print(evidence_text(model))
+    _print_chance_model(model, settings)
+    span = NO_SPAN_NAME if chance.span is None else SPAN_NAMES[chance.span]
+    print(f"{SPAN_FIELD_NAME} as the model sees it: {span.lower()}")
+    registry = feature_registry(settings)
+    reasons = {entry.horizon: entry for entry in chance_reasons(model, chance)}
+    for name, entry in chances_by_span(chance).items():
+        if horizon not in (None, entry.horizon):
+            continue
+        print(
+            f"\n{SPAN_NAMES[name]}, {entry.horizon} sessions: {entry.chance:.1f}%, "
+            f"{BASE_NAME.lower()} {entry.base:.1f}% ({entry.edge:+.1f}), "
+            f"{confirmation_name(confirmed=entry.confirmed).lower()}"
+        )
+        print(chance_text(name, entry, model.check(entry.horizon)))
+        shown = reasons[entry.horizon].contributions[: settings.cli.chance_reasons]
+        print(f"{CONTRIBUTIONS_NAME}, the {len(shown)} largest, in points:")
+        for reason in shown:
+            feature = registry.get(reason.feature)
+            label = reason.feature if feature is None else feature.name
+            unit = FeatureUnit.NUMBER if feature is None else feature.unit
+            print(f"  {rounded(reason.points, 2):+.2f}  {label}: {_feature_value(reason, unit)}")
+
+
+def _feature_value(reason: Contribution, unit: FeatureUnit) -> str:
+    if reason.value is None:
+        return "unknown"
+    match unit:
+        case FeatureUnit.PERCENT:
+            return _percent(reason.value, sign="+")
+        case FeatureUnit.FLAG:
+            return "yes" if reason.value else "no"
+        case FeatureUnit.SESSIONS:
+            return f"{reason.value:.0f}"
+        case _:
+            return f"{rounded(reason.value, 2):.2f}"
+
+
+def _print_fits(settings: Settings, preset: str, horizon: int | None) -> None:
+    """Print how the check came out at every stored fit, the newest first."""
+    with closing(ChanceStore(settings.storage.app_db)) as store:
+        models = store.models(preset)
+    print(f"\n=== {FITS_TITLE} ===")
+    rows = {}
+    for model in models:
+        for check in model.checks:
+            if horizon not in (None, check.horizon):
+                continue
+            pooled = check.pooled
+            rows[f"Model {model.id}, {check.horizon} sessions"] = [
+                f"{model.fitted_at:%Y-%m-%d}",
+                f"{model.as_of}",
+                confirmation_name(confirmed=check.confirmed),
+                "-" if pooled is None else _percent(pooled.skill, sign="+"),
+                "-" if pooled is None else _area(pooled.within_day_auc),
+            ]
+    _print_table(["Fitted on", "Prices to", "Check", "Skill", "AUC in a day"], rows)
+
+
+def _print_chance_scoring(scoring: ChanceScoring, horizon: int | None, settings: Settings) -> None:
+    print(f"\n=== {SCORING_TITLE} ===")
+    print(SCORING_TEXT)
+    missing = missing_figures(scoring.counts, LOGGED_CHANCES_NAME, settings.backtest.horizons)
+    if missing is not None:
+        due = "" if missing.due is None else f" {missing.due_text} {missing.due}."
+        print(f"{missing.text}{due}")
+    scores = [entry for entry in scoring.horizons if horizon in (None, entry.horizon)]
+    for score in scores:
+        print(f"{horizon_name(score.horizon)}: {counts_text(score.counts)}")
+    if known := [entry for entry in scores if entry.counts.scored]:
+        print(HALVES_TEXT)
+        headings = ["Cases", "Gains", "Mean stated", "Brier", "Brier normal"]
+        _print_table(
+            [*headings, UPPER_HALF_NAME, LOWER_HALF_NAME, ""],
+            {
+                horizon_name(entry.horizon): [
+                    str(entry.chances.cases),
+                    _percent(entry.chances.true_share),
+                    _percent(entry.chances.mean_probability),
+                    _brier(entry.chances.brier_score),
+                    _brier(entry.normal.brier_score),
+                    *(
+                        _percent(half.gain_share) + ("" if half.enough_cases else "?")
+                        for half in (entry.upper, entry.lower)
+                    ),
+                    _few(entry.chances.enough_cases, scoring.min_cases),
+                ]
+                for entry in known
+            },
+        )
+        print("Stated chance against what happened")
+        _print_table(
+            ["Cases", "Closed higher", ""],
+            {
+                f"{horizon_name(entry.horizon)}, {band_name(band)}": [
+                    str(band.cases),
+                    _percent(band.true_share),
+                    _few(band.enough_cases, scoring.min_cases),
+                ]
+                for entry in known
+                for band in entry.chances.bands
+            },
+        )
+    for note in scoring_notes(scoring):
+        print(f"NOTE: {note}")
+
+
+def _brier(score: float | None) -> str:
+    return "-" if score is None else f"{rounded(score, 5):.5f}"
+
+
+def _area(area: float | None) -> str:
+    return "-" if area is None else f"{rounded(area, 3):.3f}"
 
 
 def _print_chance_check(check: HorizonCheck, settings: Settings) -> None:
@@ -1112,7 +1252,7 @@ def _print_chance_check(check: HorizonCheck, settings: Settings) -> None:
         return
     tail = f"{rounded(100 * settings.chance.check.tail_share):.0f}%"
     headings = ["Cases", "Days", "Gains", "Reference", "Brier", "Brier ref.", "Skill", "AUC"]
-    headings += [f"Top {tail}", f"Low {tail}", "Chances 5/50/95"]
+    headings += ["AUC in a day", f"Top {tail}", f"Low {tail}", "Chances 5/50/95"]
     rows = {
         str(entry.year): _judgement_cells(entry.judgement, _percent(entry.reference))
         for entry in check.years
@@ -1136,10 +1276,11 @@ def _judgement_cells(judgement: ChanceJudgement, reference: str) -> list[str]:
         f"{judgement.sessions:,}",
         _percent(judgement.gain_share),
         reference,
-        f"{rounded(judgement.brier, 5):.5f}",
-        f"{rounded(judgement.reference_brier, 5):.5f}",
+        _brier(judgement.brier),
+        _brier(judgement.reference_brier),
         _percent(judgement.skill, sign="+"),
-        "-" if judgement.auc is None else f"{rounded(judgement.auc, 3):.3f}",
+        _area(judgement.auc),
+        _area(judgement.within_day_auc),
         _percent(judgement.top_share),
         _percent(judgement.bottom_share),
         " / ".join(f"{rounded(100 * chance, 1):.1f}" for chance in judgement.spread),
@@ -1670,6 +1811,7 @@ def _print_check(result: CheckResult, settings: Settings) -> None:
                 f"{rounded(rating.buy, 1):.1f}{' (timing only)' if rating.timing_only else ''}"
             )
         if check.rated.chance is not None:
+            print(EVIDENCE_NOTE)
             for span, entry in chances_by_span(check.rated.chance).items():
                 print(
                     f"{CHANCE_NAME}, {SPAN_NAMES[span].lower()} ({entry.horizon} sessions): "

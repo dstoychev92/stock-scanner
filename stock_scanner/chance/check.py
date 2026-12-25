@@ -20,6 +20,8 @@ from stock_scanner.config import ChanceSettings
 from stock_scanner.numeric import without_rounding_errors
 
 SPREAD_PERCENTILES = (5, 50, 95)
+# The area under the ROC curve of drawing lots.
+_LOTS = 0.5
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,9 @@ class Judgement:
         top_share: Share of gains among the cases with the highest chances.
         bottom_share: That among those with the lowest.
         spread: The 5th, 50th and 95th percentile of the stated chances.
+        within_day_auc: The mean over the days of the AUC among the stocks of each day: whether
+            the chances tell stocks apart, and not only good times from bad ones. None if no day
+            has both gains and losses, and in checks made before it was computed.
     """
 
     cases: int
@@ -50,6 +55,7 @@ class Judgement:
     top_share: float
     bottom_share: float
     spread: tuple[float, float, float]
+    within_day_auc: float | None = None
 
     @property
     def skill(self) -> float:
@@ -65,6 +71,12 @@ class Judgement:
     def is_separated(self) -> bool:
         """Whether the highest chances came true more often than the lowest."""
         return bool(without_rounding_errors(self.top_share - self.bottom_share) > 0)
+
+    def ranks_within_a_day(self, margin: float = 0.0) -> bool:
+        """Return whether stocks of the same day are ranked better than by drawing lots."""
+        if self.within_day_auc is None:
+            return False
+        return bool(without_rounding_errors(self.within_day_auc - _LOTS - margin) > 0)
 
 
 @dataclass(frozen=True)
@@ -101,6 +113,8 @@ class Criterion(StrEnum):
     POOLED_SKILL = "pooled_skill"
     YEARLY_SKILL = "yearly_skill"
     YEARLY_SEPARATION = "yearly_separation"
+    POOLED_RANKING = "pooled_ranking"
+    YEARLY_RANKING = "yearly_ranking"
 
 
 @dataclass(frozen=True)
@@ -137,6 +151,11 @@ class HorizonCheck:
     def separated_years(self) -> int:
         """Number of years in which the highest chances came true more often than the lowest."""
         return sum(entry.judgement.is_separated for entry in self.years)
+
+    @property
+    def ranked_years(self) -> int:
+        """Number of years in which stocks of a day were ranked better than by drawing lots."""
+        return sum(entry.judgement.ranks_within_a_day() for entry in self.years)
 
 
 def check_horizon(
@@ -224,6 +243,7 @@ def judge(
         top_share=float(gained[chances >= highest].mean()),
         bottom_share=float(gained[chances <= lowest].mean()),
         spread=tuple(np.percentile(chances, SPREAD_PERCENTILES).tolist()),
+        within_day_auc=mean_within_day_auc(chances, gained, cases.rows),
     )
 
 
@@ -241,6 +261,26 @@ def area_under_curve(chances: np.ndarray, gained: np.ndarray) -> float | None:
     mean_rank = np.cumsum(sizes) - (sizes - 1) / 2
     ranks = float(mean_rank[group][gained].sum())
     return (ranks - gains * (gains + 1) / 2) / (gains * losses)
+
+
+def mean_within_day_auc(chances: np.ndarray, gained: np.ndarray, days: np.ndarray) -> float | None:
+    """Return the mean of the area under the ROC curve among the cases of each day.
+
+    Every day counts the same. A day without both gains and losses has none and is left out.
+
+    Args:
+        chances: The stated chance of each case.
+        gained: Whether each case was a gain.
+        days: The day of each case.
+    """
+    order = np.argsort(days, kind="stable")
+    borders = np.flatnonzero(np.diff(days[order])) + 1
+    areas = [
+        area
+        for cases in np.split(order, borders)
+        if (area := area_under_curve(chances[cases], gained[cases])) is not None
+    ]
+    return float(np.mean(areas)) if areas else None
 
 
 def calibration_bands(
@@ -273,12 +313,16 @@ def failed_criteria(
     Args:
         pooled: The judgement of all test years together.
         years: That of each test year; at least one.
-        settings: Holds the share of the years that is needed.
+        settings: Holds the share of the years and the margin that are needed.
     """
     needed = settings.check.min_good_years
+    margin = settings.check.min_within_day_auc_margin
+    ranked = [year.ranks_within_a_day() for year in years]
     fulfilled = {
         Criterion.POOLED_SKILL: pooled.is_skilled,
         Criterion.YEARLY_SKILL: np.mean([year.is_skilled for year in years]) >= needed,
         Criterion.YEARLY_SEPARATION: np.mean([year.is_separated for year in years]) >= needed,
+        Criterion.POOLED_RANKING: pooled.ranks_within_a_day(margin),
+        Criterion.YEARLY_RANKING: np.mean(ranked) >= needed,
     }
     return tuple(criterion for criterion, fulfils in fulfilled.items() if not fulfils)

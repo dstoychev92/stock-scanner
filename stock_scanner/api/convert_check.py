@@ -87,7 +87,7 @@ def _rated(stock: CheckedStock, settings: Settings) -> CheckedStockOut:
     level = stock.invalidation
     return CheckedStockOut(
         ratings=CheckRatingsOut(**ratings),
-        chance=chance_out(stock.chance, settings),
+        chance=chance_out(stock.chance),
         signals=stock.signals,
         invalidation=None if level is None else level_response(level.price, level.name),
         quality=None
