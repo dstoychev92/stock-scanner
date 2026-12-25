@@ -1,6 +1,7 @@
 """Opens SQLite files and brings their tables up to date. Used by every store."""
 
 import sqlite3
+import threading
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,6 +9,9 @@ from pathlib import Path
 # How long a write waits for that of another connection before it fails. Every write is short, but
 # a check on demand and the download of company profiles write side by side.
 _BUSY_TIMEOUT_SECONDS = 5.0
+# The first requests of the web app arrive together. Without the lock two of them would read the
+# same old version and both run the steps after it.
+_MIGRATION_LOCK = threading.Lock()
 
 
 class DatabaseVersionError(Exception):
@@ -30,7 +34,8 @@ def open_database(path: Path, migrations: Sequence[str]) -> sqlite3.Connection:
     connection = sqlite3.connect(path, timeout=_BUSY_TIMEOUT_SECONDS)
     connection.row_factory = sqlite3.Row
     try:
-        _migrate(connection, path, migrations)
+        with _MIGRATION_LOCK:
+            _migrate(connection, path, migrations)
         connection.execute("PRAGMA journal_mode = WAL")
     except Exception:
         connection.close()

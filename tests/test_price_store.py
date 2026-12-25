@@ -1,4 +1,6 @@
 import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
@@ -8,6 +10,7 @@ import pytest
 
 from stock_scanner.prices import store as store_module
 from stock_scanner.prices.store import PriceStore, PriceStoreVersionError
+from stock_scanner.storage.sqlite import open_database
 from tests.helpers import make_bars
 
 START = date(2014, 6, 12)
@@ -104,6 +107,24 @@ def test_migrations_run_once_and_in_order(tmp_path: Path, monkeypatch: pytest.Mo
     PriceStore(path).close()
     PriceStore(path).close()
     assert schema_version(path) == len(added)
+
+
+def test_an_old_file_opened_by_several_threads_is_migrated_once(tmp_path: Path) -> None:
+    # As when the first page of the web app sends its requests together after an update.
+    steps = ["CREATE TABLE a (x);", *(f"ALTER TABLE a ADD COLUMN c{n};" for n in range(20))]
+    for round_number in range(20):
+        path = tmp_path / f"{round_number}.sqlite"
+        open_database(path, steps[:1]).close()
+        start = threading.Barrier(8)
+
+        def open_together(path: Path = path, start: threading.Barrier = start) -> None:
+            start.wait()
+            open_database(path, steps).close()
+
+        with ThreadPoolExecutor(8) as pool:
+            for opened in [pool.submit(open_together) for _ in range(8)]:
+                opened.result()
+        assert schema_version(path) == len(steps)
 
 
 def test_failed_migration_changes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
