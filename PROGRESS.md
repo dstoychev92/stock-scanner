@@ -16,13 +16,15 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
-| 8c | Chance of gain: a rating that is a probability, with its time span (added by the user on 2026-12-24) | In progress (started 2026-12-25) |
+| 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; then three strategy ratings with a plan of how to act and its test, and the screens | In progress: the model is merged; the strategy ratings, the plans and the screens are open |
 | 9 | Portfolio | Paused before it was started; its answers are recorded below |
 | 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 8c in two pull requests: the model, its check on later years
-and the scan (engine and API), then the screens. After the user's approval of
-8c: stage 9 (portfolio), then stage 9b (alerts).
+Next step: the rest of stage 8c: the three strategy ratings that replace "All
+groups" and "Best entry", the plan of how to act per strategy with its test on
+past prices, then the screens (expandable rows, the plan, the evidence about
+the chance model). After the user's approval of 8c: stage 9 (portfolio), then
+stage 9b (alerts).
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -250,6 +252,36 @@ What the check of the chance model showed, and what the user decided (2026-12-25
   main row of the table shows the strategy that fits the stock best and its
   rating; the row can be expanded to show all three. These replace the two
   ratings "All groups" and "Best entry".
+
+Asked for by the user on 2026-12-25, after the result of the check:
+
+- "Each strategy row should have a button that will give you more info on how to
+  act - buy/sell price suggestions, stop-loss, etc., which should be in relation
+  to the respective strategy." The levels come from fixed rules in code, never
+  from the AI model (the brief forbids it a price target). The user chose that
+  every plan comes with a test of how the same rules did on the past prices.
+
+Stage 8c, the chance model as merged (2026-12-25):
+
+- `chance fit` on the real database: 67 s; no horizon confirmed (pooled skill
+  -0.11%, -0.08%, -0.11%, -0.09%; AUC among the stocks of a day 0.497, 0.493,
+  0.488, 0.469). `scan run --no-update --no-company` took 56 s without a refit.
+- The rule for "confirmed" was made stricter before anything passed: the stocks of
+  one day must be ranked better than by drawing lots (within-day AUC above 0.51
+  pooled and above 0.5 in two thirds of the test years). With outcomes shuffled
+  within each day the earlier rule had confirmed pure noise once in 12 tries.
+- Every refit repeats the check on mostly the same years. A single later
+  "confirmed" is weak evidence; it should hold over several fits and agree with
+  the logged chances scored against outcomes before anybody relies on it. The
+  code does not enforce that.
+- "Train itself" means: each refit learns from all prices cached by then. The
+  scored log only judges the model.
+- Known: on a day with a refit `scan run` stores the scan twice. A check on
+  demand that reuses its stored text logs no new entry, so no chance either. The
+  log holds outcomes for 5, 20 and 60 sessions only, so the chance for 252
+  sessions is logged but not scored. Peak memory of a fit is about 4.6 GB.
+- The database is at version 12 (models, the chance per scan row and per log
+  entry). Backup before it: `data/backups/app-before-stage-8c.sqlite`.
 
 Design decisions taken by the lead:
 
