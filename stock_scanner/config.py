@@ -1,7 +1,6 @@
 """Typed application settings, loaded from TOML files."""
 
 import tomllib
-from datetime import date
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
@@ -14,6 +13,9 @@ from pydantic import (
     ValidationInfo,
     model_validator,
 )
+
+from stock_scanner.signals.definitions import SIGNALS
+from stock_scanner.strategies import STRATEGIES, Strategy
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULTS_FILE = Path("config/defaults.toml")
@@ -225,25 +227,6 @@ class SignalSettings(_Section):
         return self
 
 
-class GroupWeights(_Section):
-    """Weights of the signal groups; `entry` is the best of three groups in "Best entry"."""
-
-    trend: float = Field(ge=0)
-    breakout: float = Field(ge=0)
-    pullback: float = Field(ge=0)
-    momentum: float = Field(ge=0)
-    volume: float = Field(ge=0)
-    relative_strength: float = Field(ge=0)
-    entry: float = Field(ge=0)
-
-    @model_validator(mode="after")
-    def _some_weight_in_both_ratings(self) -> "GroupWeights":
-        shared = self.trend + self.volume + self.relative_strength
-        if not (shared + self.entry and shared + self.breakout + self.pullback + self.momentum):
-            raise ValueError("both timing ratings need at least one weight above zero")
-        return self
-
-
 class RatingColorSettings(_Section):
     """The colour scale of ratings, in HSL."""
 
@@ -253,12 +236,91 @@ class RatingColorSettings(_Section):
 
 
 class RatingSettings(_Section):
-    """How signals and fundamentals become a buy rating."""
+    """What all ratings have in common."""
 
-    timing_weight: float = Field(gt=0)
-    quality_weight: float = Field(ge=0)
-    group_weights: GroupWeights
     color: RatingColorSettings
+
+
+class ComponentMode(StrEnum):
+    """How the signals of a component become its score from 0 to 100."""
+
+    ANY = "any"
+    SHARE = "share"
+
+
+class ComponentSettings(_Section):
+    """One part of a strategy rating: some signals, and how much they count.
+
+    With the mode `any` the score is 100 as soon as one of the signals is active, with `share` it
+    is the share of the signals that are active.
+    """
+
+    weight: float = Field(ge=0)
+    mode: ComponentMode
+    signals: list[str] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _known_signals(self) -> "ComponentSettings":
+        unknown = [signal for signal in self.signals if signal not in SIGNALS]
+        if unknown:
+            raise ValueError(f"unknown signals {unknown}; known: {list(SIGNALS)}")
+        if len(set(self.signals)) < len(self.signals):
+            raise ValueError("a signal counts only once in a component")
+        return self
+
+
+class StrategySettings(_Section):
+    """How one strategy is rated, and the horizons at which the backtest checks the rating."""
+
+    quality_weight: float = Field(ge=0, le=1)
+    check_horizons: list[Annotated[int, Field(ge=1)]] = Field(min_length=1)
+    components: dict[str, ComponentSettings] = Field(min_length=1)
+
+    @property
+    def weights(self) -> dict[str, float]:
+        """The weights of the components by their id."""
+        return {name: component.weight for name, component in self.components.items()}
+
+    @model_validator(mode="after")
+    def _some_weight(self) -> "StrategySettings":
+        if not any(self.weights.values()):
+            raise ValueError("at least one component must have a weight above zero")
+        return self
+
+    @model_validator(mode="after")
+    def _horizons_increase(self) -> "StrategySettings":
+        if self.check_horizons != sorted(set(self.check_horizons)):
+            raise ValueError("check_horizons must be increasing")
+        return self
+
+
+class StrategiesSettings(_Section):
+    """The strategy ratings, and from which rating on a strategy fits a stock."""
+
+    min_rating: float = Field(ge=0, le=100)
+    short_term: StrategySettings
+    medium_term: StrategySettings
+    long_term: StrategySettings
+
+    def of(self, strategy: Strategy) -> StrategySettings:
+        """Return the settings of one strategy."""
+        return getattr(self, strategy)
+
+    @property
+    def check_horizons(self) -> dict[Strategy, tuple[int, ...]]:
+        """The horizons at which the backtest checks each rating."""
+        return {strategy: tuple(self.of(strategy).check_horizons) for strategy in Strategy}
+
+    @model_validator(mode="after")
+    def _components_have_names(self) -> "StrategiesSettings":
+        for strategy, description in STRATEGIES.items():
+            unknown = set(self.of(strategy).components) - set(description.components)
+            if unknown:
+                raise ValueError(
+                    f"unknown components of {strategy}: {sorted(unknown)}; "
+                    f"known: {list(description.components)}"
+                )
+        return self
 
 
 class QualityWeights(_Section):
@@ -416,14 +478,6 @@ class ScanSettings(_Section):
     earnings_sessions: int = Field(ge=1)
 
 
-class WeightStudySettings(_Section):
-    """The test of other group weights on years that they were not fitted to."""
-
-    split_date: date
-    long_horizon: int
-    walk_forward_first_year: int = Field(ge=2)
-
-
 class BacktestSettings(_Section):
     """The statistics of past signals and ratings."""
 
@@ -433,7 +487,6 @@ class BacktestSettings(_Section):
     min_cases: int = Field(ge=1)
     market_threshold: float = Field(ge=0, le=100)
     validation_threshold: float = Field(gt=0, le=1)
-    weight_study: WeightStudySettings
 
     @model_validator(mode="after")
     def _horizons_increase(self) -> "BacktestSettings":
@@ -441,9 +494,6 @@ class BacktestSettings(_Section):
             raise ValueError("horizons must be increasing")
         if self.default_horizon not in self.horizons:
             raise ValueError(f"default_horizon {self.default_horizon} is not one of the horizons")
-        long_horizon = self.weight_study.long_horizon
-        if long_horizon not in self.horizons or long_horizon <= self.default_horizon:
-            raise ValueError("long_horizon must be one of the horizons above default_horizon")
         return self
 
     @model_validator(mode="after")
@@ -683,6 +733,7 @@ class Settings(_Section):
     prices: PriceSettings
     signals: SignalSettings
     rating: RatingSettings
+    strategies: StrategiesSettings
     quality: QualitySettings
     company: CompanySettings
     market_conditions: MarketConditionSettings

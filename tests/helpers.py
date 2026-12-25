@@ -132,7 +132,9 @@ def price_path(first: float, *legs: tuple[float, int]) -> list[float]:
 def tune(settings: Settings, section: str, **values: object) -> Settings:
     """Return a copy of the settings with values changed in a section such as `signals.trend`."""
 
-    def change(model: BaseModel, path: list[str]) -> BaseModel:
+    def change(model: BaseModel | dict[str, BaseModel], path: list[str]) -> object:
+        if isinstance(model, dict):
+            return {**model, path[0]: change(model[path[0]], path[1:])}
         if not path:
             return model.model_copy(update=values)
         child = change(getattr(model, path[0]), path[1:])

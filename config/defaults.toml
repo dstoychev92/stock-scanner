@@ -147,25 +147,45 @@ benchmark_sessions = 63      # R1: 3-month return, compared with the benchmark
 
 # Buy rating = timing and quality, combined with these weights. Only their ratio matters,
 # here and in the other weight tables.
-[rating]
-timing_weight = 0.6
-quality_weight = 0.4         # without fundamentals the rating is the timing rating alone
-
-# "All groups" uses the six signal groups. "Best entry" uses trend, volume, relative
-# strength and entry, which is the best of breakout, pullback and momentum.
-[rating.group_weights]
-trend = 1.0
-breakout = 1.0
-pullback = 1.0
-momentum = 1.0
-volume = 1.0
-relative_strength = 1.0
-entry = 1.0
-
 [rating.color]               # hue 0 is red, 60 yellow, 120 green
 hue_per_point = 1.2          # degrees of hue per rating point
 saturation_percent = 70
 lightness_percent = 58
+
+# The strategy ratings. Each is a checklist of good signs for one kind of trade, from 0 to 100:
+# the weighted average of its components, mixed with the quality rating of the company by
+# "quality_weight". Mode "any": 100 as soon as one of the signals is active. Mode "share": the
+# share of the signals that are active. Only the ratio of the weights matters; 0 switches a
+# component off. The names of strategies and components: stock_scanner/strategies.py.
+# These definitions were fixed before their backtest was seen. Do not tune them on it: the check
+# would mean nothing.
+[strategies]
+min_rating = 50.0            # a stock whose highest rating is lower has no fitting strategy
+
+[strategies.short_term]
+quality_weight = 0.0
+check_horizons = [5]         # sessions after which the backtest checks the rating
+[strategies.short_term.components]
+entry_trigger = { weight = 2.0, mode = "any", signals = ["P2", "M1", "M2", "M3"] }
+uptrend = { weight = 1.0, mode = "any", signals = ["T1"] }
+volume = { weight = 1.0, mode = "any", signals = ["V1", "V2"] }
+
+[strategies.medium_term]
+quality_weight = 0.2
+check_horizons = [20, 60]
+[strategies.medium_term.components]
+uptrend = { weight = 2.0, mode = "share", signals = ["T1", "T3"] }
+entry = { weight = 2.0, mode = "any", signals = ["B1", "B2", "B3", "P1", "T2"] }
+relative_strength = { weight = 1.0, mode = "any", signals = ["R1"] }
+volume = { weight = 1.0, mode = "share", signals = ["V1", "V2"] }
+
+[strategies.long_term]
+quality_weight = 0.5
+check_horizons = [60, 252]
+[strategies.long_term.components]
+long_trend = { weight = 2.0, mode = "share", signals = ["T4", "T1"] }
+relative_strength = { weight = 1.0, mode = "any", signals = ["R1"] }
+accumulation = { weight = 1.0, mode = "share", signals = ["V1", "V2"] }
 
 # The quality rating: every company figure becomes a score from 0 to 100, its rank among
 # the other companies. Names and meaning of the figures: stock_scanner/company/figures.py.
@@ -201,7 +221,7 @@ stored_years = 10            # fiscal years kept in every stored series
 stored_quarters = 8          # quarters kept in every stored series
 
 [company.enrich]
-top = 20                     # stocks of each of the two ratings
+top = 20                     # stocks of each of the three strategy ratings
 calendar_days = 14           # look-ahead of the earnings calendar of the whole market
 earnings_days = 120          # look-ahead for the next earnings date of a top stock
 news_days = 30               # how far back the news of a top stock goes
@@ -281,13 +301,6 @@ band_width = 10              # rating points per band; must divide 100
 min_cases = 30               # figures based on fewer cases are not shown
 market_threshold = 50.0      # days with market conditions from here on count as good ones
 validation_threshold = 0.5   # rank correlation from which higher rating bands "did better"
-
-# The test of other group weights ("backtest weights"). They are fitted at the default
-# horizon on cases that end before the split date, and judged on cases from that date on.
-[backtest.weight_study]
-split_date = 2023-01-01
-long_horizon = 60            # the result must hold at this horizon too; one of the above
-walk_forward_first_year = 5  # the first year that is judged, counted from the first year of data
 
 # The chance of gain: how likely the close some sessions later is above today's close, estimated
 # by one scorecard per horizon that is fitted on past stock-days. All of this was fixed before
