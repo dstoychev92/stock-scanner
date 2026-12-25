@@ -108,6 +108,8 @@ class ScanRow:
         no_quality_reason: Why there is no quality rating, as a sentence; None if there is one,
             and before `rate_scan`.
         chance: The chance of gain, which is evidence and no rating; None if there was no model.
+        warnings: Ids of the active warning signs, which change no rating; None in scans stored
+            before there were any.
     """
 
     ticker: str
@@ -123,6 +125,7 @@ class ScanRow:
     earnings: NextEarnings | None = None
     no_quality_reason: str | None = None
     chance: StockChance | None = None
+    warnings: list[str] | None = None
 
     @property
     def signs_only(self) -> bool:
@@ -260,6 +263,7 @@ def rate_stocks(
     }
     scores = pd.DataFrame({str(group): frame.loc[day] for group, frame in groups.items()})
     active = pd.DataFrame({signal: frame.loc[day] for signal, frame in signals.active.items()})
+    warnings = pd.DataFrame({sign: frame.loc[day] for sign, frame in signals.warnings.items()})
     eligible = signals.eligible.loc[day]
 
     rows, excluded = [], []
@@ -284,6 +288,7 @@ def rate_stocks(
                     group_scores=_plain(scores.loc[ticker]),
                     signals=[signal for signal, on in active.loc[ticker].items() if on],
                     details=_plain(details),
+                    warnings=[sign for sign, on in warnings.loc[ticker].items() if on],
                 )
             )
             continue

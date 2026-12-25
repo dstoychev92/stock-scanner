@@ -456,6 +456,11 @@ WHEN EXISTS (
 )
 BEGIN SELECT RAISE(ABORT, 'the tests of the plans are append-only'); END;
 """,
+    # The active warning signs. Rows stored before this step have none, which means "not known".
+    """
+ALTER TABLE scan_results ADD COLUMN warnings TEXT;
+ALTER TABLE history_log ADD COLUMN warnings TEXT;
+""",
 ]
 
 
@@ -759,6 +764,7 @@ def _row_columns(row: ScanRow) -> dict[str, object]:
         "timing_only_reason": row.no_quality_reason,
         "earnings": None if row.earnings is None else _to_json(asdict(row.earnings)),
         "chance": None if row.chance is None else _to_json(asdict(row.chance)),
+        "warnings": None if row.warnings is None else _to_json(row.warnings),
     }
 
 
@@ -826,6 +832,7 @@ def _to_scan_row(row: sqlite3.Row, *, with_chance: bool) -> ScanRow:
         no_quality_reason=row["timing_only_reason"],
         earnings=None if row["earnings"] is None else _to_earnings(json.loads(row["earnings"])),
         chance=_to_chance(json.loads(row["chance"])) if with_chance and row["chance"] else None,
+        warnings=None if row["warnings"] is None else json.loads(row["warnings"]),
     )
 
 

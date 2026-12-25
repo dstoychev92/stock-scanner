@@ -109,6 +109,7 @@ class CheckedStock(Record):
         earnings_soon: The flag `EARN`.
         chance: The chance of gain; None if there is no model, and in checks stored before it
             existed.
+        warnings: Ids of the active warning signs; None in checks stored before there were any.
     """
 
     ratings: dict[str, CheckedRating]
@@ -125,6 +126,7 @@ class CheckedStock(Record):
     earnings_sessions: int | None
     earnings_soon: bool
     chance: StockChance | None = None
+    warnings: list[str] | None = None
 
 
 class StockCheck(Record):

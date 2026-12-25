@@ -1258,7 +1258,8 @@ export interface components {
          * CheckedStockOut
          * @description The ratings of a checked stock and what belongs to them, as in `ScanRowOut`.
          *
-         *     `best_strategy` is null if none fits, and in checks from before the strategies.
+         *     `best_strategy` is null if none fits, and in checks from before the strategies. `warnings` is
+         *     null in checks from before the warning signs.
          */
         CheckedStockOut: {
             /** Ratings */
@@ -1267,6 +1268,8 @@ export interface components {
             chance: components["schemas"]["ChanceOut"] | null;
             /** Signals */
             signals: string[];
+            /** Warnings */
+            warnings: string[] | null;
             invalidation: components["schemas"]["InvalidationLevelOut"] | null;
             quality: components["schemas"]["CheckQualityOut"] | null;
             /** No Quality Reason */
@@ -1806,8 +1809,8 @@ export interface components {
          *
          *     `group` says whether it was a top stock. `ratings` is empty if it was not rated, for the
          *     reasons in `not_rated`. `best_strategy` is null if none fitted, and in entries from before the
-         *     strategies. `adjustment` is null without an explanation; then `no_outlook`
-         *     says so for a rated stock.
+         *     strategies, `warnings` if it was not rated, and in entries from before the warning signs.
+         *     `adjustment` is null without an explanation; then `no_outlook` says so for a rated stock.
          */
         HistoryEntryOut: {
             /** Id */
@@ -1836,6 +1839,8 @@ export interface components {
             not_rated: string[];
             /** Signals */
             signals: string[];
+            /** Warnings */
+            warnings: string[] | null;
             outlook: components["schemas"]["LoggedOutlookOut"] | null;
             /** No Outlook */
             no_outlook: string | null;
@@ -2138,6 +2143,8 @@ export interface components {
             news_shown: number;
             /** Signal Groups */
             signal_groups: components["schemas"]["SignalGroupInfo"][];
+            /** Sign Kinds */
+            sign_kinds: components["schemas"]["SignKindInfo"][];
             /** Signals */
             signals: components["schemas"]["SignalInfo"][];
             /** Details */
@@ -2808,7 +2815,8 @@ export interface components {
          *     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
          *     the band of its signs for each strategy, then its active signals. `quality` is null without
          *     usable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,
-         *     else null.
+         *     else null. `warnings` are the active warning signs, which change no rating; null in a scan from
+         *     before there were any.
          *     `invalidation` is null without a support below the close, `explanation` if none was ever
          *     asked for.
          */
@@ -2829,6 +2837,8 @@ export interface components {
             };
             /** Signals */
             signals: string[];
+            /** Warnings */
+            warnings: string[] | null;
             /** Details */
             details: {
                 [key: string]: number | boolean | null;
@@ -2904,6 +2914,23 @@ export interface components {
             finished_at: string | null;
         };
         /**
+         * SignKind
+         * @description What a sign claims: a buy signal is a good sign, the other kind is a warning sign.
+         * @enum {string}
+         */
+        SignKind: "good" | "warning";
+        /**
+         * SignKindInfo
+         * @description A kind of signs, with what they are called together and what holds for all of them.
+         */
+        SignKindInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            id: components["schemas"]["SignKind"];
+        };
+        /**
          * SignalCountsOut
          * @description What became of the entry signals; the numbers after `signals` add up to it.
          */
@@ -2938,12 +2965,13 @@ export interface components {
         };
         /**
          * SignalInfo
-         * @description A buy signal.
+         * @description A buy signal, which is a good sign, or a warning sign, which belongs to no group.
          */
         SignalInfo: {
             /** Id */
             id: string;
-            group: components["schemas"]["SignalGroup"];
+            kind: components["schemas"]["SignKind"];
+            group: components["schemas"]["SignalGroup"] | null;
             /** Name */
             name: string;
             /** Description */
@@ -3148,7 +3176,8 @@ export interface components {
          * SubjectInfo
          * @description Something the backtest has statistics for.
          *
-         *     `signal` is the id of the signal and `strategy` that of a rating band; null for others.
+         *     `signal` is the id of the signal or warning sign and `strategy` that of a rating band; null for
+         *     others. `past` says in a sentence what followed the sign on average, at the default horizon.
          */
         SubjectInfo: {
             kind: components["schemas"]["SubjectKind"];
@@ -3159,13 +3188,15 @@ export interface components {
             /** Signal */
             signal: string | null;
             strategy: components["schemas"]["Strategy"] | null;
+            /** Past */
+            past: string | null;
         };
         /**
          * SubjectKind
          * @description The sorts of subjects.
          * @enum {string}
          */
-        SubjectKind: "baseline" | "benchmark" | "signal" | "groups" | "band";
+        SubjectKind: "baseline" | "benchmark" | "signal" | "warning" | "groups" | "band";
         /**
          * SubjectRef
          * @description Names one subject of the backtest, in the statistics and in a scan's stocks.

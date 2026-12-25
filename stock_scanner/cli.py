@@ -20,11 +20,13 @@ from stock_scanner.backtest.subjects import (
     band_subjects,
     group_subjects,
     signal_subjects,
+    warning_subjects,
 )
 from stock_scanner.backtest.texts import (
     BACKTEST_NOTES,
     CHECK_SCOPE_NOTE,
     CHECK_TEXTS,
+    NO_WARNINGS_TEXT,
     PAST_NOTE,
     measure_name,
     regime_name,
@@ -186,7 +188,7 @@ from stock_scanner.scan import (
     rating_ranks,
     sort_rows,
 )
-from stock_scanner.signals.definitions import SIGNALS
+from stock_scanner.signals.definitions import SIGN_KINDS, SIGNALS, WARNINGS, SignKind
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore, no_backtest_text, no_scan_text
 from stock_scanner.storage.chance_store import ChanceStore
@@ -279,8 +281,10 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     refresh.add_argument("--index", choices=sorted(settings.universe.refresh.indexes))
     refresh.set_defaults(command=_universe_refresh)
 
-    signals = groups.add_parser("signals", help="buy signals").add_subparsers(required=True)
-    show = signals.add_parser("show", help="show the current signals of some tickers")
+    signals = groups.add_parser("signals", help="good and warning signs").add_subparsers(
+        required=True
+    )
+    show = signals.add_parser("show", help="show the current signs of some tickers")
     show.add_argument("--tickers", required=True, help="tickers to show: A,B,C")
     show.set_defaults(command=_signals_show)
 
@@ -552,6 +556,9 @@ def _universe_refresh(settings: Settings, options: argparse.Namespace) -> int:
     return 1 if any(result.problem for result in results) else 0
 
 
+_WARNING_SIGNS = SIGN_KINDS[SignKind.WARNING].name
+
+
 def _signals_show(settings: Settings, options: argparse.Namespace) -> int:
     wanted = unique_tickers(options.tickers.split(","))
     benchmark = settings.universe.benchmark
@@ -589,6 +596,10 @@ def _print_signals(ticker: str, signals: UniverseSignals, failed: Sequence[str])
     print(f"  Active signals: {len(active)}")
     for signal in active:
         print(f"    {signal.id}  {signal.name} ({signal.group})")
+    warnings = [sign for sign in WARNINGS.values() if signals.warnings[sign.id].at[day, ticker]]
+    print(f"  {_WARNING_SIGNS}: {len(warnings)}")
+    for sign in warnings:
+        print(f"    {sign.id}  {sign.name}")
     print("  Values:")
     for name, value in details.drop("last_date").items():
         if pd.isna(value):
@@ -722,7 +733,7 @@ def _print_scan_table(result: ScanResult, order: ListOrder, top: int) -> None:
     )
     print(
         f"{'Rank':>4}  {'Ticker':<7} {'Name':<28} {'Sector':<24} {'Close':>10}  {best}  {names}  "
-        "Signals"
+        f"Signals | {_WARNING_SIGNS}"
     )
     ranks = rating_ranks(result.rows, order)
     shown = sort_rows(result.rows, order)[:top]
@@ -732,11 +743,17 @@ def _print_scan_table(result: ScanResult, order: ListOrder, top: int) -> None:
             f"{ranks[row.ticker]:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
             f"{rounded(row.close, 2):>10,.2f}  {_best_text(row):<19}  {ratings}  "
             f"{_quality_text(row):<11}  {_earnings_text(row.earnings):<24}  "
-            f"{' '.join(row.signals)}"
+            f"{_signs_text(row)}"
         )
     for row in shown:
         if row.no_quality_reason is not None:
             print(f"{row.ticker} has no quality rating: {row.no_quality_reason}")
+
+
+def _signs_text(row: ScanRow) -> str:
+    """Return the active signals and, behind a line, the warning signs if there are any."""
+    signals = " ".join(row.signals)
+    return f"{signals} | {' '.join(row.warnings)}" if row.warnings else signals
 
 
 def _best_text(row: ScanRow) -> str:
@@ -882,6 +899,12 @@ def _print_notes() -> None:
 def _print_signal_statistics(result: BacktestResult, horizon: int, regime: Regime) -> None:
     subjects = [BASELINE, BENCHMARK, *signal_subjects()]
     _print_statistics(result, result.select(subjects, horizon, regime))
+    print(f"\n{_WARNING_SIGNS}")
+    warnings = result.select(warning_subjects(), horizon, regime)
+    if warnings:
+        _print_statistics(result, warnings)
+    else:
+        print(NO_WARNINGS_TEXT)
 
 
 def _print_group_statistics(result: BacktestResult, horizon: int, regime: Regime) -> None:
@@ -1767,6 +1790,8 @@ def _print_check(result: CheckResult, settings: Settings) -> None:
                     f"{confirmation_name(confirmed=entry.confirmed).lower()}"
                 )
         print(f"Active signals: {' '.join(check.rated.signals) or 'none'}")
+        if check.rated.warnings is not None:
+            print(f"{_WARNING_SIGNS}: {' '.join(check.rated.warnings) or 'none'}")
     _print_reactions(check)
     if result.answer is None:
         if result.problem is not None:
@@ -1899,6 +1924,8 @@ def _print_entry(past: PastAssessment, *, late: bool) -> None:
         print(f"  {BEST_STRATEGY_NAME}: {_strategy_name(entry.best_strategy)}")
     if entry.ratings:
         print(f"  Active signals: {' '.join(entry.signals) or 'none'}")
+        if entry.warnings is not None:
+            print(f"  {_WARNING_SIGNS}: {' '.join(entry.warnings) or 'none'}")
         _print_past_outlook(entry)
     for later in past.outcomes:
         text = WAITING_TEXT if later.outcome is None else outcome_text(later.outcome)

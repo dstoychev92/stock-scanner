@@ -550,6 +550,7 @@ class _Check:
             earnings_sessions=earnings.sessions,
             earnings_soon=earnings.soon,
             chance=row.chance,
+            warnings=row.warnings,
         )
 
     def _document(

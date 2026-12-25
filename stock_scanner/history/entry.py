@@ -160,6 +160,8 @@ class LogEntry:
         explanation: The explanation; None if there was none for this assessment.
         check: The further parts of a check on demand; None for any other source.
         chance: The chance of gain; None without one, and in entries made before it existed.
+        warnings: Ids of the active warning signs; None if it was not rated, and in entries made
+            before there were any.
         id: Its number in the store; None before it is stored. It is not compared.
     """
 
@@ -186,6 +188,7 @@ class LogEntry:
     explanation: LoggedExplanation | None
     check: LoggedCheck | None = None
     chance: LoggedChance | None = None
+    warnings: tuple[str, ...] | None = None
     id: int | None = field(default=None, compare=False)
 
     def says_the_same(self, other: "LogEntry") -> bool:

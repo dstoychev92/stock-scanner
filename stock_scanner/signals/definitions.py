@@ -17,6 +17,25 @@ class SignKind(StrEnum):
     WARNING = "warning"
 
 
+@dataclass(frozen=True)
+class SignKindDescription:
+    """What the signs of a kind are called together, and what holds for all of them."""
+
+    name: str
+    description: str
+
+
+SIGN_KINDS: dict[SignKind, SignKindDescription] = {
+    SignKind.GOOD: SignKindDescription(
+        "Good signs", "Signals in the prices that the strategy ratings look for."
+    ),
+    SignKind.WARNING: SignKindDescription(
+        "Warning signs",
+        "Each is the opposite of a good sign. They are only shown: they change no rating.",
+    ),
+}
+
+
 class SignalGroup(StrEnum):
     """The groups that signals are combined in."""
 

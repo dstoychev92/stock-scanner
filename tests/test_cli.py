@@ -1,4 +1,5 @@
 import json
+from contextlib import closing
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -7,14 +8,15 @@ import pandas as pd
 import pytest
 
 from stock_scanner import cli
-from stock_scanner.backtest.result import Regime, Statistic
+from stock_scanner.backtest.result import BacktestResult, Regime, Statistic
 from stock_scanner.backtest.stats import Summary
 from stock_scanner.backtest.subjects import BASELINE, Subject, SubjectKind
-from stock_scanner.backtest.texts import BACKTEST_NOTES, CHECK_SCOPE_NOTE
+from stock_scanner.backtest.texts import BACKTEST_NOTES, CHECK_SCOPE_NOTE, NO_WARNINGS_TEXT
 from stock_scanner.config import REPO_ROOT, load_settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProviderError
 from stock_scanner.prices.store import PriceStore
+from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.strategies import STRATEGIES
 from stock_scanner.texts import (
@@ -189,6 +191,7 @@ def test_signals_show(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFix
     assert "FAILS traded_value" in microsoft
     assert "FAILS traded_value, history" in short
     assert "Active signals: 0" in short
+    assert "Warning signs: 0" in apple
     assert "not in the preset" in short
     assert "NOPE: not in the price cache" in short
 
@@ -304,6 +307,44 @@ def test_scan_show_rounds_halves_up(database: Path, capsys: pytest.CaptureFixtur
 
 
 @pytest.mark.usefixtures("small_universe")
+def test_scan_show_lists_warning_signs_apart(
+    database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli.main(["scan", "run"])
+    with closing(AppStore(database.parent / "app.sqlite")) as store:
+        stored = store.latest_scan()
+        assert stored is not None
+        alpha, beta, gamma = stored.rows
+        rows = [
+            replace(alpha, signals=["T1", "V1"], warnings=["W4", "W5"]),
+            replace(beta, signals=["T1"], warnings=[]),
+            # As in a scan from before the warning signs.
+            replace(gamma, signals=["T1"], warnings=None),
+        ]
+        store.save_scan(replace(stored, rows=rows))
+    capsys.readouterr()
+    cli.main(["scan", "show"])
+    lines = capsys.readouterr().out.splitlines()
+    assert any(line.endswith("  Signals | Warning signs") for line in lines)
+    ends = [line.split("  ")[-1].strip() for line in lines if "Alpha" in line or "Beta" in line]
+    assert ends == ["T1 V1 | W4 W5", "T1"]
+    assert next(line for line in lines if "Gamma" in line).endswith("  T1")
+
+
+def test_backtest_from_before_the_warning_signs(
+    database: Path,
+    small_scan: tuple[ScanResult, BacktestResult],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    backtest = small_scan[1]
+    older = [entry for entry in backtest.statistics if entry.subject.kind != SubjectKind.WARNING]
+    with closing(AppStore(database.parent / "app.sqlite")) as store:
+        store.save_backtest(replace(backtest, statistics=older))
+    assert cli.main(["backtest", "show"]) == 0
+    assert f"\nWarning signs\n{NO_WARNINGS_TEXT}\n" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("small_universe")
 def test_scan_run_without_an_update(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -358,7 +399,7 @@ def test_backtest_run_and_show(database: Path, capsys: pytest.CaptureFixture[str
 
     # The figures of the first backtest are those of the second.
     for kind, expected in {
-        "signals": ["Uptrend", "Relative strength"],
+        "signals": ["Uptrend", "Relative strength", "\nWarning signs\n", "Relative weakness"],
         "groups": ["No active signal", "Trend + Breakout + Volume", "never occurred"],
     }.items():
         assert cli.main(["backtest", "show", "--kind", kind, "--date", "2024-06-14"]) == 0

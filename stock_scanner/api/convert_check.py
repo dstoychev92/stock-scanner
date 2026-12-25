@@ -95,6 +95,7 @@ def _rated(stock: CheckedStock, settings: Settings) -> CheckedStockOut:
         best_strategy=stock.best_strategy,
         chance=chance_out(stock.chance),
         signals=stock.signals,
+        warnings=stock.warnings,
         invalidation=None if level is None else level_response(level.price, level.name),
         quality=None
         if stock.quality_from is None

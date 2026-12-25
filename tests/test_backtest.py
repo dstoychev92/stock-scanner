@@ -48,6 +48,7 @@ from tests.test_universe_signals import random_bars
 
 ALL, HIGH, LOW = Regime.ALL, Regime.MARKET_HIGH, Regime.MARKET_LOW
 T1, B1 = (Subject(SubjectKind.SIGNAL, signal) for signal in ("T1", "B1"))
+W4 = Subject(SubjectKind.WARNING, "W4")
 TREND, NOTHING = (Subject(SubjectKind.GROUPS, key) for key in ("trend", "none"))
 
 # With entry and exit one and two sessions after the day, the returns after days 0 to 3 are:
@@ -77,13 +78,14 @@ def tiny_analysis(
     settings: Settings, stocks: Mapping[str, list[float]] = STOCKS
 ) -> UniverseAnalysis:
     """T1 is active for A on days 0, 2 and 4 and for B on days 0 and 3; B1 for B on day 3.
+    The warning sign W4 is active for A on days 0 and 2.
 
     On day 3 stock B does not pass the filters.
     """
     active = dict.fromkeys(SIGNALS, frame({}))
     active |= {"T1": frame({"A": [0, 2, 4], "B": [0, 3]}), "B1": frame({"B": [3]})}
     eligible = ~frame({"B": [3]})
-    warnings = dict.fromkeys(WARNINGS, frame({}))
+    warnings = dict.fromkeys(WARNINGS, frame({})) | {"W4": frame({"A": [0, 2]})}
     groups = group_scores(active)
     return UniverseAnalysis(
         preset="tiny",
@@ -116,6 +118,8 @@ def test_statistics_by_hand(short: Settings) -> None:
     assert figures(result, T1) == pytest.approx(
         [3, 2, 0.4 / 3, 0.1, 2 / 3, -0.2 / 3, 0.1, 0.1 / 3, 1 / 3]
     )
+    # After its two days: +10% and -20%.
+    assert figures(result, W4)[:5] == pytest.approx([2, 1, -0.05, -0.05, 0.5])
     # Its only day is one on which the stock fails a filter.
     assert figures(result, B1) == [0, 0, *[None] * 7]
     assert (result.as_of, result.preset) == (DATES[-1].date(), "tiny")
@@ -366,6 +370,7 @@ def daily_frames(analysis: UniverseAnalysis) -> dict[str, pd.DataFrame]:
     signals = analysis.signals
     return {
         **signals.active,
+        **signals.warnings,
         "eligible": signals.eligible,
         **{f"score {group}": scores for group, scores in analysis.groups.items()},
         **{f"rating {strategy}": signs for strategy, signs in analysis.signs.items()},

@@ -1,10 +1,22 @@
 """What the parts of a backtest are called, and what every display of it must say."""
 
-from stock_scanner.backtest.result import BacktestDefinition, BandMeasure, Regime
-from stock_scanner.backtest.subjects import Subject, SubjectKind, band_limits, groups_of
+from stock_scanner.backtest.result import (
+    BacktestDefinition,
+    BacktestResult,
+    BandMeasure,
+    Regime,
+)
+from stock_scanner.backtest.subjects import (
+    BASELINE,
+    Subject,
+    SubjectKind,
+    band_limits,
+    groups_of,
+)
 from stock_scanner.backtest.validation import CheckOutcome, RatingCheck, Validation, Verdict
+from stock_scanner.numeric import rounded
 from stock_scanner.rating import MAX_RATING
-from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
+from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS, WARNINGS
 from stock_scanner.strategies import STRATEGIES
 
 SURVIVORSHIP_NOTE = (
@@ -20,6 +32,10 @@ OVERLAP_NOTE = (
 PAST_NOTE = "These figures describe the past. They are not a forecast."
 BACKTEST_NOTES = [SURVIVORSHIP_NOTE, OVERLAP_NOTE, PAST_NOTE]
 
+NO_WARNINGS_TEXT = "This backtest was made before there were warning signs."
+
+_RETURN_DECIMALS = 2
+
 
 def subject_name(subject: Subject, definition: BacktestDefinition) -> str:
     """Return what a subject is called on the screens."""
@@ -30,6 +46,8 @@ def subject_name(subject: Subject, definition: BacktestDefinition) -> str:
             return f"{definition.benchmark} itself"
         case SubjectKind.SIGNAL:
             return SIGNALS[subject.key].name
+        case SubjectKind.WARNING:
+            return WARNINGS[subject.key].name
         case SubjectKind.GROUPS:
             names = [GROUP_NAMES[group] for group in groups_of(subject.key)]
             return " + ".join(names) or "No active signal"
@@ -69,6 +87,46 @@ def measure_name(measure: BandMeasure, definition: BacktestDefinition) -> str:
 def too_few_cases_text(definition: BacktestDefinition) -> str:
     """Return what is shown in place of figures that are based on too few cases."""
     return f"fewer than {definition.min_cases} cases"
+
+
+def sign_past_text(result: BacktestResult, subject: Subject, horizon: int) -> str | None:
+    """Return what followed a signal or a warning sign in the past, as a sentence.
+
+    It says what happened and does not judge: a warning sign may well have been followed by better
+    returns than usual.
+
+    Args:
+        result: The backtest.
+        subject: The signal or warning sign.
+        horizon: Sessions from the day of the sign to the exit.
+
+    Returns:
+        The sentence; None if the backtest has no figures for the sign, as one that was stored
+        before the sign existed.
+    """
+    own = result.statistic(subject, horizon, Regime.ALL)
+    usual = result.statistic(BASELINE, horizon, Regime.ALL)
+    if own is None or usual is None:
+        return None
+    if not (own.enough_cases and usual.enough_cases):
+        return (
+            f"In the past there were {too_few_cases_text(result.definition)} of this sign, too few "
+            "to say what followed it."
+        )
+    verb, move = _movement(own.summary.mean_return)
+    usual_verb, usual_move = _movement(usual.summary.mean_return)
+    after = f"In the past, stocks {verb}{move} on average in the {horizon} sessions after this sign"
+    if verb == usual_verb and move:
+        return f"{after}, against{usual_move} for all stocks."
+    return f"{after}, while all stocks {usual_verb}{usual_move}."
+
+
+def _movement(mean_return: float) -> tuple[str, str]:
+    """Return the verb for a mean return, and its size with a space before it, if it has one."""
+    percent = rounded(100 * mean_return, _RETURN_DECIMALS)
+    if percent == 0:
+        return "did not move", ""
+    return "rose" if percent > 0 else "fell", f" {abs(percent):.{_RETURN_DECIMALS}f}%"
 
 
 # Shown wherever a check stands beside a rating.
