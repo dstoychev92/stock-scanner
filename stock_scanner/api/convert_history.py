@@ -250,6 +250,7 @@ def _entry(past: PastAssessment, settings: Settings) -> HistoryEntryOut:
             base=rating.base,
             final=rating.final,
             color=rating_color(rating.final, settings.rating.color),
+            signs_only=rating.signs_only,
         )
         for name, rating in entry.ratings.items()
     ]
@@ -262,7 +263,6 @@ def _entry(past: PastAssessment, settings: Settings) -> HistoryEntryOut:
         close=entry.close,
         ratings=ratings,
         best_strategy=entry.best_strategy,
-        signs_only=entry.signs_only,
         adjustment=entry.adjustment,
         not_rated=[exclusion_text(reason) for reason in entry.exclusion_reasons],
         signals=list(entry.signals),

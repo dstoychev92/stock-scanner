@@ -40,9 +40,9 @@ async function open(history: StockHistory) {
 it("shows what was said and what happened then", async () => {
   const [entry] = await open(fakeHistory("AAA", [ENTRY]))
   expect(entry).toHaveTextContent("Mon, 14 Dec 2026top stock · close 44.02")
-  expect(entry).toHaveTextContent("All groups: base 67, news -10, final57")
+  expect(entry).toHaveTextContent("Long-term: base 67, news -10, final57")
   const chip = within(entry as HTMLElement).getByRole("img", {
-    name: "Best entry, final: 71 of 100",
+    name: "Medium-term, final: 71 of 100",
   })
   expect(chip).toHaveStyle({ backgroundColor: "rgb(4, 5, 6)" })
   expect(entry).toHaveTextContent("Base rate: 54.3% of 1,300 cases")
@@ -54,6 +54,18 @@ it("shows what was said and what happened then", async () => {
     expect(entry).toHaveTextContent(text)
   }
   expect(screen.queryByText("SAMPLE")).toBeNull()
+})
+
+it("names a retired rating as the API does", async () => {
+  const name = "All groups (retired on 2026-12-25)"
+  const [rating] = ENTRY.ratings
+  if (!rating) throw new Error("no ratings")
+  const [entry] = await open(
+    fakeHistory("AAA", [
+      { ...ENTRY, ratings: [{ ...rating, id: "all_groups", name }] },
+    ])
+  )
+  expect(entry).toHaveTextContent(`${name}: base 67, news -10, final57`)
 })
 
 it("marks a sample, and leaves out an adjustment of zero", async () => {
@@ -81,7 +93,7 @@ it("shows entries without an outlook or a rating, and how many there are", async
       "AAA",
       [
         { ...untold, id: 3, no_outlook: "No explanation was written." },
-        { ...untold, id: 2, ratings: null, not_rated: ["Price too low"] },
+        { ...untold, id: 2, ratings: [], not_rated: ["Price too low"] },
       ],
       12
     )

@@ -238,7 +238,10 @@ def rated_entry(
         close=row.close,
         ratings={
             strategy: LoggedRating(
-                signs=rating.signs, base=rating.rating, final=_final(rating.rating, points)
+                signs=rating.signs,
+                base=rating.rating,
+                final=_final(rating.rating, points),
+                signs_only=rating.signs_only,
             )
             for strategy, rating in row.ratings.items()
         },

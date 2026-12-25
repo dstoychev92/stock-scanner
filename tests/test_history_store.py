@@ -66,9 +66,9 @@ def test_the_parts_of_a_rating_are_stored_apart(history: HistoryStore, path: Pat
             " FROM history_log"
         ).fetchone()
     assert json.loads(ratings) == {
-        "short_term": {"signs": 40.0, "base": 50.0, "final": 40.0},
-        "medium_term": {"signs": 45.0, "base": 60.0, "final": 50.0},
-        "long_term": {"signs": 50.0, "base": 70.0, "final": 60.0},
+        "short_term": {"signs": 40.0, "base": 50.0, "final": 40.0, "signs_only": False},
+        "medium_term": {"signs": 45.0, "base": 60.0, "final": 50.0, "signs_only": False},
+        "long_term": {"signs": 50.0, "base": 70.0, "final": 60.0, "signs_only": False},
     }
     assert rest == ["long_term", -10, 62.5, None]
 
@@ -210,8 +210,8 @@ def test_the_ratings_of_a_database_of_version_12_stay_readable(path: Path) -> No
         newest, entry = store.entries("AAA")
     assert newest == new
     assert entry.ratings == {
-        "all_groups": LoggedRating(signs=40, base=50, final=45),
-        "best_entry": LoggedRating(signs=60, base=70, final=65),
+        "all_groups": LoggedRating(signs=40, base=50, final=45, signs_only=True),
+        "best_entry": LoggedRating(signs=60, base=70, final=65, signs_only=True),
     }
     assert entry.best_strategy is None
     assert [rating_name(name) for name in entry.ratings] == [

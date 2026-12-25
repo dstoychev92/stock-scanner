@@ -15,7 +15,8 @@ export function BacktestPage() {
   }
   if (isNotFound(backtest.error)) {
     return (
-      <Message title="No backtest yet">
+      <Message title="No backtest to show">
+        <p>{backtest.error?.message}</p>
         <p className="text-muted-foreground">
           The next scan run computes the statistics of past signals and ratings
           and stores them.

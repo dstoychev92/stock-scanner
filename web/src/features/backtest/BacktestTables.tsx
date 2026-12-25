@@ -12,7 +12,7 @@ import { RatingCheckSummary } from "./RatingCheckSummary"
 import { scaleOf } from "./scale"
 import { findCheck, referenceRows, rowsFor, sortRows } from "./statistics"
 import { StatisticsTable } from "./StatisticsTable"
-import { KINDS, sortedBy, viewFromUrl, viewToUrl } from "./view"
+import { horizonsOf, KINDS, sortedBy, viewFromUrl, viewToUrl } from "./view"
 
 const SUBJECT_KIND = { signals: "signal", groups: "groups" } as const
 
@@ -59,7 +59,7 @@ export function BacktestTables({
   const table = {
     columns,
     references,
-    // One scale per column, also across the tables of both ratings.
+    // One scale per column, also across the tables of the ratings.
     scales: Object.fromEntries(
       columns
         .filter(({ hasBar }) => hasBar)
@@ -91,14 +91,22 @@ export function BacktestTables({
           options={KINDS}
           value={kind}
           onChange={(chosen) => {
-            onChange({ kind: chosen, sortBy: null, descending: true })
+            onChange({
+              kind: chosen,
+              // The horizon of a rating may be one that the others have no figures for.
+              horizon: horizonsOf(chosen, backtest).includes(horizon)
+                ? horizon
+                : definition.default_horizon,
+              sortBy: null,
+              descending: true,
+            })
           }}
         />
         <div className="flex items-center gap-1.5">
           <span className="text-muted-foreground">Sessions</span>
           <Choice
             label="Sessions"
-            options={definition.horizons.map((sessions) => ({
+            options={horizonsOf(kind, backtest).map((sessions) => ({
               id: String(sessions),
               name: String(sessions),
             }))}
@@ -128,8 +136,9 @@ export function BacktestTables({
       </p>
       {kind === "ratings" ? (
         <div className="grid gap-x-4 gap-y-5 min-[1500px]:grid-cols-2">
-          {meta.variants.map(({ id, name }) => {
+          {meta.strategies.map(({ id, name }) => {
             const check = findCheck(backtest, id, horizon, regime)
+            const bands = rows.filter(({ subject }) => subject.strategy === id)
             return (
               <section
                 key={id}
@@ -137,13 +146,22 @@ export function BacktestTables({
                 className="flex min-w-0 flex-col gap-2"
               >
                 <h2 className="text-sm font-semibold">{name}</h2>
-                {check && <RatingCheckSummary check={check} />}
-                <StatisticsTable
-                  label={`Rating bands of ${name}`}
-                  subjectHeading="Rating"
-                  rows={rows.filter(({ subject }) => subject.variant === id)}
-                  {...table}
-                />
+                {check ? (
+                  <RatingCheckSummary check={check} />
+                ) : (
+                  <p>
+                    Not checked at {horizon} sessions. This rating is meant for{" "}
+                    {definition.check_horizons[id]?.join(" and ")}.
+                  </p>
+                )}
+                {bands.length > 0 && (
+                  <StatisticsTable
+                    label={`Rating bands of ${name}`}
+                    subjectHeading="Rating"
+                    rows={bands}
+                    {...table}
+                  />
+                )}
               </section>
             )
           })}

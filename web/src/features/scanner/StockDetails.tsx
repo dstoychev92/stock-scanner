@@ -6,7 +6,6 @@ import { DefinitionRows } from "@/components/DefinitionRows"
 import { formatDetail, formatPrice, formatSessionDate } from "@/lib/format"
 
 import { AssessmentSections } from "./AssessmentSections"
-import { BuyRatings } from "./BuyRatings"
 import { ChartSection } from "./chart/ChartSection"
 import { CompanyQuality } from "./CompanyQuality"
 import { CompanySection } from "./CompanySection"
@@ -19,6 +18,7 @@ import { isOfAnotherDay } from "./isOfAnotherDay"
 import { NewsSection } from "./NewsSection"
 import { RatingBreakdown } from "./RatingBreakdown"
 import { type CasesView, SimilarCases } from "./SimilarCases"
+import { StrategyRatings } from "./StrategyRatings"
 
 interface StockDetailsProps {
   row: ScanRow
@@ -64,7 +64,7 @@ export function StockDetails({
     >
       <CompanySection ticker={row.ticker} meta={meta} />
       <AssessmentSections row={row} meta={meta} answer={answer} error={error} />
-      <BuyRatings
+      <StrategyRatings
         row={row}
         meta={meta}
         sessions={scan.change_sessions}

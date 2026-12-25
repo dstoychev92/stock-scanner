@@ -102,9 +102,9 @@ def log_entry(
         sector="Tech",
         close=100.0,
         ratings={
-            "short_term": LoggedRating(40.0, base, base + (points or 0)),
-            "medium_term": LoggedRating(45.0, base + 10, base + 10 + (points or 0)),
-            "long_term": LoggedRating(50.0, base + 20, base + 20 + (points or 0)),
+            "short_term": LoggedRating(40.0, base, base + (points or 0), False),
+            "medium_term": LoggedRating(45.0, base + 10, base + 10 + (points or 0), False),
+            "long_term": LoggedRating(50.0, base + 20, base + 20 + (points or 0), False),
         },
         best_strategy="long_term",
         quality=62.5,

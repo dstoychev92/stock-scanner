@@ -61,11 +61,7 @@ export function SimilarCases(props: SimilarCasesProps) {
   if (backtest) {
     content = <Cases backtest={backtest} {...props} />
   } else if (isNotFound(error)) {
-    content = (
-      <p className="text-muted-foreground">
-        No backtest is stored yet. The next scan run stores one.
-      </p>
-    )
+    content = <p className="text-muted-foreground">{error?.message}</p>
   } else if (error) {
     content = (
       <p role="alert" className="text-muted-foreground">
@@ -183,7 +179,8 @@ function Cases({
         </tbody>
       </table>
       <p className="text-xs text-muted-foreground">
-        The bands are those of the timing ratings. {meta.buy_rating.check_scope}
+        The bands are those of the signs in the ratings.{" "}
+        {meta.rating.check_scope}
       </p>
       <Notes notes={backtest.notes} />
       <Link
@@ -205,14 +202,14 @@ interface CaseRowProps {
 
 function CaseRow({ entry, columns, tooFewCases, meta }: CaseRowProps) {
   const { subject, statistic } = entry
-  const variant = meta.variants.find(({ id }) => id === subject.variant)
+  const strategy = meta.strategies.find(({ id }) => id === subject.strategy)
   const shown = statistic.enough_cases
     ? columns
     : columns.filter(({ id }) => isCount(id))
   return (
     <tr className={cn(subject.kind === "baseline" && "bg-muted")}>
       <th scope="row" className="py-1 pl-1.5 text-left font-normal">
-        {variant && `${variant.name} `}
+        {strategy && `${strategy.name} `}
         <SubjectName subject={subject} meta={meta} />
       </th>
       {shown.map(({ id, format }) => {

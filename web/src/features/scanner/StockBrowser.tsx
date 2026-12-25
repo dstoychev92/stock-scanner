@@ -93,8 +93,8 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
         ratedCount={scan.rows.length}
         excludedCount={scan.excluded.length}
         shownCount={view.showExcluded ? excluded.length : rated.length}
-        timingOnlyCount={scan.timing_only_count}
-        isTimingOnly={scan.timing_only}
+        signsOnlyCount={scan.signs_only_count}
+        isSignsOnly={scan.signs_only}
         isFiltered={isFiltered}
         onClear={clear}
       />

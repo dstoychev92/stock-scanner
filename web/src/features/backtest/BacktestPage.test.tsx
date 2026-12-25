@@ -157,29 +157,27 @@ it("lists the combinations that occurred, the most frequent first", async () => 
 })
 
 describe("the rating bands", () => {
-  it("are shown for both ratings with their checks", async () => {
+  it("are shown for the ratings with their checks", async () => {
     await open("?show=ratings")
-    expect(names("Rating bands of All groups")).toEqual([
+    expect(names("Rating bands of Long-term")).toEqual([
       ...REFERENCES,
       "0 to under 10",
       "20 to under 30",
       "50 to under 60",
     ])
-    expect(names("Rating bands of Best entry").slice(2)).toEqual([
+    expect(names("Rating bands of Medium-term").slice(2)).toEqual([
       "20 to under 30",
       "60 to under 70",
       "70 to under 80",
     ])
-    const allGroups = within(screen.getByRole("region", { name: "All groups" }))
-    expect(allGroups.getByText("Not confirmed by the backtest")).toBeVisible()
+    const longTerm = within(screen.getByRole("region", { name: "Long-term" }))
+    expect(longTerm.getByText("Not confirmed by the backtest")).toBeVisible()
+    expect(longTerm.getByText("The check of long_term, 20, all.")).toBeVisible()
     expect(
-      allGroups.getByText("The check of all_groups, 20, all.")
-    ).toBeVisible()
-    expect(
-      allGroups.getAllByRole("listitem").map((item) => item.textContent)
+      longTerm.getAllByRole("listitem").map((item) => item.textContent)
     ).toEqual([
-      "-0.86By mean return: all_groups, 20, all.",
-      "unknownBy return over SPY: all_groups, 20, all.",
+      "-0.86By mean return: long_term, 20, all.",
+      "unknownBy return over SPY: long_term, 20, all.",
     ])
   })
 
@@ -190,8 +188,27 @@ describe("the rating bands", () => {
       within(screen.getByRole("region", { name })).getByText(
         /onfirmed by the backtest$/
       ).textContent
-    expect(checkOf("Best entry")).toBe("Confirmed by the backtest")
-    expect(checkOf("All groups")).toBe("Not confirmed by the backtest")
+    expect(checkOf("Short-term")).toBe("Confirmed by the backtest")
+    // The others are meant for longer: their bands are shown, but nothing is judged.
+    const longTerm = screen.getByRole("region", { name: "Long-term" })
+    expect(longTerm).toHaveTextContent(
+      "Not checked at 5 sessions. This rating is meant for 20 and 60."
+    )
+    expect(names("Rating bands of Long-term")).toHaveLength(5)
+    await choose("Sessions", "20")
+    expect(checkOf("Long-term")).toBe("Not confirmed by the backtest")
+  })
+
+  it("have a horizon at which only one strategy is checked", async () => {
+    await open("?show=ratings&horizon=60")
+    expect(names("Rating bands of Long-term")).toHaveLength(5)
+    expect(
+      screen.queryByRole("table", { name: "Rating bands of Medium-term" })
+    ).toBeNull()
+    // Signals have no figures for it, so the usual horizon is shown.
+    await choose("Show", "Signals")
+    expect(screen.getByText(/exit at the close 20 sessions/)).toBeVisible()
+    await expectAddress("")
   })
 })
 
@@ -252,7 +269,8 @@ it("says when no backtest is stored, and shows the first one", async () => {
     "POST /api/scan/run": () => ok({ ...IDLE, state: "running" }),
   })
   renderApp("/backtest")
-  expect(await screen.findByText("No backtest yet")).toBeVisible()
+  expect(await screen.findByText("No backtest to show")).toBeVisible()
+  expect(screen.getByText("None.")).toBeVisible()
   expect(screen.getByText(/The next scan run computes/)).toBeVisible()
   stored = true
   status = { ...IDLE, state: "succeeded", run_id: 2, backtest_run_id: 2 }

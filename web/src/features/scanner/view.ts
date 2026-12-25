@@ -1,12 +1,12 @@
 /** What the scanner page shows: its filters, order and selection, and their form in the URL. */
 
-import type { Meta, SignalGroup, TimingVariant } from "@/api/types"
+import type { Meta, ListOrder, SignalGroup } from "@/api/types"
 
 /** The columns that the table can be sorted by. "rating" is the one ranked by. */
 export type SortColumn = "rating" | "ticker" | "sector" | "close" | "quality"
 
 export interface ScannerView {
-  rankBy: TimingVariant
+  rankBy: ListOrder
   sortBy: SortColumn
   descending: boolean
   /** A part of a ticker or company name. */
@@ -51,8 +51,8 @@ export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {
   const column = (sortBy as SortColumn | null) ?? "rating"
   return {
     rankBy:
-      meta.variants.find(({ id }) => id === params.get("rank"))?.id ??
-      meta.default_variant,
+      meta.orders.find(({ id }) => id === params.get("rank"))?.id ??
+      meta.default_order,
     sortBy: column,
     descending:
       direction === null ? DESCENDING_FIRST[column] : direction === "desc",
@@ -74,7 +74,7 @@ export function viewToUrl(view: ScannerView, meta: Meta): URLSearchParams {
   const add = (name: string, value: string | null, isSet = value !== null) => {
     if (isSet && value !== null) params.set(name, value)
   }
-  add("rank", view.rankBy, view.rankBy !== meta.default_variant)
+  add("rank", view.rankBy, view.rankBy !== meta.default_order)
   add("sort", view.sortBy, view.sortBy !== "rating")
   add(
     "dir",
@@ -112,13 +112,13 @@ export function sortedBy(
 /** The order after choosing a rating: another one starts with its highest. */
 export function rankedBy(
   view: ScannerView,
-  variant: TimingVariant
+  order: ListOrder
 ): Pick<ScannerView, "rankBy" | "sortBy" | "descending"> {
-  const order =
-    view.rankBy === variant
+  const sorting =
+    view.rankBy === order
       ? sortedBy(view, "rating")
       : { sortBy: "rating" as const, descending: DESCENDING_FIRST.rating }
-  return { rankBy: variant, ...order }
+  return { rankBy: order, ...sorting }
 }
 
 function known(value: string | null, values: string[]): string | null {

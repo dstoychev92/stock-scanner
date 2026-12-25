@@ -1232,6 +1232,7 @@ class LoggedRatingOut(NamedRating):
     base: float
     final: float
     color: str
+    signs_only: bool
 
 
 class HorizonOutcomeOut(BaseModel):
@@ -1265,7 +1266,6 @@ class HistoryEntryOut(BaseModel):
     close: float | None
     ratings: list[LoggedRatingOut]
     best_strategy: Strategy | None
-    signs_only: bool
     adjustment: int | None
     not_rated: list[str]
     signals: list[str]

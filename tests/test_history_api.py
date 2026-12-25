@@ -319,11 +319,12 @@ def test_the_history_of_a_stock(client: TestClient, small: Settings) -> None:
         "name": "Short-term",
         "base": 50.0,
         "final": 55.0,
+        "signs_only": False,
         "color": rating_color(55.0, small.rating.color),
     }
     assert [rating["final"] for rating in first["ratings"]] == [55.0, 65.0, 75.0]
     assert first["best_strategy"] == "long_term"
-    assert (first["signals"], first["not_rated"], first["signs_only"]) == (["T1", "V1"], [], False)
+    assert (first["signals"], first["not_rated"]) == (["T1", "V1"], [])
     assert (first["outlook"]["state"], first["outlook"]["not_counted"]) == ("came_true", None)
     assert repeated["outlook"]["not_counted"]["mark"] == "REPEATED"
     assert first["outcomes"] == [
@@ -365,8 +366,6 @@ def test_an_entry_without_a_rating(client: TestClient, small: Settings) -> None:
     [sent] = client.get("/api/stocks/AAA/history").json()["entries"]
     assert (sent["ratings"], sent["close"], sent["no_outlook"]) == ([], None, None)
     assert sent["not_rated"] == ["Not among the scanned stocks"]
-    assert not sent["signs_only"]
-    assert client.get("/api/stocks/BBB/history").json()["entries"][0]["signs_only"]
 
 
 def test_stocks_without_an_entry(client: TestClient, small: Settings, tmp_path: Path) -> None:

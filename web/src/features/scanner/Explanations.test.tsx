@@ -77,19 +77,19 @@ describe("an explanation by the AI model", () => {
     expect(asked.map(({ search }) => search)).toEqual(["?scan_date=2026-12-21"])
   })
 
-  it("shows both ratings with the news adjustment", async () => {
+  it("shows the ratings with the news adjustment", async () => {
     await open("?stock=AAA")
     await loaded(BY_THE_MODEL.why_now)
     const lines = within(section())
       .getAllByRole("listitem")
       .map((item) => item.textContent)
     expect(lines).toEqual([
-      "All groups: base 78, news -10, final68",
-      "Best entry: base 58, news -10, final48",
+      "Long-term: base 78, news -10, final68",
+      "Medium-term: base 58, news -10, final48",
     ])
     expect(
       within(section()).getByRole("img", {
-        name: "All groups, final: 68 of 100",
+        name: "Long-term, final: 68 of 100",
       })
     ).toHaveStyle({ backgroundColor: "rgb(6, 200, 90)" })
     expect(section()).toHaveTextContent(
@@ -193,14 +193,14 @@ describe("an explanation by the AI model", () => {
     expect(within(section("News")).queryByRole("list")).toBeNull()
   })
 
-  it("marks the final rating of a timing-only stock", async () => {
+  it("marks the final rating of a signs-only stock", async () => {
     await open("?stock=BRK.B", {
       "GET /api/stocks/BRK.B/explanation": ok(written("BRK.B", BY_THE_MODEL)),
     })
     await loaded(BY_THE_MODEL.why_now)
     expect(
       within(section()).getByRole("img", {
-        name: "All groups, final: 68 of 100, timing only",
+        name: "Long-term, final: 68 of 100, signs only",
       })
     ).toBeVisible()
   })

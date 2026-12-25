@@ -1777,8 +1777,6 @@ export interface components {
             /** Ratings */
             ratings: components["schemas"]["LoggedRatingOut"][];
             best_strategy: components["schemas"]["Strategy"] | null;
-            /** Signs Only */
-            signs_only: boolean;
             /** Adjustment */
             adjustment: number | null;
             /** Not Rated */
@@ -2001,6 +1999,8 @@ export interface components {
             final: number;
             /** Color */
             color: string;
+            /** Signs Only */
+            signs_only: boolean;
         };
         /**
          * MarketOut

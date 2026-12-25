@@ -5,12 +5,13 @@ import type {
   RatingCheck,
   Regime,
   Statistic,
+  Strategy,
   Subject,
   SubjectRef,
-  TimingVariant,
 } from "@/api/types"
 
 import type { ColumnId } from "./columns"
+import { ALL_DAYS } from "./view"
 
 /** One row of a table. */
 export interface SubjectRow {
@@ -68,14 +69,25 @@ export function sortRows(
 
 export function findCheck(
   backtest: Backtest,
-  variant: TimingVariant,
+  strategy: Strategy,
   horizon: number,
   regime: Regime
 ): RatingCheck | undefined {
   return backtest.checks.find(
     (check) =>
-      check.variant === variant &&
+      check.strategy === strategy &&
       check.horizon === horizon &&
       check.regime === regime
+  )
+}
+
+/** The check of a strategy at the first of its horizons, for all days. */
+export function findMainCheck(
+  backtest: Backtest,
+  strategy: Strategy
+): RatingCheck | undefined {
+  return backtest.checks.find(
+    (check) =>
+      check.strategy === strategy && check.is_main && check.regime === ALL_DAYS
   )
 }

@@ -2,13 +2,13 @@ import { DASH, formatScore, UNKNOWN } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 interface RatingChipProps {
-  /** Which rating it is, for screen readers and the tooltip: "All groups". */
+  /** Which rating it is, for screen readers and the tooltip: "Long-term". */
   label: string
   value: number | null
   /** The colour that the API sends with the value; never computed here. */
   color: string | null
-  /** Set for a rating without company quality: marked with a "T" and a dashed line. */
-  isTimingOnly?: boolean
+  /** Set for a rating without company quality: marked with an "S" and a dashed line. */
+  isSignsOnly?: boolean
   className?: string
 }
 
@@ -17,14 +17,14 @@ export function RatingChip({
   label,
   value,
   color,
-  isTimingOnly = false,
+  isSignsOnly = false,
   className,
 }: RatingChipProps) {
   const number =
     value === null
       ? `${label}: ${UNKNOWN}`
       : `${label}: ${formatScore(value)} of 100`
-  const text = isTimingOnly ? `${number}, timing only` : number
+  const text = isSignsOnly ? `${number}, signs only` : number
   return (
     <span
       role="img"
@@ -35,14 +35,14 @@ export function RatingChip({
         color === null
           ? "bg-muted text-muted-foreground"
           : "text-chip-foreground",
-        isTimingOnly &&
+        isSignsOnly &&
           "gap-1 outline-1 -outline-offset-2 outline-chip-foreground outline-dashed",
         className
       )}
       style={color === null ? undefined : { backgroundColor: color }}
     >
       {value === null ? DASH : formatScore(value)}
-      {isTimingOnly && <span className="text-[10px]">T</span>}
+      {isSignsOnly && <span className="text-[10px]">S</span>}
     </span>
   )
 }

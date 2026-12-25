@@ -114,8 +114,14 @@ describe("the table", () => {
     expect(first.getByText("Energy")).toBeVisible()
     expect(first.getByText("1,250.50")).toBeVisible()
     expect(
-      first.getByRole("img", { name: "All groups: 56 of 100" })
+      first.getByRole("img", { name: "Long-term: 56 of 100" })
     ).toHaveStyle({ backgroundColor: "rgb(1, 200, 90)" })
+    expect(
+      first.getByRole("img", { name: "Best: Short-term: 80 of 100" })
+    ).toHaveStyle({ backgroundColor: "rgb(5, 200, 90)" })
+    expect(
+      within(row("BBB")).getByRole("img", { name: "No strategy fits" })
+    ).toHaveTextContent("–")
     expect(
       first.getByRole("img", { name: "change over 5 sessions: +8.3" })
     ).toHaveTextContent("+8.3")
@@ -185,24 +191,24 @@ describe("the table", () => {
     }
   })
 
-  it("says how many stocks are timing-only", async () => {
+  it("says how many stocks are signs-only", async () => {
     await open()
     act(() => {
-      screen.getByRole("button", { name: "2 timing only" }).focus()
+      screen.getByRole("button", { name: "2 signs only" }).focus()
     })
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "The timing alone."
+      "The signs alone."
     )
   })
 
   it("says when all of them are, also beside the excluded stocks", async () => {
     await open("?view=excluded", {
       ...STOCKS,
-      timing_only: true,
-      timing_only_count: 4,
+      signs_only: true,
+      signs_only_count: 4,
     })
     act(() => {
-      screen.getByRole("button", { name: "Timing only" }).focus()
+      screen.getByRole("button", { name: "Signs only" }).focus()
     })
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "No stock has company figures."
@@ -210,18 +216,18 @@ describe("the table", () => {
   })
 
   it("says nothing about it when every stock has a quality rating", async () => {
-    await open("", { ...STOCKS, timing_only_count: 0 })
+    await open("", { ...STOCKS, signs_only_count: 0 })
     expect(
-      screen.queryByRole("button", { name: /^\d* ?timing only$/i })
+      screen.queryByRole("button", { name: /^\d* ?signs only$/i })
     ).toBeNull()
   })
 
-  it("marks the ratings of a timing-only stock", async () => {
+  it("marks the ratings of a signs-only stock", async () => {
     await open()
     const chips = within(row("BRK.B")).getAllByRole("img", {
-      name: /25 of 100, timing only$/,
+      name: /25 of 100, signs only$/,
     })
-    expect(chips.map((chip) => chip.textContent)).toEqual(["25T", "25T"])
+    expect(chips.map((chip) => chip.textContent)).toEqual(["25S", "25S"])
     expect(within(row("AAA")).queryByRole("img", { name: /only/ })).toBeNull()
 
     const mark = chips[0]?.closest("button")
@@ -232,18 +238,18 @@ describe("the table", () => {
       mark?.focus()
     })
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Timing only. None are stored."
+      "Signs only. None are stored."
     )
   })
 
   it("names the rating columns after what they show", async () => {
     await open()
-    expect(header(/All groups/)).toHaveTextContent(
-      "All groupsbuy rating, change"
-    )
-    expect(header(/Best entry/)).toHaveTextContent(
-      "Best entrybuy rating, change"
-    )
+    expect(header(/^Strategy/)).toHaveTextContent("Strategyits rating")
+    for (const name of ["Short-term", "Medium-term", "Long-term"]) {
+      expect(header(new RegExp(name))).toHaveTextContent(
+        `${name}rating, change`
+      )
+    }
   })
 
   it("shows the quality rating, and a dash without one", async () => {
@@ -285,13 +291,29 @@ describe("the table", () => {
     )
   })
 
-  it("ranks by the other rating", async () => {
+  it("has four orders, that of the best strategy first", async () => {
     await open()
-    await rankBy("Best entry")
+    expect(
+      within(screen.getByRole("radiogroup", { name: "Rank by" }))
+        .getAllByRole("radio")
+        .map((radio) => radio.textContent)
+    ).toEqual(["Best strategy", "Short-term", "Medium-term", "Long-term"])
+    expect(screen.getByRole("radio", { name: "Best strategy" })).toBeChecked()
+    await rankBy("Short-term")
+    expect(tickers()).toEqual(["AAA", "BRK.B", "CCC", "BBB"])
+    await rankBy("Long-term")
+    expect(tickers()).toEqual(["AAA", "CCC", "BRK.B", "BBB"])
+    await user.click(header(/^Strategy/))
+    await expectAddress("")
+  })
+
+  it("ranks by another rating", async () => {
+    await open()
+    await rankBy("Medium-term")
     // Equal ratings share a rank and are ordered by ticker.
     expect(tickers()).toEqual(["CCC", "AAA", "BBB", "BRK.B"])
     expect(ranks()).toEqual(["1", "2", "3", "3"])
-    await expectAddress("?rank=best_entry")
+    await expectAddress("?rank=medium_term")
   })
 
   it("sorts by its headers, equal values by ticker", async () => {
@@ -315,10 +337,10 @@ describe("the table", () => {
 
   it("ranks by the rating whose header is clicked", async () => {
     await open()
-    await user.click(header(/Best entry/))
+    await user.click(header(/Medium-term/))
     expect(tickers()).toEqual(["CCC", "AAA", "BBB", "BRK.B"])
-    expect(screen.getByRole("radio", { name: "Best entry" })).toBeChecked()
-    await user.click(header(/Best entry/))
+    expect(screen.getByRole("radio", { name: "Medium-term" })).toBeChecked()
+    await user.click(header(/Medium-term/))
     expect(tickers()).toEqual(["BBB", "BRK.B", "AAA", "CCC"])
   })
 })
@@ -357,10 +379,11 @@ describe("the filters", () => {
 
   it("set a minimum for the rating ranked by", async () => {
     await open()
+    await rankBy("Long-term")
     await user.type(minimum(), "50")
     // CCC has 50 but for a rounding error.
     expect(tickers()).toEqual(["AAA", "CCC"])
-    await rankBy("Best entry")
+    await rankBy("Medium-term")
     await user.clear(minimum())
     await user.type(minimum(), "70")
     expect(tickers()).toEqual(["CCC"])
@@ -371,7 +394,7 @@ describe("the filters", () => {
 
   it("work together and are cleared together", async () => {
     await open()
-    await rankBy("Best entry")
+    await rankBy("Medium-term")
     await user.type(search(), "a")
     await choose("Sector", "Energy")
     await choose("Signal group", "Volume")
@@ -379,13 +402,13 @@ describe("the filters", () => {
     expect(tickers()).toEqual(["AAA"])
     expect(count()).toBe("1 of 4")
     await expectAddress(
-      "?rank=best_entry&q=a&sector=Energy&group=volume&min=30"
+      "?rank=medium_term&q=a&sector=Energy&group=volume&min=30"
     )
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(tickers()).toEqual(["CCC", "AAA", "BBB", "BRK.B"])
     expect(search()).toHaveValue("")
     expect(minimum()).toHaveValue(null)
-    await expectAddress("?rank=best_entry")
+    await expectAddress("?rank=medium_term")
   })
 
   it("say when nothing matches", async () => {
@@ -461,7 +484,7 @@ describe("the selection", () => {
 describe("the address", () => {
   it("is read when the page opens", async () => {
     await open(
-      "?rank=best_entry&sort=close&dir=asc&q=a&sector=Energy&group=volume&min=20&stock=BRK.B"
+      "?rank=medium_term&sort=close&dir=asc&q=a&sector=Energy&group=volume&min=20&stock=BRK.B"
     )
     expect(search()).toHaveValue("a")
     expect(screen.getByRole("combobox", { name: "Sector" })).toHaveTextContent(
@@ -471,7 +494,7 @@ describe("the address", () => {
       screen.getByRole("combobox", { name: "Signal group" })
     ).toHaveTextContent("Volume")
     expect(minimum()).toHaveValue(20)
-    expect(screen.getByRole("radio", { name: "Best entry" })).toBeChecked()
+    expect(screen.getByRole("radio", { name: "Medium-term" })).toBeChecked()
     expect(tickers()).toEqual(["AAA"])
     // Its row is filtered out, but the link was to this stock.
     expect(details("BRK.B")).toBeVisible()
@@ -505,7 +528,7 @@ describe("the excluded stocks", () => {
       "XXXXenoEnergy4.00Price too low, No price dataMore"
     )
     expect(second).toHaveTextContent("YYYYonderIndustrials–No price dataMore")
-    expect(within(list).queryByText("All groups")).toBeNull()
+    expect(within(list).queryByText("Long-term")).toBeNull()
     expect(screen.queryByRole("radiogroup", { name: "Rank by" })).toBeNull()
     expect(count()).toBe("2 of 2")
     await expectAddress("?view=excluded")
@@ -529,8 +552,9 @@ describe("the details", () => {
 
     const ratings = within(panel.getByRole("region", { name: "Ratings" }))
     for (const name of [
-      "All groups: 56 of 100",
-      "Best entry: 58 of 100",
+      "Short-term: 80 of 100",
+      "Medium-term: 58 of 100",
+      "Long-term: 56 of 100",
       "change over 5 sessions: +8.3",
       "change over 5 sessions: -4.2",
     ]) {
@@ -538,11 +562,15 @@ describe("the details", () => {
     }
     const sums = screen.getByRole("region", { name: "Ratings" })
     expect(sums).toHaveTextContent(
-      "55.8 = 35.8 from timing (60% of 59.7) + 20 from quality (40% of 50)"
+      "80 = Entry trigger 50 + Uptrend behind it 30"
     )
     expect(sums).toHaveTextContent(
-      "57.5 = 37.5 from timing (60% of 62.5) + 20 from quality (40% of 50)"
+      "57.5 = Uptrend 15 + Entry 22.5 + Quality 20"
     )
+    expect(sums).toHaveTextContent(
+      "55.8 = Long trend 15 + Accumulation 20.8 + Quality 20"
+    )
+    expect(sums).toHaveTextContent("Strategy: Short-term")
 
     expect(
       panel
@@ -554,7 +582,7 @@ describe("the details", () => {
       "Outlook",
       "Ratings",
       "Price chart",
-      "Timing breakdown",
+      "Signals by group",
       "Company quality",
       "Earnings",
       "News",
@@ -562,16 +590,7 @@ describe("the details", () => {
       "History",
       "Indicator values",
     ])
-    const breakdown = panel.getByRole("region", { name: "Timing breakdown" })
-    expect(breakdown).toHaveTextContent(
-      "All groups, timing 59.7 = Trend 12.5 + Breakout 0 + Pullback 16.7 + Momentum 5.6 + Volume 16.7 + Relative strength 8.3"
-    )
-    expect(breakdown).toHaveTextContent(
-      "Best entry, timing 62.5 = Trend 18.8 + Entry 25 + Volume 12.5 + Relative strength 6.3"
-    )
-    expect(breakdown).toHaveTextContent(
-      "Entry is the best of Breakout, Pullback, Momentum. Here Pullback counts."
-    )
+    const breakdown = panel.getByRole("region", { name: "Signals by group" })
     expect(breakdown).toHaveTextContent("Pullback100")
     const signal = (name: string) =>
       within(breakdown).getByRole("button", { name }).closest("li")
@@ -583,8 +602,10 @@ describe("the details", () => {
     await open("?stock=AAA")
     const ratings = within(screen.getByRole("region", { name: "Ratings" }))
     await user.tab()
-    ratings.getByRole("button", { name: "Best entry" }).focus()
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("The best.")
+    ratings.getByRole("button", { name: "Medium-term" }).focus()
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "A trend. Typical holding time: weeks."
+    )
   })
 
   it("show the indicator values by their kind", async () => {
@@ -596,21 +617,15 @@ describe("the details", () => {
     expect(values).toHaveTextContent("Cross above zeroyes")
   })
 
-  it("say that a rating is timing-only", async () => {
+  it("say that a rating is signs-only", async () => {
     await open("?stock=BRK.B")
     const ratings = screen.getByRole("region", { name: "Ratings" })
-    expect(ratings).toHaveTextContent("25 = timing 25 alone. None are stored.")
-    expect(ratings).not.toHaveTextContent("from quality")
+    expect(ratings).toHaveTextContent("Signs only. None are stored.")
+    expect(ratings).toHaveTextContent("Strategy: No strategy fits")
+    expect(ratings).not.toHaveTextContent("+ Quality")
     const quality = screen.getByRole("region", { name: "Company quality" })
     expect(quality).toHaveTextContent(
       /^Company qualityNo quality rating. None are stored.$/
-    )
-  })
-
-  it("say when an old scan has no parts", async () => {
-    await open("?stock=BBB")
-    expect(details("BBB")).toHaveTextContent(
-      "The parts of All groups were not stored with this scan."
     )
   })
 
@@ -680,7 +695,7 @@ describe("too few company figures", () => {
     expect(within(section).queryByRole("img")).toBeNull()
     expect(within(section).getAllByRole("row")).toHaveLength(5)
     expect(screen.getByRole("region", { name: "Ratings" })).toHaveTextContent(
-      "0 = timing 0 alone. Only 1 of 4 figures."
+      "Signs only. Only 1 of 4 figures."
     )
     expect(
       within(row("BBB")).getByRole("img", { name: "Quality: not available" })
@@ -772,55 +787,56 @@ describe("the check of the ratings", () => {
   const marks = (area: HTMLElement) =>
     within(area).getAllByRole("link", { name: /by the backtest/ })
 
-  it("is beside the filters, for the rating ranked by", async () => {
+  it("is beside the filters, for the strategy ranked by", async () => {
     await open()
+    await rankBy("Long-term")
     const filters = screen.getByRole("region", { name: "Filters" })
     await within(filters).findByRole("link")
     const [mark] = marks(filters)
     expect(mark).toHaveTextContent(
-      "Not confirmed by the backtest (timing part only)"
+      "Not confirmed by the backtest (signs part only)"
     )
-    expect(mark).toHaveAttribute("href", "/backtest?show=ratings")
+    expect(mark).toHaveAttribute("href", "/backtest?show=ratings&horizon=20")
     act(() => {
       mark?.focus()
     })
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "The check of all_groups, 20, all.Only the timing part is tested."
+      "The check of long_term, 20, all.Only the signs are tested."
     )
-    await rankBy("Best entry")
+    await rankBy("Medium-term")
     act(() => {
       marks(filters)[0]?.blur()
       marks(filters)[0]?.focus()
     })
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "The check of best_entry, 20, all."
+      "The check of medium_term, 20, all."
     )
   })
 
-  it("is below both ratings in the details, also when confirmed", async () => {
-    const definition = { ...BACKTEST.definition, default_horizon: 5 }
-    await open("?stock=AAA", STOCKS, META, ok({ ...BACKTEST, definition }))
+  it("is beside every rating in the details, also when confirmed", async () => {
+    await open("?stock=AAA")
     const ratings = screen.getByRole("region", { name: "Ratings" })
     await within(ratings).findAllByRole("link")
     expect(marks(ratings).map((mark) => mark.textContent)).toEqual([
-      "Not confirmed by the backtest (timing part only)",
-      "Confirmed by the backtest (timing part only)",
+      "Confirmed by the backtest (signs part only)",
+      "Not confirmed by the backtest (signs part only)",
+      "Not confirmed by the backtest (signs part only)",
     ])
   })
 
   it("leads to the rating bands", async () => {
-    await open()
+    await open("?rank=long_term")
     await user.click(
       await screen.findByRole("link", { name: /by the backtest/ })
     )
     expect(
-      await screen.findByRole("table", { name: "Rating bands of All groups" })
+      await screen.findByRole("table", { name: "Rating bands of Long-term" })
     ).toBeVisible()
   })
 
   it("is absent without a backtest", async () => {
     await open("?stock=AAA", STOCKS, META, httpError(404, "None."))
-    await screen.findByText(/No backtest is stored yet/)
+    await screen.findByText("None.")
     expect(screen.queryByRole("link", { name: /by the backtest/ })).toBeNull()
   })
 })
@@ -846,8 +862,8 @@ describe("similar past cases", () => {
     expect(cases().map(([name]) => name)).toEqual([
       "Baseline (all rated stocks)",
       "Trend + Pullback + Volume",
-      "All groups 50 to under 60",
-      "Best entry 60 to under 70",
+      "Medium-term 60 to under 70",
+      "Long-term 50 to under 60",
       "T1Uptrend",
       "P1Dip",
       "V1Heavy",
@@ -872,8 +888,8 @@ describe("similar past cases", () => {
   it("say when there are too few", async () => {
     await open("?stock=CCC")
     await within(section()).findByRole("table")
-    expect(cases()[3]).toEqual([
-      "Best entry 70 to under 80",
+    expect(cases()[2]).toEqual([
+      "Medium-term 70 to under 80",
       "3",
       "fewer than 30 cases",
     ])
@@ -905,11 +921,7 @@ describe("similar past cases", () => {
 
   it("say when no backtest is stored or it cannot be loaded", async () => {
     await open("?stock=AAA", STOCKS, META, httpError(404, "None."))
-    expect(
-      await within(section()).findByText(
-        "No backtest is stored yet. The next scan run stores one."
-      )
-    ).toBeVisible()
+    expect(await within(section()).findByText("None.")).toBeVisible()
     cleanup()
     await open("?stock=AAA", STOCKS, META, httpError(500, "Broken."))
     expect(await within(section()).findByRole("alert")).toHaveTextContent(

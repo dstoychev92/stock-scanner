@@ -1,9 +1,10 @@
 import { type ColumnDef } from "@tanstack/react-table"
 import { type ReactNode, type RefObject, useMemo } from "react"
 
-import type { Meta, Scan, ScanRow } from "@/api/types"
+import type { ListOrder, Meta, Scan, ScanRow } from "@/api/types"
 import { RatingChip } from "@/components/RatingChip"
 import { DASH, formatPrice } from "@/lib/format"
+import { cn } from "@/lib/utils"
 
 import { EarningsTag } from "./EarningsTag"
 import { ExplanationTag } from "./ExplanationTag"
@@ -12,6 +13,7 @@ import { RatingWithChange } from "./RatingWithChange"
 import { SignalTags } from "./SignalTags"
 import { StockName } from "./StockName"
 import { StockTable } from "./StockTable"
+import { rankBy as rankOf } from "./filterStocks"
 import { features } from "./tableFeatures"
 import { isSortColumn, rankedBy, type ScannerView, sortedBy } from "./view"
 
@@ -27,7 +29,8 @@ interface RatedTableProps {
   empty: ReactNode
 }
 
-/** The rated stocks in the chosen order. A narrow table leaves out the sector, then the signals. */
+/** The rated stocks in the chosen order. A narrow table leaves out the sector, then the signals, then the
+ * ratings that it is not ranked by. */
 export function RatedTable({
   scan,
   meta,
@@ -58,8 +61,8 @@ export function RatedTable({
       rows={rows}
       sorting={sorting}
       onSort={(id) => {
-        const variant = meta.variants.find((entry) => entry.id === id)
-        if (variant) onChange(rankedBy(view, variant.id))
+        const order = meta.orders.find((entry) => entry.id === id)
+        if (order) onChange(rankedBy(view, order.id))
         else if (isSortColumn(id)) {
           onChange(sortedBy(view, id))
         }
@@ -85,8 +88,8 @@ function ratedColumns(
     {
       id: "rank",
       header: "Rank",
-      accessorFn: (row) => row.ratings[rankBy].rank,
-      cell: ({ row }) => row.original.ratings[rankBy].rank,
+      accessorFn: (row) => rankOf(row, rankBy),
+      cell: ({ row }) => rankOf(row.original, rankBy),
       meta: {
         className: "w-11 text-right text-muted-foreground tabular-nums",
       },
@@ -110,7 +113,7 @@ function ratedColumns(
       ),
       // Takes what the others leave. In a table with more room than the names need, all
       // columns have a width and share the rest in proportion.
-      meta: { className: "@6xl:w-80", sortBy: "ticker" },
+      meta: { className: "@7xl:w-64", sortBy: "ticker" },
     },
     {
       id: "sector",
@@ -123,7 +126,7 @@ function ratedColumns(
         </div>
       ),
       meta: {
-        className: "hidden w-41 @4xl:table-cell",
+        className: "hidden w-41 @7xl:table-cell",
         sortBy: "sector",
       },
     },
@@ -138,12 +141,24 @@ function ratedColumns(
         sortBy: "close",
       },
     },
-    ...meta.variants.map(
+    {
+      id: "best" satisfies ListOrder,
+      header: () => (
+        <span title={meta.best_strategy.description}>
+          {meta.best_strategy.name}
+        </span>
+      ),
+      accessorFn: (row) => -row.best.rank,
+      sortFn: "basic",
+      cell: ({ row }) => <BestStrategy row={row.original} meta={meta} />,
+      meta: { className: "w-31", sortBy: "rating", note: "its rating" },
+    },
+    ...meta.strategies.map(
       ({ id, name }): ColumnDef<typeof features, ScanRow> => ({
         id,
         header: () => (
           <span
-            title={`Buy rating by ${name}, and its change over ${sessions} sessions`}
+            title={`${name} rating, and its change over ${sessions} sessions`}
           >
             {name}
           </span>
@@ -157,13 +172,14 @@ function ratedColumns(
             rating={row.original.ratings[id]}
             sessions={sessions}
             meta={meta}
-            timingOnlyReason={row.original.timing_only_reason}
+            noQualityReason={row.original.no_quality_reason}
           />
         ),
         meta: {
-          className: "w-27",
+          // A narrow table has only the one that it is ranked by.
+          className: cn("w-27", id !== rankBy && "hidden @4xl:table-cell"),
           sortBy: "rating",
-          note: "buy rating, change",
+          note: "rating, change",
         },
       })
     ),
@@ -185,7 +201,7 @@ function ratedColumns(
       cell: ({ row }) => (
         <SignalTags signals={meta.signals} active={row.original.signals} />
       ),
-      meta: { className: "hidden w-52 @3xl:table-cell" },
+      meta: { className: "hidden w-52 @6xl:table-cell" },
     },
     {
       id: "more",
@@ -196,6 +212,30 @@ function ratedColumns(
   ]
 }
 
+/** The strategy that fits a stock best with its rating; a dash if none does. */
+function BestStrategy({ row, meta }: { row: ScanRow; meta: Meta }) {
+  const { strategy, rating, color } = row.best
+  const name = meta.strategies.find(({ id }) => id === strategy)?.name
+  if (name === undefined) {
+    return (
+      <span
+        role="img"
+        aria-label={meta.best_strategy.none}
+        title={meta.best_strategy.none}
+        className="text-muted-foreground"
+      >
+        {DASH}
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="w-18">{name}</span>
+      <RatingChip label={`Best: ${name}`} value={rating} color={color} />
+    </span>
+  )
+}
+
 /** The quality rating and how many figures it is made of; a dash without any. */
 function QualityCell({ row, meta }: { row: ScanRow; meta: Meta }) {
   const { quality } = row
@@ -204,7 +244,7 @@ function QualityCell({ row, meta }: { row: ScanRow; meta: Meta }) {
       <span
         role="img"
         aria-label={`${meta.quality.name}: not available`}
-        title={row.timing_only_reason ?? undefined}
+        title={row.no_quality_reason ?? undefined}
         className="inline-block w-8 text-center text-muted-foreground"
       >
         {DASH}

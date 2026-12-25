@@ -1,6 +1,6 @@
 /** Which stocks of a scan match the filters. */
 
-import type { ExcludedStock, Meta, ScanRow } from "@/api/types"
+import type { ExcludedStock, ListOrder, Meta, ScanRow } from "@/api/types"
 
 import type { ScannerView } from "./view"
 
@@ -10,6 +10,16 @@ const RATING_TOLERANCE = 1e-6
 /** Whether there is an explanation to read, and not only a failed attempt. */
 export function hasExplanation(row: ScanRow): boolean {
   return row.explanation?.state === "written"
+}
+
+/** The rank of a stock in one of the orders. */
+export function rankBy(row: ScanRow, order: ListOrder): number {
+  return order === "best" ? row.best.rank : row.ratings[order].rank
+}
+
+/** The rating that an order goes by; 0, which passes no minimum, if no strategy fits. */
+function ratingBy(row: ScanRow, order: ListOrder): number {
+  return order === "best" ? (row.best.rating ?? 0) : row.ratings[order].rating
 }
 
 export function filterRated(
@@ -22,7 +32,7 @@ export function filterRated(
   )
   return filterMembers(rows, view).filter(
     (row) =>
-      row.ratings[view.rankBy].buy >= view.minRating - RATING_TOLERANCE &&
+      ratingBy(row, view.rankBy) >= view.minRating - RATING_TOLERANCE &&
       (!view.withExplanation || hasExplanation(row)) &&
       (view.group === null || row.signals.some((id) => inGroup.has(id)))
   )

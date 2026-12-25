@@ -98,7 +98,9 @@ it("offers a scan when none is stored", async () => {
     [RUN]: ok(RUNNING),
   })
   renderApp()
-  expect(await screen.findByText("No scan yet")).toBeVisible()
+  expect(await screen.findByText("No scan to show")).toBeVisible()
+  // The API knows whether there is none or only one that is too old.
+  expect(screen.getByText("No scan is stored yet.")).toBeVisible()
   const page = within(screen.getByRole("main"))
   await userEvent.click(page.getByRole("button", { name: "Run scan" }))
   expect(fetchMock.mock.calls.some(([{ method }]) => method === "POST")).toBe(

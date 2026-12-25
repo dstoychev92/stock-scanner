@@ -91,20 +91,33 @@ export const CHECK: Check = {
   volume_name: "Volume / 20-day mean",
   reactions: REACTIONS,
   rated: {
-    ratings: {
-      all_groups: {
-        timing: 60.2,
-        buy: 71.4,
-        color: "rgb(1, 200, 90)",
-        timing_only: false,
+    best_strategy: "long_term",
+    ratings: [
+      {
+        id: "short_term",
+        name: "Short-term",
+        signs: 50,
+        rating: 50,
+        color: "rgb(4, 200, 90)",
+        signs_only: false,
       },
-      best_entry: {
-        timing: 50.1,
-        buy: 65.6,
+      {
+        id: "medium_term",
+        name: "Medium-term",
+        signs: 50.1,
+        rating: 65.6,
         color: "rgb(2, 200, 90)",
-        timing_only: false,
+        signs_only: false,
       },
-    },
+      {
+        id: "long_term",
+        name: "Long-term",
+        signs: 60.2,
+        rating: 71.4,
+        color: "rgb(1, 200, 90)",
+        signs_only: false,
+      },
+    ],
     chance: null,
     signals: ["T1", "P1"],
     invalidation: { price: 1201.456, name: "20-day average" },
@@ -113,7 +126,7 @@ export const CHECK: Check = {
       color: "rgb(3, 200, 90)",
       fetched_at: "2026-12-20T14:44:00Z",
     },
-    timing_only_reason: null,
+    no_quality_reason: null,
     earnings: { date: "2026-12-24", sessions: 3, soon: true },
   },
   not_rated: [],

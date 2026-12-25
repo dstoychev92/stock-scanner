@@ -26,17 +26,33 @@ export interface BacktestView {
 const DEFAULT_KIND: Kind = "signals"
 export const ALL_DAYS: Regime = "all"
 
-/** The address of the rating bands, for the default horizon and all days. */
-export const RATING_BANDS_LINK = `${BACKTEST.path}?show=${"ratings" satisfies Kind}`
+/** The address of the rating bands for a horizon and all days. */
+export function ratingBandsLink(horizon: number): string {
+  return `${BACKTEST.path}?show=${"ratings" satisfies Kind}&horizon=${horizon}`
+}
+
+/** The horizons to choose from: ratings also have those at which only they are checked. */
+export function horizonsOf(
+  kind: Kind,
+  { definition }: Pick<Backtest, "definition">
+): number[] {
+  if (kind !== "ratings") return definition.horizons
+  const checked = Object.values(definition.check_horizons).flat()
+  return [...new Set([...definition.horizons, ...checked])].toSorted(
+    (one, other) => one - other
+  )
+}
 
 export function viewFromUrl(
   params: URLSearchParams,
   { definition, regimes }: Backtest
 ): BacktestView {
   const horizon = Number(params.get("horizon"))
+  const kind =
+    KINDS.find(({ id }) => id === params.get("show"))?.id ?? DEFAULT_KIND
   return {
-    kind: KINDS.find(({ id }) => id === params.get("show"))?.id ?? DEFAULT_KIND,
-    horizon: definition.horizons.includes(horizon)
+    kind,
+    horizon: horizonsOf(kind, { definition }).includes(horizon)
       ? horizon
       : definition.default_horizon,
     regime: regimes.find(({ id }) => id === params.get("days"))?.id ?? ALL_DAYS,

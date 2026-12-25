@@ -17,33 +17,38 @@ const NO_SCORES = {
   momentum: 0,
   volume: 0,
   relative_strength: 0,
-  entry: 0,
 }
 
-/** The combination of groups, the lower limits of both rating bands, and the signals. */
+/** The combination of groups, the lower limits of the rating bands (medium- and long-term), and the signals. */
 function subjects(
   groups: string,
-  allGroups: number,
-  bestEntry: number,
+  long: number,
+  medium: number,
   signals: string[]
 ): SubjectRef[] {
   return [
     { kind: "groups", key: groups },
-    { kind: "band", key: `all_groups:${allGroups}` },
-    { kind: "band", key: `best_entry:${bestEntry}` },
+    { kind: "band", key: `medium_term:${medium}` },
+    { kind: "band", key: `long_term:${long}` },
     ...signals.map((key) => ({ kind: "signal" as const, key })),
   ]
 }
 
-/** The two parts of a rating whose stock has a quality rating. */
-function parts(timing: number, quality: number) {
-  const points = { timing_points: 0.6 * timing, quality_points: 0.4 * quality }
+/** The parts of a rating whose stock has a quality rating, which counts 40%. */
+function parts(signs: number, quality: number, components = {}) {
+  const points = 0.4 * quality
   return {
-    timing,
-    timing_only: false,
-    buy: points.timing_points + points.quality_points,
-    ...points,
+    signs,
+    signs_only: false,
+    rating: 0.6 * signs + points,
+    quality_points: points,
+    components,
   } satisfies Partial<Rating>
+}
+
+/** A short-term rating: quality has no weight in it, so it never lacks any. */
+function short(rank: number, value: number) {
+  return { ...rating(rank, value), signs_only: false }
 }
 
 const NOT_AVAILABLE = {
@@ -101,36 +106,44 @@ function ranked(
   return { value, score, scope, group_size: size, loss: false }
 }
 
-/** AAA and CCC have a quality rating and an explanation (that of CCC is a sample); the others are timing-only. In the order of "All groups". By "Best entry" it is CCC, AAA, then BBB and BRK.B. */
+/**
+ * AAA and CCC have a quality rating and an explanation (that of CCC is a sample); the others are
+ * signs only. In the order of the best strategy, which fits none of the last two. By
+ * "Medium-term" it is CCC, AAA, then BBB and BRK.B.
+ */
 export const ROWS: ScanRow[] = [
   {
     ticker: "AAA",
     name: "Alpha Works",
     sector: "Energy",
     close: 1250.5,
+    best: {
+      strategy: "short_term",
+      rating: 80,
+      color: "rgb(5, 200, 90)",
+      rank: 1,
+    },
     ratings: {
-      all_groups: {
-        ...rating(1, 0, 8.33),
-        ...parts(59.72, 50),
-        contributions: {
-          trend: 12.5,
-          breakout: 0,
-          pullback: 16.67,
-          momentum: 5.55,
-          volume: 16.67,
-          relative_strength: 8.33,
+      short_term: {
+        ...short(1, 80),
+        components: {
+          trigger: { score: 100, points: 50 },
+          trend: { score: 60, points: 30 },
         },
       },
-      best_entry: {
+      medium_term: {
         ...rating(2, 0, -4.2),
-        ...parts(62.5, 50),
-        contributions: {
-          trend: 18.75,
-          entry: 25,
-          volume: 12.5,
-          relative_strength: 6.25,
-        },
-        entry_group: "pullback",
+        ...parts(62.5, 50, {
+          trend: { score: 50, points: 15 },
+          entry: { score: 75, points: 22.5 },
+        }),
+      },
+      long_term: {
+        ...rating(1, 0, 8.33),
+        ...parts(59.72, 50, {
+          long_trend: { score: 50, points: 15 },
+          accumulation: { score: 69.44, points: 20.83 },
+        }),
       },
     },
     group_scores: { ...NO_SCORES, trend: 50, pullback: 100, volume: 100 },
@@ -150,7 +163,7 @@ export const ROWS: ScanRow[] = [
       "V1",
     ]),
     quality: ALL_FIGURES,
-    timing_only_reason: null,
+    no_quality_reason: null,
     earnings: { date: "2026-12-24", sessions: 3, soon: true },
     invalidation: { price: 1201.456, name: "20-day average" },
     explanation: { state: "written", is_sample: false, points: -10 },
@@ -160,16 +173,23 @@ export const ROWS: ScanRow[] = [
     name: "Copper",
     sector: "Materials",
     close: 20,
+    best: {
+      strategy: "medium_term",
+      rating: 77,
+      color: "rgb(1, 200, 90)",
+      rank: 2,
+    },
     ratings: {
-      all_groups: { ...rating(2, 0, null), ...parts(30 - 1e-10, 80) },
-      best_entry: { ...rating(1, 0), ...parts(75, 80) },
+      short_term: short(3, 25),
+      medium_term: { ...rating(1, 0), ...parts(75, 80) },
+      long_term: { ...rating(2, 0, null), ...parts(30 - 1e-10, 80) },
     },
     group_scores: { ...NO_SCORES, trend: 50 },
     signals: ["T1"],
     details: {},
     backtest_subjects: subjects("trend", 50, 70, ["T1"]),
     quality: A_LOSS,
-    timing_only_reason: null,
+    no_quality_reason: null,
     earnings: { date: "2027-02-10", sessions: 34, soon: false },
     invalidation: { price: 18, name: "Swing low" },
     explanation: { state: "written", is_sample: true, points: 0 },
@@ -179,13 +199,18 @@ export const ROWS: ScanRow[] = [
     name: "Berkshire",
     sector: "Energy",
     close: 500,
-    ratings: { all_groups: rating(3, 25), best_entry: rating(3, 25) },
+    best: { strategy: null, rating: null, color: null, rank: 3 },
+    ratings: {
+      short_term: short(2, 30),
+      medium_term: rating(3, 25),
+      long_term: rating(3, 25),
+    },
     group_scores: { ...NO_SCORES, volume: 100 },
     signals: ["V1"],
     details: {},
     backtest_subjects: subjects("volume", 20, 20, ["V1"]),
     quality: null,
-    timing_only_reason: "None are stored.",
+    no_quality_reason: "None are stored.",
     earnings: { date: null, sessions: null, soon: false },
     invalidation: { price: 450, name: "Swing low" },
     explanation: { state: "failed", is_sample: false, points: null },
@@ -195,13 +220,18 @@ export const ROWS: ScanRow[] = [
     name: "Beta alphabet",
     sector: "Utilities",
     close: 20,
-    ratings: { all_groups: rating(4, 0), best_entry: rating(3, 25) },
+    best: { strategy: null, rating: null, color: null, rank: 4 },
+    ratings: {
+      short_term: short(4, 0),
+      medium_term: rating(3, 25),
+      long_term: rating(4, 0),
+    },
     group_scores: NO_SCORES,
     signals: [],
     details: {},
     backtest_subjects: subjects("none", 0, 20, []),
     quality: { ...A_LOSS, rating: null, color: null, available: 1 },
-    timing_only_reason: "Only 1 of 4 figures.",
+    no_quality_reason: "Only 1 of 4 figures.",
     earnings: null,
     invalidation: null,
     explanation: null,
@@ -227,8 +257,8 @@ export const EXCLUDED: ExcludedStock[] = [
 
 export const STOCKS: Scan = {
   ...SCAN,
-  timing_only: false,
-  timing_only_count: 2,
+  signs_only: false,
+  signs_only_count: 2,
   rows: ROWS,
   excluded: EXCLUDED,
 }

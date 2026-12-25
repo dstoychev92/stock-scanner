@@ -32,9 +32,9 @@ interface ToolbarProps {
   /** How many stocks of the current list match the filters. */
   shownCount: number
   /** How many rated stocks have no quality rating. */
-  timingOnlyCount: number
+  signsOnlyCount: number
   /** Whether none of them has one. */
-  isTimingOnly: boolean
+  isSignsOnly: boolean
   /** Whether any filter that applies to the current list is set. */
   isFiltered: boolean
   onClear: () => void
@@ -49,13 +49,13 @@ export function Toolbar({
   ratedCount,
   excludedCount,
   shownCount,
-  timingOnlyCount,
-  isTimingOnly,
+  signsOnlyCount,
+  isSignsOnly,
   isFiltered,
   onClear,
 }: ToolbarProps) {
   const total = view.showExcluded ? excludedCount : ratedCount
-  const timingOnlyName = meta.buy_rating.timing_only.name
+  const signsOnlyName = meta.rating.signs_only.name
   return (
     <section
       aria-label="Filters"
@@ -77,10 +77,10 @@ export function Toolbar({
           <span className="text-muted-foreground">Rank by</span>
           <Choice
             label="Rank by"
-            options={meta.variants}
+            options={meta.orders}
             value={view.rankBy}
-            onChange={(variant) => {
-              onChange(rankedBy(view, variant))
+            onChange={(order) => {
+              onChange(rankedBy(view, order))
             }}
           />
         </div>
@@ -154,21 +154,23 @@ export function Toolbar({
         <p role="status" className="text-muted-foreground tabular-nums">
           {formatCount(shownCount)} of {formatCount(total)}
         </p>
-        {timingOnlyCount > 0 && (
+        {signsOnlyCount > 0 && (
           <Hint
             text={
-              isTimingOnly
-                ? meta.buy_rating.all_timing_only
-                : meta.buy_rating.timing_only.description
+              isSignsOnly
+                ? meta.rating.all_signs_only
+                : meta.rating.signs_only.description
             }
             className="text-xs whitespace-nowrap text-muted-foreground"
           >
-            {isTimingOnly
-              ? timingOnlyName
-              : `${formatCount(timingOnlyCount)} ${timingOnlyName.toLowerCase()}`}
+            {isSignsOnly
+              ? signsOnlyName
+              : `${formatCount(signsOnlyCount)} ${signsOnlyName.toLowerCase()}`}
           </Hint>
         )}
-        {!view.showExcluded && <RatingCheckMark variant={view.rankBy} />}
+        {!view.showExcluded && view.rankBy !== "best" && (
+          <RatingCheckMark strategy={view.rankBy} />
+        )}
         {isFiltered && (
           <Button size="sm" variant="ghost" onClick={onClear}>
             Clear filters

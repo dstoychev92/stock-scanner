@@ -261,7 +261,10 @@ def _to_ratings(row: Row) -> dict[str, LoggedRating]:
         return {name: LoggedRating(**rating) for name, rating in json.loads(row["ratings"]).items()}
     return {
         name: LoggedRating(
-            signs=row[f"{name}_timing"], base=row[f"{name}_base"], final=row[f"{name}_final"]
+            signs=row[f"{name}_timing"],
+            base=row[f"{name}_base"],
+            final=row[f"{name}_final"],
+            signs_only=row["quality"] is None,
         )
         for name in RETIRED_RATINGS
         if row[f"{name}_base"] is not None

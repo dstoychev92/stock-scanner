@@ -95,6 +95,7 @@ interface AssessmentProps {
 function Assessment({ written, rated, meta }: AssessmentProps) {
   const { explanation } = written
   const texts = meta.explanation
+  const byId = Object.fromEntries(rated.map((rating) => [rating.id, rating]))
   return (
     <section aria-label={texts.name} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -104,7 +105,7 @@ function Assessment({ written, rated, meta }: AssessmentProps) {
       <div className="flex flex-col gap-1.5">
         <h3 className="font-semibold">{texts.why}</h3>
         <p>{explanation.why_now}</p>
-        <NewsAdjustment explanation={explanation} rated={rated} meta={meta} />
+        <NewsAdjustment explanation={explanation} rated={byId} meta={meta} />
         <Risks explanation={explanation} meta={meta} />
       </div>
       <div>

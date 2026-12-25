@@ -1,4 +1,3 @@
-import { useMeta } from "@/api/queries"
 import type { TrackRecord } from "@/api/types"
 import {
   formatCorrelation,
@@ -12,7 +11,6 @@ import { SideBySideTable } from "./SideBySideTable"
 
 /** What followed the news adjustments, and whether they made the ratings better. */
 export function AdjustmentTables({ record }: { record: TrackRecord }) {
-  const { data: meta } = useMeta()
   const { groups, correlations, correlation_text: text } = record.adjustment
   const { name } = record.texts.adjustment
   const fewCases = fewCasesOf(record)
@@ -46,10 +44,7 @@ export function AdjustmentTables({ record }: { record: TrackRecord }) {
       <SideBySideTable
         label={`${name}: rank correlations`}
         rowHeading="Rating"
-        rows={correlations.map(
-          ({ variant }) =>
-            meta?.variants.find(({ id }) => id === variant)?.name ?? variant
-        )}
+        rows={correlations.map((entry) => entry.name)}
         sides={[{ name: null, values: correlations }]}
         columns={[
           {

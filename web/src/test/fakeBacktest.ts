@@ -5,11 +5,17 @@ import type {
   RatingCheck,
   Regime,
   Statistic,
+  Strategy,
   Subject,
-  TimingVariant,
 } from "@/api/types"
 
 const HORIZONS = [5, 20]
+/** Only the long-term rating has figures over 60 sessions. */
+const CHECK_HORIZONS = {
+  short_term: [5],
+  medium_term: [20],
+  long_term: [20, 60],
+}
 const REGIMES: Regime[] = ["all", "market_high", "market_low"]
 
 /**
@@ -32,26 +38,26 @@ const SUBJECTS: [Subject, cases: number, mean: number][] = [
     0.0048,
   ],
   [subject("groups", "breakout", "Breakout"), 0, 0.77],
-  [band("all_groups", 0), 9000, 0.0128],
-  [band("all_groups", 20), 400, 0.0091],
-  [band("all_groups", 50), 90, 0.0054],
-  [band("best_entry", 20), 9000, 0.0062],
-  [band("best_entry", 60), 400, 0.0054],
-  [band("best_entry", 70), 3, 0.77],
+  [band("long_term", 0), 9000, 0.0128],
+  [band("long_term", 20), 400, 0.0091],
+  [band("long_term", 50), 90, 0.0054],
+  [band("medium_term", 20), 9000, 0.0062],
+  [band("medium_term", 60), 400, 0.0054],
+  [band("medium_term", 70), 3, 0.77],
 ]
 const EXTRA = { 5: 0.1, market_high: 0.2, market_low: 0.4 }
 
 function subject(kind: Subject["kind"], key: string, name: string): Subject {
-  return { kind, key, name, signal: null, variant: null }
+  return { kind, key, name, signal: null, strategy: null }
 }
 
 function signal(id: string, name: string): Subject {
   return { ...subject("signal", id, name), signal: id }
 }
 
-function band(variant: TimingVariant, lower: number): Subject {
+function band(strategy: Strategy, lower: number): Subject {
   const name = `${lower} to under ${lower + 10}`
-  return { ...subject("band", `${variant}:${lower}`, name), variant }
+  return { ...subject("band", `${strategy}:${lower}`, name), strategy }
 }
 
 function statistic(
@@ -83,17 +89,18 @@ function statistic(
   }
 }
 
-/** Confirmed only for "Best entry" over 5 sessions. */
+/** Confirmed only for "Short-term". */
 function check(
-  variant: TimingVariant,
+  strategy: Strategy,
   horizon: number,
   regime: Regime
 ): RatingCheck {
-  const isConfirmed = variant === "best_entry" && horizon === 5
-  const about = `${variant}, ${horizon}, ${regime}`
+  const isConfirmed = strategy === "short_term"
+  const about = `${strategy}, ${horizon}, ${regime}`
   return {
-    variant,
+    strategy,
     horizon,
+    is_main: CHECK_HORIZONS[strategy][0] === horizon,
     regime,
     outcome: isConfirmed ? "confirmed" : "not_confirmed",
     label: isConfirmed
@@ -123,6 +130,7 @@ export const BACKTEST: Backtest = {
   preset: "sp1500",
   definition: {
     horizons: HORIZONS,
+    check_horizons: CHECK_HORIZONS,
     default_horizon: 20,
     band_width: 10,
     min_cases: 30,
@@ -141,16 +149,23 @@ export const BACKTEST: Backtest = {
     { id: "mean_excess_return", name: "return over SPY" },
   ],
   subjects: SUBJECTS.map(([entry]) => entry),
-  statistics: HORIZONS.flatMap((horizon) =>
+  statistics: [...HORIZONS, 60].flatMap((horizon) =>
     REGIMES.flatMap((regime) =>
-      SUBJECTS.map(([entry, cases, mean]) =>
+      SUBJECTS.filter(
+        ([{ kind, strategy }]) =>
+          horizon !== 60 ||
+          kind === "baseline" ||
+          kind === "benchmark" ||
+          strategy === "long_term"
+      ).map(([entry, cases, mean]) =>
         statistic(entry, horizon, regime, cases, mean)
       )
     )
   ),
-  checks: (["all_groups", "best_entry"] as const).flatMap((variant) =>
-    HORIZONS.flatMap((horizon) =>
-      REGIMES.map((regime) => check(variant, horizon, regime))
-    )
+  checks: (["short_term", "medium_term", "long_term"] as const).flatMap(
+    (strategy) =>
+      CHECK_HORIZONS[strategy].flatMap((horizon) =>
+        REGIMES.map((regime) => check(strategy, horizon, regime))
+      )
   ),
 }

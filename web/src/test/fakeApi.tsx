@@ -22,13 +22,69 @@ import { AppRoutes } from "@/app/AppRoutes"
 import { BACKTEST } from "./fakeBacktest"
 import { fakeOutlooks, NOTHING_SCORED } from "./fakeTrackRecord"
 
+function component(id: string, name: string, signals: string[]) {
+  return {
+    id,
+    name,
+    description: `About ${name}.`,
+    weight: 0.5,
+    mode: "any" as const,
+    signals,
+  }
+}
+
 export const META: Meta = {
   disclaimer: "This is a research aid, not financial advice.",
-  variants: [
-    { id: "all_groups", name: "All groups", description: "The average." },
-    { id: "best_entry", name: "Best entry", description: "The best." },
+  strategies: [
+    {
+      id: "short_term",
+      name: "Short-term",
+      description: "A quick move.",
+      holding_time: "days",
+      quality_weight: 0,
+      check_horizons: [5],
+      components: [
+        component("trigger", "Entry trigger", ["P1"]),
+        component("trend", "Uptrend behind it", ["T1"]),
+      ],
+    },
+    {
+      id: "medium_term",
+      name: "Medium-term",
+      description: "A trend.",
+      holding_time: "weeks",
+      quality_weight: 0.4,
+      check_horizons: [20],
+      components: [
+        component("trend", "Uptrend", ["T1", "T2"]),
+        component("entry", "Entry", ["P1"]),
+      ],
+    },
+    {
+      id: "long_term",
+      name: "Long-term",
+      description: "A sound company.",
+      holding_time: "months",
+      quality_weight: 0.4,
+      check_horizons: [20, 60],
+      components: [
+        component("long_trend", "Long trend", ["T1"]),
+        component("accumulation", "Accumulation", ["V1"]),
+      ],
+    },
   ],
-  default_variant: "all_groups",
+  best_strategy: {
+    name: "Strategy",
+    description: "The highest rating.",
+    none: "No strategy fits",
+  },
+  orders: [
+    { id: "best", name: "Best strategy", description: "The best first." },
+    { id: "short_term", name: "Short-term", description: "By this one." },
+    { id: "medium_term", name: "Medium-term", description: "By this one." },
+    { id: "long_term", name: "Long-term", description: "By this one." },
+  ],
+  default_order: "best",
   chance: {
     name: "Chance of gain",
     description: "A statistic kept as evidence, not a rating.",
@@ -66,15 +122,14 @@ export const META: Meta = {
     ],
     notes: ["The chance is a statistic of the past."],
   },
-  buy_rating: {
-    name: "Buy rating",
-    description: "Timing and quality.",
-    timing_weight: 0.6,
-    quality_weight: 0.4,
+  rating: {
+    description: "A checklist of good signs.",
+    parts: "Signs and quality.",
+    signs: "Signs",
     change: "Against the earlier day.",
-    timing_only: { name: "Timing only", description: "The timing alone." },
-    all_timing_only: "No stock has company figures.",
-    check_scope: "Only the timing part is tested.",
+    signs_only: { name: "Signs only", description: "The signs alone." },
+    all_signs_only: "No stock has company figures.",
+    check_scope: "Only the signs are tested.",
   },
   quality: { name: "Quality", description: "Relative to the others." },
   company_figures: [
@@ -173,11 +228,6 @@ export const META: Meta = {
     { id: "volume", name: "Volume" },
     { id: "relative_strength", name: "Relative strength" },
   ],
-  entry_score: {
-    id: "entry",
-    name: "Entry",
-    groups: ["breakout", "pullback", "momentum"],
-  },
   signals: [
     { id: "T1", group: "trend", name: "Uptrend", description: "Going up." },
     { id: "T2", group: "trend", name: "Cross", description: "Crossed." },
@@ -223,8 +273,9 @@ export const SCAN: Scan = {
     excluded_by_reason: { no_data: 0, price: 20 },
   },
   change_sessions: 5,
-  timing_only: true,
-  timing_only_count: 1320,
+  min_rating: 50,
+  signs_only: true,
+  signs_only_count: 1320,
   market: {
     score: 55.5,
     color: "hsl(67, 70%, 58%)",
@@ -266,20 +317,18 @@ function bar(
   return { date, open, high, low, close, volume }
 }
 
-/** A timing-only rating without group contributions; tests add what they are about. */
-export function rating(rank: number, buy: number, change: number | null = 0) {
+/** A rating of signs only, without components; tests add what they are about. */
+export function rating(rank: number, value: number, change: number | null = 0) {
   return {
     rank,
-    timing: buy,
-    buy,
+    rating: value,
+    signs: value,
     color: `rgb(${rank}, 200, 90)`,
-    timing_only: true as boolean,
-    timing_change: change,
-    buy_change: change,
-    contributions: null,
-    entry_group: null,
-    timing_points: buy,
-    quality_points: null as number | null,
+    signs_only: true as boolean,
+    signs_change: change,
+    rating_change: change,
+    components: {},
+    quality_points: 0,
   } satisfies Rating
 }
 

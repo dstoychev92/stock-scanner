@@ -4116,10 +4116,6 @@
               }
             ]
           },
-          "signs_only": {
-            "type": "boolean",
-            "title": "Signs Only"
-          },
           "adjustment": {
             "anyOf": [
               {
@@ -4184,7 +4180,6 @@
           "close",
           "ratings",
           "best_strategy",
-          "signs_only",
           "adjustment",
           "not_rated",
           "signals",
@@ -4661,6 +4656,10 @@
           "color": {
             "type": "string",
             "title": "Color"
+          },
+          "signs_only": {
+            "type": "boolean",
+            "title": "Signs Only"
           }
         },
         "type": "object",
@@ -4669,7 +4668,8 @@
           "name",
           "base",
           "final",
-          "color"
+          "color",
+          "signs_only"
         ],
         "title": "LoggedRatingOut",
         "description": "A logged rating without and with the news adjustment. `color` belongs to `final`."

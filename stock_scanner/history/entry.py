@@ -43,11 +43,13 @@ class LoggedRating:
         signs: The part from the price signals; of a retired rating its timing rating.
         base: The rating that the code computed.
         final: The rating after the news adjustment; `base` if there was none.
+        signs_only: Whether company quality has a weight in it but was missing.
     """
 
     signs: float
     base: float
     final: float
+    signs_only: bool
 
 
 @dataclass(frozen=True)
@@ -185,11 +187,6 @@ class LogEntry:
     check: LoggedCheck | None = None
     chance: LoggedChance | None = None
     id: int | None = field(default=None, compare=False)
-
-    @property
-    def signs_only(self) -> bool:
-        """Whether it was rated without a quality rating."""
-        return bool(self.ratings) and self.quality is None
 
     def says_the_same(self, other: "LogEntry") -> bool:
         """Return whether two entries differ in nothing but the run and the time."""
