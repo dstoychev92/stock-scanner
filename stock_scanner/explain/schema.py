@@ -57,7 +57,7 @@ class NewsAnswer(AnswerPart):
 
 
 class NewsAdjustmentAnswer(AnswerPart):
-    """By how many points the news changes the buy rating, and why."""
+    """By how many points the news changes the ratings, and why."""
 
     points: int = Field(strict=True)
     reason: str = Field(description="One sentence.")

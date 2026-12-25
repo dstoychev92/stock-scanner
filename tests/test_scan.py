@@ -13,20 +13,20 @@ from stock_scanner.config import Settings
 from stock_scanner.eligibility import FILTER_NAMES
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.store import PriceStore
-from stock_scanner.rating import TimingVariant, group_scores, timing_ratings
+from stock_scanner.rating import component_scores, group_scores, signs_ratings
 from stock_scanner.scan import (
     ScanResult,
-    ScanRow,
     rating_ranks,
     run_scan,
     sort_rows,
 )
 from stock_scanner.signals.engine import compute_signals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.strategies import ListOrder, Strategy
 from tests.helpers import bars_from_closes, tune
+from tests.rating_helpers import rated_row, with_ratings
 from tests.test_universe_signals import random_bars
 
-ALL, BEST = TimingVariant.ALL_GROUPS, TimingVariant.BEST_ENTRY
 SESSIONS = 400
 VOLUME = 10_000_000.0
 
@@ -130,30 +130,24 @@ def test_exclusions_and_their_reasons(result: ScanResult) -> None:
 def test_rows_agree_with_the_rating_frames(result: ScanResult, small: Settings) -> None:
     signals = compute_universe_signals(UNIVERSE, rising(), small)
     groups = group_scores(signals.active)
-    timing = timing_ratings(groups, signals.eligible, small.rating.group_weights)
+    signs = signs_ratings(signals.active, signals.eligible, small.strategies)
     earlier = DATES[-7]  # five sessions before the scan date
     for row in result.rows:
-        for variant, frame in timing.items():
-            rating = row.ratings[variant]
-            assert rating.timing == rating.buy == frame.at[SCAN_DATE, row.ticker]
-            assert rating.timing_only
+        for strategy, frame in signs.items():
+            rating = row.ratings[strategy]
+            assert rating.signs == rating.rating == frame.at[SCAN_DATE, row.ticker]
+            assert rating.signs_only == (strategy != Strategy.SHORT_TERM)
             before = frame.at[earlier, row.ticker]
-            expected = None if pd.isna(before) else rating.buy - before
-            assert rating.buy_change == rating.timing_change == expected
-        for group, frame in groups.items():
-            assert row.group_scores[group] == frame.at[SCAN_DATE, row.ticker]
-        entry = max(row.group_scores[name] for name in ("breakout", "pullback", "momentum"))
-        assert row.group_scores["entry"] == entry
-        for rating in row.ratings.values():
-            assert rating.contributions is not None
-            assert sum(rating.contributions.values()) == pytest.approx(rating.timing)
-        assert row.ratings[ALL].contributions == pytest.approx(
-            {group: row.group_scores[group] / 6 for group in groups}
-        )
-        best = row.ratings[BEST]
-        assert best.contributions["entry"] == pytest.approx(entry / 4)
-        assert row.group_scores[best.entry_group] == entry
-        assert row.ratings[ALL].entry_group is None
+            expected = None if pd.isna(before) else rating.rating - before
+            assert rating.rating_change == rating.signs_change == expected
+            scores = component_scores(signals.active, small.strategies.of(strategy))
+            assert rating.scores == {
+                name: score.at[SCAN_DATE, row.ticker] for name, score in scores.items()
+            }
+            assert sum(rating.contributions.values()) == pytest.approx(rating.rating)
+        assert row.group_scores == {
+            group: frame.at[SCAN_DATE, row.ticker] for group, frame in groups.items()
+        }
         assert row.signals == [
             signal for signal, frame in signals.active.items() if frame.at[SCAN_DATE, row.ticker]
         ]
@@ -172,14 +166,14 @@ def test_change_by_hand(cache: PriceStore, small: Settings, lists: Path) -> None
         ).rows
     }
     assert rows["FLAT"].signals == ["T1", "T2", "T4", "B2", "M3", "V1", "V2"]
-    all_groups, best_entry = (rows["FLAT"].ratings[variant] for variant in (ALL, BEST))
-    third = 100 / 3
-    assert all_groups.buy == pytest.approx((75 + third + 0 + third + 100 + 0) / 6)
-    assert best_entry.buy == pytest.approx((75 + third + 100 + 0) / 4)
-    assert all_groups.buy_change == all_groups.buy
-    assert best_entry.buy_change == best_entry.buy
+    short, medium, long = rows["FLAT"].ratings.values()
+    assert short.rating == 100  # M3, T1, V1
+    assert medium.rating == pytest.approx((2 * 50 + 2 * 100 + 0 + 100) / 6)
+    assert long.rating == pytest.approx((2 * 100 + 0 + 100) / 4)
+    assert rows["FLAT"].best_strategy == "short_term"
+    assert (short.rating_change, long.rating_change) == (100, 75)
     # This one has its 250th bar on the scan date, so it had no rating before.
-    assert rows["FRESH"].ratings[ALL].buy_change is None
+    assert rows["FRESH"].ratings["short_term"].rating_change is None
 
 
 def test_details_and_close_are_those_of_the_scan_date(result: ScanResult, small: Settings) -> None:
@@ -205,30 +199,54 @@ def test_close_undoes_a_split_after_the_scan_date(
 
 
 def test_sort_order_and_ties(result: ScanResult) -> None:
-    order = [(-round(row.ratings[ALL].buy, 6), row.ticker) for row in result.rows]
+    order = [(-round(row.highest_rating, 6), row.ticker) for row in result.rows]
     assert order == sorted(order)
     tickers = [row.ticker for row in result.rows]
     assert tickers.index("UPB") == tickers.index("UPA") + 1  # the same bars
 
     # A rounding error does not decide over the ticker.
     first, second = result.rows[tickers.index("UPA")], result.rows[tickers.index("UPB")]
-    rating = second.ratings[ALL]
-    nudged = replace(
-        second, ratings={**second.ratings, ALL: replace(rating, buy=rating.buy + 1e-9)}
-    )
-    assert sort_rows([nudged, first], ALL) == [first, nudged]
+    values = [rating.rating + 1e-9 for rating in second.ratings.values()]
+    nudged = with_ratings(second, *values)
+    assert sort_rows([nudged, first], ListOrder.BEST) == [first, nudged]
 
 
-def test_equal_ratings_share_the_better_rank(result: ScanResult) -> None:
-    def rated(ticker: str, buy: float) -> ScanRow:
-        row = result.rows[0]
-        ratings = {**row.ratings, BEST: replace(row.ratings[BEST], buy=buy)}
-        return replace(row, ticker=ticker, ratings=ratings)
+@pytest.mark.parametrize(
+    ("order", "tickers", "ranks"),
+    [
+        ("best", "CADBE", {"C": 1, "A": 2, "D": 2, "B": 4, "E": 5}),
+        ("short_term", "ACDBE", {"A": 1, "C": 2, "D": 2, "B": 4, "E": 5}),
+        ("medium_term", "CBEAD", {"C": 1, "B": 2, "E": 3, "A": 4, "D": 4}),
+        ("long_term", "DEABC", {"D": 1, "E": 2, "A": 3, "B": 3, "C": 3}),
+    ],
+)
+def test_the_four_orders_and_their_ranks(order: str, tickers: str, ranks: dict[str, int]) -> None:
+    rows = [
+        rated_row("A", 70, 10, 0),
+        rated_row("B", 40, 49, 0),  # no strategy fits it, nor E
+        rated_row("C", 60, 80, 0),
+        rated_row("D", 60, 10, 70),
+        rated_row("E", 0, 45, 30),
+    ]
+    assert [row.best_strategy for row in rows] == [
+        "short_term",
+        None,
+        "medium_term",
+        "long_term",
+        None,
+    ]
+    assert [row.ticker for row in sort_rows(rows, ListOrder(order))] == list(tickers)
+    assert rating_ranks(rows, ListOrder(order)) == ranks
 
-    rows = [rated("A", 10.0), rated("B", 50.0), rated("C", 80.0), rated("D", 50.0 + 1e-9)]
-    assert rating_ranks(rows, BEST) == {"C": 1, "B": 2, "D": 2, "A": 4}
-    assert rating_ranks(rows, ALL) == dict.fromkeys("ABCD", 1)
-    assert rating_ranks([], ALL) == {}
+
+def test_equal_ratings_share_the_better_rank() -> None:
+    rows = [
+        rated_row(ticker, value, 0, 0)
+        for ticker, value in (("A", 10.0), ("B", 50.0), ("C", 80.0), ("D", 50.0 + 1e-9))
+    ]
+    assert rating_ranks(rows, ListOrder.SHORT_TERM) == {"C": 1, "B": 2, "D": 2, "A": 4}
+    assert rating_ranks(rows, ListOrder.LONG_TERM) == dict.fromkeys("ABCD", 1)
+    assert rating_ranks([], ListOrder.BEST) == {}
 
 
 def test_market_part(result: ScanResult) -> None:

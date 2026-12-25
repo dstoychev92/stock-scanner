@@ -103,10 +103,10 @@ def to_explanation(parsed: Answer, stock: StockInput, settings: Settings) -> Exp
             source=None if adjustment.news_id is None else _source(adjustment.news_id, stock),
         ),
         ratings={
-            str(variant): adjusted_rating(
+            str(strategy): adjusted_rating(
                 base, adjustment.points, explain.adjustment_min, explain.adjustment_max
             )
-            for variant, base in stock.buy_ratings.items()
+            for strategy, base in stock.ratings.items()
         },
     )
 

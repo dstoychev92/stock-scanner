@@ -57,7 +57,7 @@ from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.pipeline import company_key_problem, score_chances
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanResult
-from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.app_store import AppStore, no_backtest_text, no_scan_text
 from stock_scanner.storage.chance_store import ChanceStore
 from stock_scanner.storage.check_store import CheckStore
 from stock_scanner.storage.company_store import CompanyStore
@@ -69,7 +69,6 @@ from stock_scanner.track_record.record import track_record
 from stock_scanner.universe import canonical_ticker, find_member, preset_members
 
 _NOT_FOUND = {404: {"model": ErrorResponse}}
-_NO_SCAN = "No scan is stored yet."
 
 
 def api_router(
@@ -118,8 +117,8 @@ def api_router(
         """Return the scan that was stored last."""
         with closing(AppStore(settings.storage.app_db)) as store:
             scan = store.latest_scan(with_chances=False)
-        if scan is None:
-            raise HTTPException(404, _NO_SCAN)
+            if scan is None:
+                raise HTTPException(404, no_scan_text(store))
         return scan_response(scan)
 
     @router.get("/scan/by-date/{scan_date}", responses=_NOT_FOUND)
@@ -127,24 +126,24 @@ def api_router(
         """Return the newest scan of a date."""
         with closing(AppStore(settings.storage.app_db)) as store:
             scan = store.scan_for_date(scan_date, with_chances=False)
-        if scan is None:
-            raise HTTPException(404, _no_scan_of(scan_date))
+            if scan is None:
+                raise HTTPException(404, no_scan_text(store, scan_date))
         return scan_response(scan)
 
     @router.get("/scan/runs")
     def scan_runs() -> list[ScanRunOut]:
-        """Return all stored scans without their stocks, newest first."""
+        """Return the stored scans that can be shown, without their stocks, newest first."""
         with closing(AppStore(settings.storage.app_db)) as store:
             runs = store.scan_runs()
-        return [convert.run_response(run) for run in reversed(runs)]
+        return [convert.run_response(run) for run in reversed(runs) if run.min_rating is not None]
 
     @router.get("/backtest/latest", responses=_NOT_FOUND)
     def latest_backtest() -> BacktestResponse:
         """Return the statistics of past signals and ratings that were stored last."""
         with closing(AppStore(settings.storage.app_db)) as store:
             result = store.latest_backtest()
-        if result is None:
-            raise HTTPException(404, "No backtest is stored yet.")
+            if result is None:
+                raise HTTPException(404, no_backtest_text(store))
         return convert.backtest_response(result, settings)
 
     @router.get("/chance", responses=_NOT_FOUND)
@@ -219,7 +218,7 @@ def api_router(
         with closing(AppStore(settings.storage.app_db)) as scans:
             run = scans.find_run(scan_date)
             if run is None:
-                raise HTTPException(404, _no_scan_of(scan_date) if scan_date else _NO_SCAN)
+                raise HTTPException(404, no_scan_text(scans, scan_date))
             is_rated = scans.is_rated(run.id, name)
         if is_rated is None:
             raise HTTPException(404, f"{name} is not in the scan of {run.scan_date}.")
@@ -243,7 +242,7 @@ def api_router(
         with closing(AppStore(settings.storage.app_db)) as scans:
             run = scans.find_run(scan_date)
             if run is None:
-                raise HTTPException(404, _no_scan_of(scan_date) if scan_date else _NO_SCAN)
+                raise HTTPException(404, no_scan_text(scans, scan_date))
             if not scans.is_rated(run.id, name):
                 raise HTTPException(404, f"{name} is not rated in the scan of {run.scan_date}.")
             chance = scans.stock_chance(run.id, name)
@@ -322,7 +321,3 @@ def api_router(
         raise HTTPException(404, f"There is no /api/{path}.")
 
     return router
-
-
-def _no_scan_of(scan_date: date) -> str:
-    return f"No scan is stored for {scan_date}."

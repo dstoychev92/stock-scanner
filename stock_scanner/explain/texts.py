@@ -60,7 +60,7 @@ STATISTIC_FIELDS = {
 }
 SUBJECT_KIND_NAMES = {
     SubjectKind.GROUPS: "Same combination of active signal groups",
-    SubjectKind.BAND: "Same band of the timing rating",
+    SubjectKind.BAND: "Same band of the signs in the rating",
     SubjectKind.SIGNAL: "Same active signal",
 }
 
@@ -80,7 +80,7 @@ def not_written_text(settings: Settings) -> str:
         return SWITCHED_OFF_TEXT
     return (
         f"No explanation is stored. A scan run writes them only for the top "
-        f"{settings.company.enrich.top} stocks of each rating."
+        f"{settings.company.enrich.top} stocks of each strategy."
     )
 
 
@@ -99,7 +99,7 @@ def adjustment_description(settings: Settings) -> str:
     explain = settings.explain
     return (
         f"The points, from {explain.adjustment_min:+d} to {explain.adjustment_max:+d}, by which "
-        "the news about a company changes its buy ratings. The base is the rating without them. "
+        "the news about a company changes its ratings. The base is the rating without them. "
         "The final rating stays between 0 and 100."
     )
 
@@ -183,7 +183,7 @@ def base_rate_text(outlook: Outlook) -> str:
 
 
 def adjustment_text(rating: AdjustedRating, explanation: Explanation) -> str:
-    """Return a buy rating with the news adjustment as its own part."""
+    """Return a rating with the news adjustment as its own part."""
     points = f"{rating.adjustment:+d}" if rating.adjustment else "0"
     reason = explanation.news_adjustment.reason.strip().rstrip(".")
     return (

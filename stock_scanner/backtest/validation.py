@@ -5,7 +5,7 @@ from enum import StrEnum
 
 from stock_scanner.backtest.result import BacktestResult, BandMeasure, Regime
 from stock_scanner.numeric import without_rounding_errors
-from stock_scanner.rating import TimingVariant
+from stock_scanner.strategies import Strategy
 
 
 class Verdict(StrEnum):
@@ -41,7 +41,7 @@ class RatingCheck:
     It does only if higher bands did better by every measure in `validations`.
     """
 
-    variant: TimingVariant
+    strategy: Strategy
     horizon: int
     regime: Regime
     outcome: CheckOutcome
@@ -65,7 +65,7 @@ def correlation_verdict(correlation: float | None, threshold: float) -> Verdict:
 
 def check_rating(
     result: BacktestResult,
-    variant: TimingVariant,
+    strategy: Strategy,
     horizon: int,
     regime: Regime,
     threshold: float,
@@ -73,7 +73,7 @@ def check_rating(
     """Return whether a backtest confirms a rating; see `correlation_verdict`."""
     validations = []
     for measure in BandMeasure:
-        correlation = result.band_validation(variant, horizon, regime, measure)
+        correlation = result.band_validation(strategy, horizon, regime, measure)
         verdict = correlation_verdict(correlation, threshold)
         validations.append(Validation(measure, correlation, verdict))
     verdicts = {validation.verdict for validation in validations}
@@ -83,4 +83,18 @@ def check_rating(
         outcome = CheckOutcome.CONFIRMED
     else:
         outcome = CheckOutcome.NOT_CONFIRMED
-    return RatingCheck(variant, horizon, regime, outcome, validations)
+    return RatingCheck(strategy, horizon, regime, outcome, validations)
+
+
+def rating_checks(result: BacktestResult, threshold: float) -> list[RatingCheck]:
+    """Return the checks of every strategy at its own horizons and for every regime.
+
+    A strategy is judged only at the horizons that it is meant for (`check_horizons`); the first
+    one is its main check.
+    """
+    return [
+        check_rating(result, strategy, horizon, regime, threshold)
+        for strategy, horizons in result.definition.check_horizons.items()
+        for horizon in horizons
+        for regime in Regime
+    ]

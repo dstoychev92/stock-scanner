@@ -30,9 +30,9 @@ from stock_scanner.history.entry import (
 )
 from stock_scanner.history.outcomes import Outcome, OutcomeState, UnavailableReason
 from stock_scanner.invalidation import InvalidationSource
-from stock_scanner.rating import TimingVariant
 from stock_scanner.storage.app_store import open_app_database
 from stock_scanner.storage.sqlite import insert_rows, moment_text
+from stock_scanner.strategies import RETIRED_RATINGS
 
 
 class HistoryStore:
@@ -154,11 +154,6 @@ class HistoryStore:
 
 
 def _entry_columns(entry: LogEntry) -> dict[str, object]:
-    ratings = {
-        f"{variant}_{name}": value
-        for variant, rating in entry.ratings.items()
-        for name, value in asdict(rating).items()
-    }
     level, written = entry.invalidation, entry.explanation
     return {
         "logged_at": moment_text(entry.logged_at),
@@ -171,7 +166,8 @@ def _entry_columns(entry: LogEntry) -> dict[str, object]:
         "name": entry.name,
         "sector": entry.sector,
         "close": entry.close,
-        **ratings,
+        "ratings": _to_json({name: asdict(rating) for name, rating in entry.ratings.items()}),
+        "best_strategy": entry.best_strategy,
         "quality": entry.quality,
         "news_adjustment": entry.adjustment,
         "group_scores": _to_json(entry.group_scores),
@@ -237,15 +233,8 @@ def _to_entry(row: Row) -> LogEntry:
         name=row["name"],
         sector=row["sector"],
         close=row["close"],
-        ratings={
-            str(variant): LoggedRating(
-                timing=row[f"{variant}_timing"],
-                base=row[f"{variant}_base"],
-                final=row[f"{variant}_final"],
-            )
-            for variant in TimingVariant
-            if row[f"{variant}_base"] is not None
-        },
+        ratings=_to_ratings(row),
+        best_strategy=row["best_strategy"],
         quality=row["quality"],
         adjustment=row["news_adjustment"],
         group_scores=json.loads(row["group_scores"]),
@@ -264,6 +253,19 @@ def _to_entry(row: Row) -> LogEntry:
         chance=None if row["chance_model_id"] is None else _to_chance(row),
         id=row["id"],
     )
+
+
+def _to_ratings(row: Row) -> dict[str, LoggedRating]:
+    """Return the ratings of an entry; those of an old one are retired and have own columns."""
+    if row["ratings"] is not None:
+        return {name: LoggedRating(**rating) for name, rating in json.loads(row["ratings"]).items()}
+    return {
+        name: LoggedRating(
+            signs=row[f"{name}_timing"], base=row[f"{name}_base"], final=row[f"{name}_final"]
+        )
+        for name in RETIRED_RATINGS
+        if row[f"{name}_base"] is not None
+    }
 
 
 def _to_explanation(row: Row) -> LoggedExplanation:

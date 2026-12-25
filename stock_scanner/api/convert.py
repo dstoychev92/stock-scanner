@@ -8,12 +8,12 @@ from stock_scanner.about import DISCLAIMER
 from stock_scanner.api.convert_chance import chance_info
 from stock_scanner.api.schemas import (
     AdjustedRatingOut,
-    AdjustedRatingsOut,
     BacktestDefinitionOut,
     BacktestResponse,
     BarOut,
     BaseRateOut,
-    BuyRatingInfo,
+    BestStrategyInfo,
+    BestStrategyOut,
     ChartRangeInfo,
     ChartResponse,
     CheckInfo,
@@ -21,10 +21,11 @@ from stock_scanner.api.schemas import (
     CompanyFigureInfo,
     CompanyResponse,
     CompanyStatusResponse,
+    ComponentInfo,
+    ComponentScoreOut,
     DescribedName,
     DetailInfo,
     EarningsOut,
-    EntryScoreInfo,
     ExcludedStockOut,
     ExplainedInvalidationOut,
     ExplainedNewsOut,
@@ -49,9 +50,11 @@ from stock_scanner.api.schemas import (
     NewsItemOut,
     NewsResponse,
     NewsSourceOut,
+    OrderInfo,
     OutlookOut,
     QualityOut,
     RatingCheckOut,
+    RatingInfo,
     RatingOut,
     RatingsOut,
     RegimeInfo,
@@ -63,10 +66,10 @@ from stock_scanner.api.schemas import (
     SignalGroupInfo,
     SignalInfo,
     StatisticOut,
+    StrategyInfo,
     SubjectInfo,
     SubjectRef,
     ValidationOut,
-    VariantInfo,
 )
 from stock_scanner.assessment import Assessment
 from stock_scanner.backtest.regimes import regime_of_day
@@ -80,7 +83,7 @@ from stock_scanner.backtest.result import (
 from stock_scanner.backtest.subjects import (
     Subject,
     SubjectKind,
-    band_variant,
+    band_strategy,
     stock_subjects,
 )
 from stock_scanner.backtest.texts import (
@@ -95,7 +98,7 @@ from stock_scanner.backtest.texts import (
     too_few_cases_text,
     validation_text,
 )
-from stock_scanner.backtest.validation import RatingCheck, check_rating
+from stock_scanner.backtest.validation import RatingCheck, rating_checks
 from stock_scanner.charts import PriceChart
 from stock_scanner.check.texts import (
     CHECK_NAME,
@@ -162,18 +165,7 @@ from stock_scanner.jobs import JobStatus
 from stock_scanner.market_conditions import COMPONENT_NAMES, MarketDay, figure_descriptions
 from stock_scanner.numeric import plain_value
 from stock_scanner.quality import DatedQuality
-from stock_scanner.rating import (
-    DEFAULT_VARIANT,
-    ENTRY,
-    ENTRY_GROUPS,
-    ENTRY_NAME,
-    QUALITY,
-    TIMING,
-    VARIANTS,
-    TimingVariant,
-    buy_weights,
-    rating_color,
-)
+from stock_scanner.rating import rating_color
 from stock_scanner.scan import (
     EXCLUSION_TEXTS,
     ScanCounts,
@@ -188,18 +180,30 @@ from stock_scanner.storage.app_store import ScanRun
 from stock_scanner.storage.download_log import FetchFailure
 from stock_scanner.storage.explanation_store import ExplanationSummary
 from stock_scanner.storage.profile_store import StoredProfile
+from stock_scanner.strategies import (
+    BEST_STRATEGY_NAME,
+    DEFAULT_ORDER,
+    ORDERS,
+    STRATEGIES,
+    STRATEGY_RATING_TEXT,
+    ListOrder,
+    Strategy,
+    best_strategy_text,
+    rating_name,
+)
 from stock_scanner.texts import (
-    ALL_TIMING_ONLY_TEXT,
-    BUY_RATING_NAME,
-    BUY_RATING_TEXT,
+    ALL_SIGNS_ONLY_TEXT,
     CHANGE_TEXT,
     INVALIDATION_NAME,
     INVALIDATION_TEXT,
     NO_LEVEL_TEXT,
+    NO_STRATEGY_TEXT,
     QUALITY_NAME,
     QUALITY_TEXT,
-    TIMING_ONLY_NAME,
-    TIMING_ONLY_TEXT,
+    RATING_PARTS_TEXT,
+    SIGNS_NAME,
+    SIGNS_ONLY_NAME,
+    SIGNS_ONLY_TEXT,
     earnings_flag,
     invalidation_text,
     news_text,
@@ -212,10 +216,16 @@ def meta_response(settings: Settings) -> MetaResponse:
     details = detail_descriptions(settings.signals)
     return MetaResponse(
         disclaimer=DISCLAIMER,
-        variants=[VariantInfo(id=variant, **asdict(info)) for variant, info in VARIANTS.items()],
-        default_variant=DEFAULT_VARIANT,
+        strategies=[_strategy_info(strategy, settings) for strategy in Strategy],
+        best_strategy=BestStrategyInfo(
+            name=BEST_STRATEGY_NAME,
+            description=best_strategy_text(settings.strategies.min_rating),
+            none=NO_STRATEGY_TEXT,
+        ),
+        orders=[OrderInfo(id=order, **asdict(info)) for order, info in ORDERS.items()],
+        default_order=DEFAULT_ORDER,
+        rating=_rating_info(),
         chance=chance_info(settings),
-        buy_rating=_buy_rating_info(settings),
         quality=DescribedName(name=QUALITY_NAME, description=QUALITY_TEXT),
         company_figures=[CompanyFigureInfo(**asdict(figure)) for figure in FIGURES.values()],
         figure_scopes=_named(SCOPE_NAMES),
@@ -229,7 +239,6 @@ def meta_response(settings: Settings) -> MetaResponse:
         news=news_text(settings),
         news_shown=settings.app.news.shown,
         signal_groups=[SignalGroupInfo(id=group, name=name) for group, name in GROUP_NAMES.items()],
-        entry_score=EntryScoreInfo(id=ENTRY, name=ENTRY_NAME, groups=list(ENTRY_GROUPS)),
         signals=[SignalInfo(**asdict(signal)) for signal in SIGNALS.values()],
         details=[DetailInfo(id=name, **asdict(info)) for name, info in details.items()],
         exclusion_reasons=_named(EXCLUSION_TEXTS),
@@ -242,16 +251,37 @@ def meta_response(settings: Settings) -> MetaResponse:
     )
 
 
-def _buy_rating_info(settings: Settings) -> BuyRatingInfo:
-    weights = buy_weights(settings.rating)
-    return BuyRatingInfo(
-        name=BUY_RATING_NAME,
-        description=BUY_RATING_TEXT,
-        timing_weight=weights[TIMING],
-        quality_weight=weights[QUALITY],
+def _strategy_info(strategy: Strategy, settings: Settings) -> StrategyInfo:
+    description, own = STRATEGIES[strategy], settings.strategies.of(strategy)
+    total = sum(own.weights.values())
+    return StrategyInfo(
+        id=strategy,
+        name=description.name,
+        description=description.description,
+        holding_time=description.holding_time,
+        quality_weight=own.quality_weight,
+        check_horizons=own.check_horizons,
+        components=[
+            ComponentInfo(
+                id=name,
+                **asdict(description.components[name]),
+                weight=component.weight / total,
+                mode=component.mode,
+                signals=component.signals,
+            )
+            for name, component in own.components.items()
+        ],
+    )
+
+
+def _rating_info() -> RatingInfo:
+    return RatingInfo(
+        description=STRATEGY_RATING_TEXT,
+        parts=RATING_PARTS_TEXT,
+        signs=SIGNS_NAME,
         change=CHANGE_TEXT,
-        timing_only=DescribedName(name=TIMING_ONLY_NAME, description=TIMING_ONLY_TEXT),
-        all_timing_only=ALL_TIMING_ONLY_TEXT,
+        signs_only=DescribedName(name=SIGNS_ONLY_NAME, description=SIGNS_ONLY_TEXT),
+        all_signs_only=ALL_SIGNS_ONLY_TEXT,
         check_scope=CHECK_SCOPE_NOTE,
     )
 
@@ -308,15 +338,16 @@ def scan_response(
         explanations: The state of the newest assessments for its date, by ticker.
         settings: Application settings.
     """
-    ranks = {str(variant): rating_ranks(scan.rows, variant) for variant in TimingVariant}
+    ranks = {order: rating_ranks(scan.rows, order) for order in ListOrder}
     return ScanResponse(
         scan_date=scan.scan_date,
         created_at=scan.created_at,
         preset=scan.preset,
         counts=_counts(scan.counts),
         change_sessions=scan.change_sessions,
-        timing_only=scan.timing_only,
-        timing_only_count=scan.timing_only_count,
+        min_rating=scan.min_rating,
+        signs_only=scan.signs_only,
+        signs_only_count=scan.signs_only_count,
         market=_market(scan.market, settings.rating.color),
         market_regime=regime_of_day(scan.market.score, settings.backtest.market_threshold),
         rows=[_row(row, ranks, explanations.get(row.ticker), settings) for row in scan.rows],
@@ -350,33 +381,31 @@ def _market(market: MarketDay, colors: RatingColorSettings) -> MarketOut:
 
 def _row(
     row: ScanRow,
-    ranks: Mapping[str, Mapping[str, int]],
+    ranks: Mapping[ListOrder, Mapping[str, int]],
     explanation: ExplanationSummary | None,
     settings: Settings,
 ) -> ScanRowOut:
     colors = settings.rating.color
     ratings = {
-        variant: _rating(rating, colors, ranks[variant][row.ticker])
-        for variant, rating in row.ratings.items()
+        strategy: _rating(rating, colors, ranks[ListOrder(strategy)][row.ticker])
+        for strategy, rating in row.ratings.items()
     }
-    timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
-    subjects = stock_subjects(row.group_scores, timing, row.signals, settings.backtest.band_width)
+    signs = {strategy: row.ratings[strategy].signs for strategy in Strategy}
+    subjects = stock_subjects(row.group_scores, signs, row.signals, settings.backtest.band_width)
     level = invalidation_level(row.close, row.signals, row.details, settings.signals)
     return ScanRowOut(
         ticker=row.ticker,
         name=row.name,
         sector=row.sector,
         close=row.close,
+        best=_best(row, colors, ranks[ListOrder.BEST][row.ticker]),
         ratings=RatingsOut(**ratings),
         group_scores=row.group_scores,
         signals=row.signals,
         details=row.details,
         backtest_subjects=[_subject_ref(subject) for subject in subjects],
         quality=None if row.quality is None else _quality(row.quality, colors),
-        # Scans stored before the reason was recorded have none.
-        timing_only_reason=(row.timing_only_reason or TIMING_ONLY_TEXT)
-        if row.timing_only
-        else None,
+        no_quality_reason=row.no_quality_reason,
         earnings=None if row.earnings is None else EarningsOut(**asdict(row.earnings)),
         invalidation=None if level is None else level_response(level.price, level.name),
         explanation=None if explanation is None else _explanation_summary(explanation),
@@ -414,7 +443,27 @@ def _quality(entry: DatedQuality, colors: RatingColorSettings) -> QualityOut:
 
 
 def _rating(rating: StockRating, colors: RatingColorSettings, rank: int) -> RatingOut:
-    return RatingOut(rank=rank, color=rating_color(rating.buy, colors), **asdict(rating))
+    return RatingOut(
+        rank=rank,
+        rating=rating.rating,
+        color=rating_color(rating.rating, colors),
+        signs=rating.signs,
+        signs_only=rating.signs_only,
+        signs_change=rating.signs_change,
+        rating_change=rating.rating_change,
+        components={
+            name: ComponentScoreOut(score=rating.scores[name], points=points)
+            for name, points in rating.contributions.items()
+        },
+        quality_points=rating.quality_points,
+    )
+
+
+def _best(row: ScanRow, colors: RatingColorSettings, rank: int) -> BestStrategyOut:
+    rating = None if row.best_strategy is None else row.ratings[row.best_strategy].rating
+    return BestStrategyOut(
+        strategy=row.best_strategy, rating=rating, color=rating_color(rating, colors), rank=rank
+    )
 
 
 def backtest_response(result: BacktestResult, settings: Settings) -> BacktestResponse:
@@ -451,12 +500,7 @@ def backtest_response(result: BacktestResult, settings: Settings) -> BacktestRes
         ],
         subjects=[_subject_info(subject, definition) for subject in subjects],
         statistics=[_statistic(statistic, result) for statistic in result.statistics],
-        checks=[
-            _rating_check(check_rating(result, variant, horizon, regime, threshold), definition)
-            for variant in TimingVariant
-            for horizon in definition.horizons
-            for regime in Regime
-        ],
+        checks=[_rating_check(check, definition) for check in rating_checks(result, threshold)],
     )
 
 
@@ -470,7 +514,7 @@ def _subject_info(subject: Subject, definition: BacktestDefinition) -> SubjectIn
         key=subject.key,
         name=subject_name(subject, definition),
         signal=subject.key if subject.kind == SubjectKind.SIGNAL else None,
-        variant=band_variant(subject.key) if subject.kind == SubjectKind.BAND else None,
+        strategy=band_strategy(subject.key) if subject.kind == SubjectKind.BAND else None,
     )
 
 
@@ -492,8 +536,9 @@ def _statistic(statistic: Statistic, result: BacktestResult) -> StatisticOut:
 
 def _rating_check(check: RatingCheck, definition: BacktestDefinition) -> RatingCheckOut:
     return RatingCheckOut(
-        variant=check.variant,
+        strategy=check.strategy,
         horizon=check.horizon,
+        is_main=check.horizon == definition.check_horizons[check.strategy][0],
         regime=check.regime,
         outcome=check.outcome,
         label=CHECK_TEXTS[check.outcome],
@@ -642,14 +687,15 @@ def written_explanation(
             reason=adjustment.reason,
             source=None if adjustment.source is None else source_response(adjustment.source),
         ),
-        ratings=AdjustedRatingsOut(
-            **{
-                variant: AdjustedRatingOut(
-                    **asdict(rating), color=rating_color(rating.final, settings.rating.color)
-                )
-                for variant, rating in explanation.ratings.items()
-            }
-        ),
+        ratings=[
+            AdjustedRatingOut(
+                id=name,
+                name=rating_name(name),
+                **asdict(rating),
+                color=rating_color(rating.final, settings.rating.color),
+            )
+            for name, rating in explanation.ratings.items()
+        ],
     )
 
 

@@ -1,13 +1,13 @@
 """The outcome of a backtest: statistics by subject, horizon and market regime."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 
 from stock_scanner.backtest.stats import Summary, rank_correlation
 from stock_scanner.backtest.subjects import BASELINE, Subject, band_subjects
-from stock_scanner.rating import TimingVariant
+from stock_scanner.strategies import Strategy
 
 
 class Regime(StrEnum):
@@ -30,7 +30,9 @@ class BacktestDefinition:
     """The settings that a backtest was made with.
 
     Attributes:
-        horizons: Sessions from the case day to the exit.
+        horizons: Sessions from the case day to the exit; every subject has figures for them.
+        check_horizons: Per strategy the horizons at which its rating is checked. For one that is
+            not in `horizons`, only its rating bands and the references have figures.
         band_width: Points per rating band.
         min_cases: Figures based on fewer cases are not to be shown.
         market_threshold: Market conditions from which a day counts as `MARKET_HIGH`.
@@ -38,10 +40,17 @@ class BacktestDefinition:
     """
 
     horizons: tuple[int, ...]
+    check_horizons: Mapping[Strategy, tuple[int, ...]]
     band_width: int
     min_cases: int
     market_threshold: float
     benchmark: str
+
+    @property
+    def further_horizons(self) -> list[int]:
+        """The horizons that only rating bands and the references have figures for."""
+        checked = {horizon for horizons in self.check_horizons.values() for horizon in horizons}
+        return sorted(checked - set(self.horizons))
 
 
 @dataclass(frozen=True)
@@ -93,13 +102,13 @@ class BacktestResult:
         return statistic.summary.mean_return - baseline.summary.mean_return
 
     def band_validation(
-        self, variant: TimingVariant, horizon: int, regime: Regime, measure: BandMeasure
+        self, strategy: Strategy, horizon: int, regime: Regime, measure: BandMeasure
     ) -> float | None:
         """Return whether higher rating bands did better by a measure, from -1 to 1.
 
         It is the rank correlation of the bands that have enough cases; None if they are
         fewer than three, or if the backtest was stored without the measure.
         """
-        bands = self.select(band_subjects(variant, self.definition.band_width), horizon, regime)
+        bands = self.select(band_subjects(strategy, self.definition.band_width), horizon, regime)
         values = [getattr(band.summary, measure) for band in bands if band.enough_cases]
         return rank_correlation([value for value in values if value is not None])

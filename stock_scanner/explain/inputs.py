@@ -19,7 +19,7 @@ from stock_scanner.backtest.subjects import (
     BENCHMARK,
     Subject,
     SubjectKind,
-    band_variant,
+    band_strategy,
     stock_subjects,
 )
 from stock_scanner.backtest.texts import (
@@ -30,7 +30,7 @@ from stock_scanner.backtest.texts import (
     subject_name,
     too_few_cases_text,
 )
-from stock_scanner.backtest.validation import check_rating
+from stock_scanner.backtest.validation import rating_checks
 from stock_scanner.company.figures import FIGURES, SCOPE_NAMES, SIGN_NAMES, FigureUnit
 from stock_scanner.company.provider import NewsItem
 from stock_scanner.config import Settings
@@ -56,10 +56,10 @@ from stock_scanner.market_conditions import (
 )
 from stock_scanner.numeric import rounded
 from stock_scanner.quality import DatedQuality, FigureScore
-from stock_scanner.rating import ENTRY, ENTRY_NAME, VARIANTS, TimingVariant
-from stock_scanner.scan import NextEarnings, ScanResult, ScanRow
-from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS
+from stock_scanner.scan import NextEarnings, ScanResult, ScanRow, StockRating
+from stock_scanner.signals.definitions import GROUP_NAMES, SIGNALS, SignalGroup
 from stock_scanner.signals.engine import DetailKind, detail_descriptions
+from stock_scanner.strategies import STRATEGIES, Strategy, rating_name
 from stock_scanner.texts import EARNINGS_FLAG, invalidation_text
 
 # The decimals that the screens show.
@@ -83,7 +83,7 @@ class StockInput:
         news: The news items in the document by the id they have there.
         base_rates: The base rate per horizon; horizons with too few cases are missing.
         invalidation: The invalidation level; None if there is none.
-        buy_ratings: The buy ratings without the news adjustment, not rounded.
+        ratings: The ratings by strategy without the news adjustment, not rounded.
     """
 
     ticker: str
@@ -92,7 +92,7 @@ class StockInput:
     news: dict[str, NewsItem]
     base_rates: dict[int, BaseRate]
     invalidation: InvalidationLevel | None
-    buy_ratings: dict[TimingVariant, float]
+    ratings: dict[Strategy, float]
 
 
 def build_input(
@@ -138,9 +138,9 @@ def compose_input(
         history: Earlier log entries of the stock.
         more: Further parts of the document by name, of plain JSON values.
     """
-    timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
+    signs = {strategy: row.ratings[strategy].signs for strategy in Strategy}
     signals = [signal for signal in SIGNALS if signal in row.signals]
-    subjects = stock_subjects(row.group_scores, timing, signals, backtest.definition.band_width)
+    subjects = stock_subjects(row.group_scores, signs, signals, backtest.definition.band_width)
     groups = next(subject for subject in subjects if subject.kind == SubjectKind.GROUPS)
     rates = {
         horizon: rate
@@ -186,7 +186,7 @@ def compose_input(
         news=dict(news),
         base_rates=rates,
         invalidation=level,
-        buy_ratings={variant: row.ratings[variant].buy for variant in TimingVariant},
+        ratings={strategy: row.ratings[strategy].rating for strategy in Strategy},
     )
 
 
@@ -204,28 +204,42 @@ def rounded_percent(fraction: float | None, decimals: int) -> float | None:
 
 
 def _ratings(row: ScanRow, change_sessions: int) -> dict[str, Any]:
-    names = {**GROUP_NAMES, ENTRY: ENTRY_NAME}
     quality = None if row.quality is None else row.quality.quality.rating
     return {
-        "buy_ratings": [
-            {
-                "rating": VARIANTS[variant].name,
-                "description": VARIANTS[variant].description,
-                "buy": rounded_number(rating.buy, RATING_DECIMALS),
-                "timing": rounded_number(rating.timing, RATING_DECIMALS),
-                "buy_change": rounded_number(rating.buy_change, RATING_DECIMALS),
-                "timing_change": rounded_number(rating.timing_change, RATING_DECIMALS),
-                "timing_only": rating.timing_only,
-            }
-            for variant in TimingVariant
-            for rating in [row.ratings[variant]]
-        ],
+        "strategies": [_strategy(strategy, row.ratings[strategy]) for strategy in Strategy],
+        "best_strategy": None
+        if row.best_strategy is None
+        else STRATEGIES[Strategy(row.best_strategy)].name,
         "quality": rounded_number(quality, RATING_DECIMALS),
-        "timing_only_reason": row.timing_only_reason,
+        "no_quality_reason": row.no_quality_reason,
         "change_sessions": change_sessions,
         "group_scores": {
-            names[group]: rounded_number(score, _WHOLE) for group, score in row.group_scores.items()
+            GROUP_NAMES[SignalGroup(group)]: rounded_number(score, _WHOLE)
+            for group, score in row.group_scores.items()
         },
+    }
+
+
+def _strategy(strategy: Strategy, rating: StockRating) -> dict[str, Any]:
+    description = STRATEGIES[strategy]
+    return {
+        "strategy": description.name,
+        "typical_time_span": description.holding_time,
+        "description": description.description,
+        "rating": rounded_number(rating.rating, RATING_DECIMALS),
+        "signs": rounded_number(rating.signs, RATING_DECIMALS),
+        "signs_only": rating.signs_only,
+        "rating_change": rounded_number(rating.rating_change, RATING_DECIMALS),
+        "signs_change": rounded_number(rating.signs_change, RATING_DECIMALS),
+        "quality_points": rounded_number(rating.quality_points, RATING_DECIMALS),
+        "components": [
+            {
+                "name": description.components[name].name,
+                "score": rounded_number(rating.scores[name], _WHOLE),
+                "points": rounded_number(points, RATING_DECIMALS),
+            }
+            for name, points in rating.contributions.items()
+        ],
     }
 
 
@@ -367,22 +381,13 @@ def _backtest(
         ],
         "rating_checks": [
             {
-                "rating": VARIANTS[variant].name,
-                "horizon_sessions": horizon,
-                "market_regime": regime,
-                "result": CHECK_TEXTS[
-                    check_rating(
-                        backtest,
-                        variant,
-                        horizon,
-                        regime,
-                        settings.backtest.validation_threshold,
-                    ).outcome
-                ],
+                "strategy": STRATEGIES[check.strategy].name,
+                "horizon_sessions": check.horizon,
+                "market_regime": check.regime,
+                "result": CHECK_TEXTS[check.outcome],
             }
-            for variant in TimingVariant
-            for horizon in definition.horizons
-            for regime in regimes
+            for check in rating_checks(backtest, settings.backtest.validation_threshold)
+            if check.regime in regimes
         ],
         "rating_checks_scope": CHECK_SCOPE_NOTE,
     }
@@ -391,7 +396,7 @@ def _backtest(
 def _kind_name(subject: Subject) -> str:
     name = SUBJECT_KIND_NAMES[subject.kind]
     if subject.kind == SubjectKind.BAND:
-        return f"{name} {VARIANTS[band_variant(subject.key)].name}"
+        return f"{name} {STRATEGIES[band_strategy(subject.key)].name}"
     return name
 
 
@@ -448,15 +453,14 @@ def _past_entry(past: PastEntry) -> dict[str, Any]:
     return {
         "scan_date": entry.scan_date.isoformat(),
         "close": rounded_number(entry.close, _PRICE),
-        "buy_ratings": [
+        "ratings": [
             {
-                "rating": VARIANTS[variant].name,
+                "rating": rating_name(name),
                 "base": rounded_number(rating.base, RATING_DECIMALS),
                 "news_adjustment": entry.adjustment,
                 "final": rounded_number(rating.final, RATING_DECIMALS),
             }
-            for variant in TimingVariant
-            if (rating := entry.ratings.get(variant)) is not None
+            for name, rating in entry.ratings.items()
         ],
         "not_rated_because": [exclusion_text(reason) for reason in entry.exclusion_reasons],
         "active_signals": list(entry.signals),

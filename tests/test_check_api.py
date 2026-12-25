@@ -26,6 +26,7 @@ from stock_scanner.explain.texts import SAMPLE_MARKER
 from stock_scanner.locks import PIPELINE_LOCK, file_lock
 from stock_scanner.prices.provider import Quote
 from stock_scanner.rating import rating_color
+from stock_scanner.strategies import STRATEGIES
 from tests.check_helpers import FRIDAY_EVENING, MONDAY_EVENING, STORY, CheckWorld, story
 from tests.explain_helpers import FakeModel
 from tests.helpers import tune
@@ -124,13 +125,16 @@ def test_a_new_check(world: CheckWorld, client: CheckClient) -> None:
     assert (reaction["volume_ratio"], reaction["volume_missing"]) == (pytest.approx(1), None)
 
     rated = body["rated"]
-    for rating in rated["ratings"].values():
-        assert rating["color"] == rating_color(rating["buy"], world.settings.rating.color)
-        assert rating["timing_only"] is False
+    names = [(rating["id"], rating["name"]) for rating in rated["ratings"]]
+    assert names == [(strategy, info.name) for strategy, info in STRATEGIES.items()]
+    for rating in rated["ratings"]:
+        assert rating["color"] == rating_color(rating["rating"], world.settings.rating.color)
+        assert rating["signs_only"] is False
+    assert rated["best_strategy"] in STRATEGIES
     assert rated["quality"]["color"] is not None
     assert rated["quality"]["fetched_at"] is not None
     assert rated["earnings"] == {"date": None, "sessions": None, "soon": False}
-    assert (rated["timing_only_reason"], body["not_rated"]) == (None, [])
+    assert (rated["no_quality_reason"], body["not_rated"]) == (None, [])
     assert rated["signals"]
 
     written = body["written"]
@@ -151,7 +155,7 @@ def test_a_new_check(world: CheckWorld, client: CheckClient) -> None:
     explanation = written["explanation"]
     assert (explanation["is_sample"], explanation["sample_notice"]) == (False, None)
     assert explanation["outlook"]["base_rate_text"]
-    assert explanation["ratings"]["all_groups"]["adjustment"] == -10
+    assert explanation["ratings"][0]["adjustment"] == -10
 
 
 def test_cached_and_unchanged(world: CheckWorld, client: CheckClient) -> None:

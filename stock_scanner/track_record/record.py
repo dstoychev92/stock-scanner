@@ -7,7 +7,7 @@ from stock_scanner.config import Settings
 from stock_scanner.history.entry import LogEntry
 from stock_scanner.history.outcomes import Outcome
 from stock_scanner.market_calendar import MarketCalendar
-from stock_scanner.rating import TimingVariant
+from stock_scanner.strategies import RETIRED_RATINGS, Strategy
 from stock_scanner.track_record.cases import (
     OutcomeKey,
     OutlookCounts,
@@ -80,7 +80,8 @@ class AdjustmentRecord:
         horizon: Sessions over which the returns are measured.
         counts: How many adjustments are logged, scored and waiting for that horizon.
         groups: The returns after adjustments below zero, of zero and above zero.
-        correlations: Per rating variant, whether the adjusted rating did better.
+        correlations: Per strategy, and per retired rating that is logged, whether the
+            adjusted rating did better.
     """
 
     horizon: int
@@ -227,14 +228,16 @@ def _adjustments(
         AdjustedCase(
             entry.adjustment,
             returns[key],
-            {variant: (rating.base, rating.final) for variant, rating in entry.ratings.items()},
+            {name: (rating.base, rating.final) for name, rating in entry.ratings.items()},
         )
         for entry in outlooks
         if (key := _key(entry, horizon)) in returns
     ]
+    # A retired rating is judged as long as the log has entries with it.
+    retired = [name for name in RETIRED_RATINGS if any(name in entry.ratings for entry in outlooks)]
     return AdjustmentRecord(
         horizon,
         counts,
         adjustment_groups(cases, settings.track_record),
-        rating_correlations(cases, [str(v) for v in TimingVariant], settings.track_record),
+        rating_correlations(cases, [*map(str, Strategy), *retired], settings.track_record),
     )

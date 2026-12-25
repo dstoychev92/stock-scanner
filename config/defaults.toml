@@ -145,8 +145,7 @@ rank_sessions = 126          # R1: 6-month return, ranked among the eligible sto
 top_share = 0.2              # R1: the best 20% count
 benchmark_sessions = 63      # R1: 3-month return, compared with the benchmark
 
-# Buy rating = timing and quality, combined with these weights. Only their ratio matters,
-# here and in the other weight tables.
+# The colour of every rating.
 [rating.color]               # hue 0 is red, 60 yellow, 120 green
 hue_per_point = 1.2          # degrees of hue per rating point
 saturation_percent = 70
@@ -359,7 +358,7 @@ attempts = 2                 # answers asked for when one does not pass the chec
 max_consecutive_failures = 3 # then the model is unavailable: stop the run
 max_cost_per_day_usd = 2.0   # no new explanation once a day (UTC) has cost this much
 max_news = 20                # newest news items of a stock that the model is given
-adjustment_min = -15         # points by which news may change a buy rating
+adjustment_min = -15         # points by which news may change a rating
 adjustment_max = 15
 
 # USD per million tokens, price list of 2026-12-10.

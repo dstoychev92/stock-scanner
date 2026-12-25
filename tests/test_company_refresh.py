@@ -17,7 +17,7 @@ from stock_scanner.company.refresh import RefreshReport, refresh_figures
 from stock_scanner.company.texts import enrich_notice, news_gap_text
 from stock_scanner.config import Settings
 from stock_scanner.market_conditions import MarketDay
-from stock_scanner.scan import ScanCounts, ScanResult, ScanRow, StockRating
+from stock_scanner.scan import ScanCounts, ScanResult
 from stock_scanner.storage.company_store import CompanyStore
 from tests.company_helpers import (
     NOW,
@@ -28,6 +28,7 @@ from tests.company_helpers import (
     news_item,
     with_metrics,
 )
+from tests.rating_helpers import rated_row
 
 DAY = timedelta(days=1)
 DOWN = TemporaryCompanyDataError("down")
@@ -224,39 +225,26 @@ def test_coverage(companies: CompanyStore, settings: Settings) -> None:
 # Earnings dates and news
 
 
-def scan_with(**ratings: tuple[float, float]) -> ScanResult:
-    """Build a scan of stocks with their ratings by "all groups" and "best entry"."""
-
-    def rating(value: float) -> StockRating:
-        return StockRating(value, value, True, None, None, None, None)
-
-    rows = [
-        ScanRow(
-            ticker,
-            ticker,
-            "Tech",
-            10.0,
-            {"all_groups": rating(a), "best_entry": rating(b)},
-            {},
-            [],
-            {},
-        )
-        for ticker, (a, b) in ratings.items()
-    ]
+def scan_with(**ratings: tuple[float, float, float]) -> ScanResult:
+    """Build a scan of stocks with their ratings by strategy."""
+    rows = [rated_row(ticker, *values) for ticker, values in ratings.items()]
     market = MarketDay(None, {}, {}, None, "")
     return ScanResult(
-        TODAY, NOW, "small", ScanCounts(len(rows), len(rows), {}), market, 5, rows, []
+        TODAY, NOW, "small", ScanCounts(len(rows), len(rows), {}), market, 5, 50.0, rows, []
     )
 
 
-def test_selection_is_the_top_of_both_ratings() -> None:
-    scan = scan_with(A=(90, 10), B=(80, 95), C=(70, 20), D=(60, 99), E=(50, 50))
-    assert select_top_stocks(scan, 2) == ["A", "B", "D"]
-    assert select_top_stocks(scan, 1) == ["A", "D"]
+def test_selection_is_the_top_of_every_strategy() -> None:
+    scan = scan_with(
+        A=(90, 10, 0), B=(80, 95, 0), C=(70, 20, 80), D=(60, 99, 0), E=(50, 50, 90), F=(0, 0, 0)
+    )
+    # Those of the short term first, without duplicates.
+    assert select_top_stocks(scan, 2) == ["A", "B", "D", "E", "C"]
+    assert select_top_stocks(scan, 1) == ["A", "D", "E"]
 
 
 def test_selection_with_ties_and_few_stocks() -> None:
-    scan = scan_with(C=(50, 50), B=(50, 50), A=(10, 50))
+    scan = scan_with(C=(50, 50, 50), B=(50, 50, 50), A=(10, 50, 10))
     # Equal ratings are in the order of the ticker, as everywhere.
     assert select_top_stocks(scan, 1) == ["B", "A"]
     assert select_top_stocks(scan, 20) == ["B", "C", "A"]

@@ -13,7 +13,7 @@ from stock_scanner.analysis import ScanError
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.server import serve
 from stock_scanner.api_keys import ApiKeyError
-from stock_scanner.backtest.result import BacktestResult, BandMeasure, Regime, Statistic
+from stock_scanner.backtest.result import BacktestResult, Regime, Statistic
 from stock_scanner.backtest.subjects import (
     BASELINE,
     BENCHMARK,
@@ -23,25 +23,16 @@ from stock_scanner.backtest.subjects import (
 )
 from stock_scanner.backtest.texts import (
     BACKTEST_NOTES,
-    CANDIDATE_NAMES,
+    CHECK_SCOPE_NOTE,
+    CHECK_TEXTS,
     PAST_NOTE,
     measure_name,
-    part_name,
     regime_name,
-    study_caution,
     subject_name,
     too_few_cases_text,
-    variant_verdict_text,
-    verdict_text,
 )
-from stock_scanner.backtest.validation import CheckOutcome, RatingCheck
-from stock_scanner.backtest.weight_study import (
-    FITTED,
-    Judgement,
-    StudyError,
-    Weighting,
-    WeightStudy,
-)
+from stock_scanner.backtest.texts import check_text as rating_check_text
+from stock_scanner.backtest.validation import RatingCheck, rating_checks
 from stock_scanner.chance.base_breakout import FollowingReturns
 from stock_scanner.chance.check import HorizonCheck
 from stock_scanner.chance.check import Judgement as ChanceJudgement
@@ -170,7 +161,6 @@ from stock_scanner.pipeline import (
     record_history,
     run_pipeline,
     score_chances,
-    study_weights,
     update_price_cache,
 )
 from stock_scanner.prices.adjust import adjusted_bars
@@ -178,7 +168,6 @@ from stock_scanner.prices.coverage import TickerCoverage, cache_coverage
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import UpdateReport
 from stock_scanner.quality import CompanyQuality, FigureScore
-from stock_scanner.rating import DEFAULT_VARIANT, VARIANTS, TimingVariant
 from stock_scanner.scan import (
     NextEarnings,
     ScanResult,
@@ -189,7 +178,7 @@ from stock_scanner.scan import (
 )
 from stock_scanner.signals.definitions import SIGNALS
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
-from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.app_store import AppStore, no_backtest_text, no_scan_text
 from stock_scanner.storage.chance_store import ChanceStore
 from stock_scanner.storage.check_store import CheckStore
 from stock_scanner.storage.company_store import CompanyStore
@@ -198,7 +187,23 @@ from stock_scanner.storage.explanation_store import ExplanationRecord, Explanati
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.model_costs import DayTotal
 from stock_scanner.storage.profile_store import ProfileStore, StoredProfile
-from stock_scanner.texts import ALL_TIMING_ONLY_TEXT, BUY_RATING_NAME, EARNINGS_FLAG, QUALITY_NAME
+from stock_scanner.strategies import (
+    BEST_STRATEGY_NAME,
+    DEFAULT_ORDER,
+    ORDERS,
+    STRATEGIES,
+    STRATEGY_RATING_TEXT,
+    ListOrder,
+    Strategy,
+    rating_name,
+)
+from stock_scanner.texts import (
+    ALL_SIGNS_ONLY_TEXT,
+    EARNINGS_FLAG,
+    NO_STRATEGY_TEXT,
+    QUALITY_NAME,
+    SIGNS_ONLY_NAME,
+)
 from stock_scanner.track_record.chances import ChanceScoring
 from stock_scanner.track_record.figures import ForecastFigures
 from stock_scanner.track_record.outlooks import NotCounted
@@ -287,10 +292,10 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     stored.add_argument("--top", type=int, default=settings.cli.scan_top, help="stocks to list")
     stored.add_argument(
         "--sort",
-        type=TimingVariant,
-        choices=list(TimingVariant),
-        default=DEFAULT_VARIANT,
-        help="the rating to sort by",
+        type=ListOrder,
+        choices=list(ListOrder),
+        default=DEFAULT_ORDER,
+        help="the rating to sort by: that of the best strategy, or of one strategy",
     )
     stored.add_argument(
         "--date", type=date.fromisoformat, help="scan date, YYYY-MM-DD; the latest scan if omitted"
@@ -303,13 +308,18 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     again.add_argument("--preset", choices=sorted(settings.universe.presets))
     again.set_defaults(command=_backtest_run)
     figures = backtests.add_parser("show", help="show a stored backtest")
-    figures.add_argument("--kind", choices=list(_BACKTEST_TABLES), default="signals")
+    figures.add_argument("--kind", choices=[*_BACKTEST_TABLES, _RATINGS], default="signals")
     figures.add_argument(
         "--horizon",
         type=int,
-        choices=settings.backtest.horizons,
-        default=settings.backtest.default_horizon,
-        help="sessions from the day of the signal to the exit",
+        choices=sorted(
+            {
+                *settings.backtest.horizons,
+                *(h for own in settings.strategies.check_horizons.values() for h in own),
+            }
+        ),
+        help="sessions from the day of the signal to the exit; if omitted, "
+        f"{settings.backtest.default_horizon}, and for ratings those of each strategy",
     )
     figures.add_argument(
         "--regime",
@@ -322,12 +332,6 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         "--date", type=date.fromisoformat, help="as-of date, YYYY-MM-DD; the latest if omitted"
     )
     figures.set_defaults(command=_backtest_show)
-
-    weights = backtests.add_parser(
-        "weights", help="test other group weights on years they were not fitted to"
-    )
-    weights.add_argument("--preset", choices=sorted(settings.universe.presets))
-    weights.set_defaults(command=_backtest_weights)
 
     chance = groups.add_parser(
         "chance", help="the chance of gain, evidence and no rating: its model and its check"
@@ -637,7 +641,7 @@ class _PipelinePrinter(PipelineObserver):
         print(f"Stocks: {counts.members}, rated: {counts.eligible}, excluded: {counts.excluded}")
         for reason, count in counts.excluded_by_reason.items():
             print(f"  {reason:<13} {count:>5}")
-        _print_scan_table(scan, DEFAULT_VARIANT, self._settings.cli.scan_top)
+        _print_scan_table(scan, DEFAULT_ORDER, self._settings.cli.scan_top)
         print()
 
     def backtest_stored(self, run_id: int) -> None:
@@ -647,15 +651,18 @@ class _PipelinePrinter(PipelineObserver):
         print(f"NOTE: {notice}")
 
 
+_SCAN_COMMAND_TEXT = "The command is 'scan run'."
+
+
 def _scan_show(settings: Settings, options: argparse.Namespace) -> int:
     store = AppStore(settings.storage.app_db)
     try:
         result = store.scan_for_date(options.date) if options.date else store.latest_scan()
+        if result is None:
+            print(f"{no_scan_text(store, options.date)} {_SCAN_COMMAND_TEXT}")
+            return 1
     finally:
         store.close()
-    if result is None:
-        print(f"No stored scan{f' for {options.date}' if options.date else ''}. Run 'scan run'.")
-        return 1
     _print_scan_header(result)
     _print_scan_table(result, options.sort, options.top)
     return 0
@@ -668,46 +675,59 @@ def _print_scan_header(result: ScanResult) -> None:
     print(f"Scan date: {result.scan_date} (preset {result.preset})")
     print(f"Market conditions: {score}. {market.text}")
     print(f"MKT flag (index above its long-term average): {flag}")
-    if result.timing_only:
-        print(ALL_TIMING_ONLY_TEXT)
-    elif result.timing_only_count:
+    if result.signs_only:
+        print(ALL_SIGNS_ONLY_TEXT)
+    elif result.signs_only_count:
         print(
-            f"Timing only, without a quality rating: {result.timing_only_count} of "
+            f"{SIGNS_ONLY_NAME}, without a quality rating: {result.signs_only_count} of "
             f"{len(result.rows)} rated stocks"
         )
 
 
-def _print_scan_table(result: ScanResult, sort: TimingVariant, top: int) -> None:
-    names = "  ".join(f"{VARIANTS[variant].name:>14}" for variant in TimingVariant)
+def _print_scan_table(result: ScanResult, order: ListOrder, top: int) -> None:
+    names = "  ".join(f"{STRATEGIES[strategy].name:>14}" for strategy in Strategy)
+    best = f"{BEST_STRATEGY_NAME:<19}"
     names += f"  {QUALITY_NAME:<11}  {'Next earnings':<24}"
-    print(f"\nBuy ratings, sorted by {VARIANTS[sort].name}.", end=" ")
+    print(f"\n{STRATEGY_RATING_TEXT}")
+    print(f"Sorted by: {ORDERS[order].name}.", end=" ")
     print(
         f"In brackets: change over {result.change_sessions} sessions, number of company figures, "
         "sessions until the report."
     )
-    print(f"{'Rank':>4}  {'Ticker':<7} {'Name':<28} {'Sector':<24} {'Close':>10}  {names}  Signals")
-    ranks = rating_ranks(result.rows, sort)
-    shown = sort_rows(result.rows, sort)[:top]
+    print(
+        f"{'Rank':>4}  {'Ticker':<7} {'Name':<28} {'Sector':<24} {'Close':>10}  {best}  {names}  "
+        "Signals"
+    )
+    ranks = rating_ranks(result.rows, order)
+    shown = sort_rows(result.rows, order)[:top]
     for row in shown:
-        ratings = "  ".join(f"{_rating_text(row.ratings[v]):>14}" for v in TimingVariant)
+        ratings = "  ".join(f"{_rating_text(row.ratings[name]):>14}" for name in Strategy)
         print(
             f"{ranks[row.ticker]:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
-            f"{rounded(row.close, 2):>10,.2f}  {ratings}  {_quality_text(row):<11}  "
-            f"{_earnings_text(row.earnings):<24}  {' '.join(row.signals)}"
+            f"{rounded(row.close, 2):>10,.2f}  {_best_text(row):<19}  {ratings}  "
+            f"{_quality_text(row):<11}  {_earnings_text(row.earnings):<24}  "
+            f"{' '.join(row.signals)}"
         )
     for row in shown:
-        if row.timing_only_reason is not None:
-            print(f"{row.ticker} is timing only: {row.timing_only_reason}")
+        if row.no_quality_reason is not None:
+            print(f"{row.ticker} has no quality rating: {row.no_quality_reason}")
+
+
+def _best_text(row: ScanRow) -> str:
+    if row.best_strategy is None:
+        return NO_STRATEGY_TEXT
+    name = STRATEGIES[Strategy(row.best_strategy)].name
+    return f"{name} {rounded(row.ratings[row.best_strategy].rating, 1):.1f}"
 
 
 def _rating_text(rating: StockRating) -> str:
-    change = "-" if rating.buy_change is None else f"{rounded(rating.buy_change, 1):+.1f}"
-    return f"{rounded(rating.buy, 1):.1f} ({change})"
+    change = "-" if rating.rating_change is None else f"{rounded(rating.rating_change, 1):+.1f}"
+    return f"{rounded(rating.rating, 1):.1f} ({change})"
 
 
 def _quality_text(row: ScanRow) -> str:
     if row.quality is None or row.quality.quality.rating is None:
-        return "timing only"
+        return "none"
     quality = row.quality.quality
     return f"{rounded(quality.rating, 1):.1f} ({quality.available}/{quality.total})"
 
@@ -732,8 +752,10 @@ def _backtest_run(settings: Settings, options: argparse.Namespace) -> int:
     for horizon in result.definition.horizons:
         print(f"\nAfter {horizon} sessions")
         _print_statistics(result, result.select([BASELINE, BENCHMARK], horizon, Regime.ALL))
-        for variant in TimingVariant:
-            _print_validation(result, variant, horizon, Regime.ALL)
+    print()
+    for check in rating_checks(result, settings.backtest.validation_threshold):
+        if check.regime == Regime.ALL:
+            print(rating_check_text(check, result.definition))
     _print_notes()
     return 0
 
@@ -742,18 +764,20 @@ def _backtest_show(settings: Settings, options: argparse.Namespace) -> int:
     store = AppStore(settings.storage.app_db)
     try:
         result = store.backtest_for_date(options.date) if options.date else store.latest_backtest()
+        if result is None:
+            print(f"{no_backtest_text(store, options.date)} The command is 'backtest run'.")
+            return 1
     finally:
         store.close()
-    if result is None:
-        wanted = f" for {options.date}" if options.date else ""
-        print(f"No stored backtest{wanted}. Run 'backtest run'.")
-        return 1
-    if options.horizon not in result.definition.horizons:
-        print(f"The stored backtest has no figures for {options.horizon} sessions.")
+    if options.kind == _RATINGS:
+        return _print_rating_checks(result, options.horizon, options.regime, settings)
+    horizon = options.horizon or settings.backtest.default_horizon
+    if horizon not in result.definition.horizons:
+        print(f"The stored backtest has no figures for {horizon} sessions.")
         return 1
     _print_backtest_header(result, options.regime)
-    print(f"After {options.horizon} sessions")
-    _BACKTEST_TABLES[options.kind](result, options.horizon, options.regime)
+    print(f"After {horizon} sessions")
+    _BACKTEST_TABLES[options.kind](result, horizon, options.regime)
     _print_notes()
     return 0
 
@@ -783,31 +807,44 @@ def _print_group_statistics(result: BacktestResult, horizon: int, regime: Regime
     print(f"Combinations that never occurred: {len(combinations) - len(seen)}")
 
 
-def _print_band_statistics(result: BacktestResult, horizon: int, regime: Regime) -> None:
-    for variant in TimingVariant:
-        print(f"\nTiming rating: {VARIANTS[variant].name}")
-        bands = band_subjects(variant, result.definition.band_width)
-        _print_statistics(result, result.select([BASELINE, BENCHMARK, *bands], horizon, regime))
-        _print_validation(result, variant, horizon, regime)
-
-
+_RATINGS = "ratings"
 _BACKTEST_TABLES = {
     "signals": _print_signal_statistics,
     "groups": _print_group_statistics,
-    "ratings": _print_band_statistics,
 }
 
 
-def _print_validation(
-    result: BacktestResult, variant: TimingVariant, horizon: int, regime: Regime
-) -> None:
-    print(
-        f"Did higher bands of {VARIANTS[variant].name} do better? "
-        "Rank correlation (+1 always, -1 the opposite)"
-    )
-    for measure in BandMeasure:
-        value = result.band_validation(variant, horizon, regime, measure)
-        print(f"  by {measure_name(measure, result.definition)}: {_correlation(value)}")
+def _print_rating_checks(
+    result: BacktestResult, horizon: int | None, regime: Regime, settings: Settings
+) -> int:
+    """Print the bands of every strategy at the horizons at which it is checked, or at one."""
+    checks = [
+        check
+        for check in rating_checks(result, settings.backtest.validation_threshold)
+        if check.regime == regime and horizon in (None, check.horizon)
+    ]
+    if not checks:
+        print(f"The stored backtest checks no rating at {horizon} sessions.")
+        return 1
+    _print_backtest_header(result, regime)
+    print(CHECK_SCOPE_NOTE)
+    for check in checks:
+        _print_rating_check(result, check)
+    _print_notes()
+    return 0
+
+
+def _print_rating_check(result: BacktestResult, check: RatingCheck) -> None:
+    definition = result.definition
+    name = STRATEGIES[check.strategy].name
+    print(f"\n=== {name}, after {check.horizon} sessions: {CHECK_TEXTS[check.outcome]} ===")
+    print(rating_check_text(check, definition))
+    print("Rank correlation of the bands (+1: higher always did better, -1: always worse)")
+    for validation in check.validations:
+        measure = measure_name(validation.measure, definition)
+        print(f"  by {measure}: {_correlation(validation.correlation)}")
+    subjects = [BASELINE, BENCHMARK, *band_subjects(check.strategy, definition.band_width)]
+    _print_statistics(result, result.select(subjects, check.horizon, check.regime))
 
 
 def _print_statistics(result: BacktestResult, statistics: Sequence[Statistic]) -> None:
@@ -836,81 +873,6 @@ def _print_statistics(result: BacktestResult, statistics: Sequence[Statistic]) -
         print(line, " ".join(f"{figure:>9}" for figure in figures))
 
 
-def _backtest_weights(settings: Settings, options: argparse.Namespace) -> int:
-    try:
-        study = study_weights(settings, options.preset, UNIVERSE_DIR)
-    except ScanError as error:
-        print(f"No weight study: {error}. Run 'prices update' first.")
-        return 1
-    except StudyError as error:
-        print(f"No weight study: the history is too short, {error}.")
-        return 1
-    benchmark = study.definition.benchmark
-    print(
-        f"Weight study as of {study.as_of} (preset {study.preset}). Nothing is changed or stored."
-    )
-    print(f"Fitting period: {study.fitting_cases:,} cases that end before {study.split_date}")
-    print(f"Test period:    {study.test_cases:,} cases from {study.split_date} on")
-    print(
-        f"Fitted on returns over {benchmark} after {study.horizon} sessions. "
-        "Entry at the next session's open."
-    )
-    for variant in TimingVariant:
-        print(f"\n=== Timing rating: {VARIANTS[variant].name} ===")
-        _print_weights(study, variant)
-        _print_study_tables(study, variant)
-        _print_checks(study, variant)
-        _print_years(study, variant)
-        _print_walk_forward(study, variant)
-    print("\n=== Verdict on the test period ===")
-    for variant in TimingVariant:
-        print(variant_verdict_text(variant, study))
-        for verdict in study.verdicts:
-            if verdict.variant == variant:
-                print(f"  {verdict_text(verdict, study)}")
-    print(study_caution(study))
-    _print_notes()
-    return 0
-
-
-def _print_weights(study: WeightStudy, variant: TimingVariant) -> None:
-    weightings = [entry for entry in study.weightings if entry.variant == variant]
-    print("\nWeights, in percent of their sum")
-    _print_part_table(
-        study,
-        variant,
-        {CANDIDATE_NAMES[entry.candidate]: _weight_cells(entry, study) for entry in weightings},
-    )
-    print("\nWhere they come from, in percentage points of return (fitting period)")
-    values = {
-        CANDIDATE_NAMES[entry.candidate]: entry.values
-        for entry in weightings
-        if entry.values is not None
-    }
-    values["Regression, negative allowed (information only)"] = study.unconstrained[variant]
-    _print_part_table(
-        study,
-        variant,
-        {
-            name: [_percent(value, sign="+") for value in figures.values()]
-            for name, figures in values.items()
-        },
-    )
-
-
-def _weight_cells(weighting: Weighting, study: WeightStudy) -> list[str]:
-    if weighting.weights is None:
-        return ["none"] * len(study.unconstrained[weighting.variant])
-    return [f"{rounded(100 * weight, 1):.1f}" for weight in weighting.weights.values()]
-
-
-def _print_part_table(
-    study: WeightStudy, variant: TimingVariant, rows: Mapping[str, Sequence[str]]
-) -> None:
-    names = [part_name(part) for part in study.unconstrained[variant]]
-    _print_table(names, rows)
-
-
 def _print_table(headings: Sequence[str], rows: Mapping[str, Sequence[str]]) -> None:
     """Print rows by name, every column as wide as its widest cell."""
     first = max(map(len, rows), default=0)
@@ -918,106 +880,6 @@ def _print_table(headings: Sequence[str], rows: Mapping[str, Sequence[str]]) -> 
     for name, cells in {"": headings, **rows}.items():
         line = "  ".join(f"{cell:>{width}}" for cell, width in zip(cells, widths, strict=True))
         print(f"{name:<{first}}  {line}")
-
-
-def _print_study_tables(study: WeightStudy, variant: TimingVariant) -> None:
-    periods = {
-        "fitting period": study.reference_before,
-        "test period": study.judgements,
-    }
-    bands = band_subjects(variant, study.definition.band_width)
-    for period, judgements in periods.items():
-        for judgement in judgements:
-            if judgement.variant == variant:
-                name = CANDIDATE_NAMES[judgement.candidate]
-                print(f"\n{name}, {period}, after {study.horizon} sessions, all days")
-                subjects = [BASELINE, *bands]
-                figures = judgement.result.select(subjects, study.horizon, Regime.ALL)
-                _print_statistics(judgement.result, figures)
-                print(
-                    f"Return over {study.definition.benchmark}: upper half of the bands minus "
-                    f"lower half {_points(judgement.spread.upper_over_lower)}, "
-                    f"top band minus bottom band {_points(judgement.spread.top_over_bottom)}"
-                )
-
-
-def _print_checks(study: WeightStudy, variant: TimingVariant) -> None:
-    measures = " / ".join(measure_name(measure, study.definition) for measure in BandMeasure)
-    print(f"\nDid higher bands do better? Rank correlation by {measures}")
-    print(f"* confirmed: both at or above {study.threshold:+g}")
-    periods = {"fitting period": study.reference_before, "test period": study.judgements}
-    rows = {
-        f"{CANDIDATE_NAMES[judgement.candidate]}, {period}, {horizon} sessions": [
-            _check_cell(judgement.check(horizon, regime, study.threshold)) for regime in Regime
-        ]
-        for period, judgements in periods.items()
-        for judgement in judgements
-        if judgement.variant == variant
-        for horizon in study.definition.horizons
-    }
-    _print_table([regime_name(regime, study.definition) for regime in Regime], rows)
-
-
-def _check_cell(check: RatingCheck) -> str:
-    numbers = " / ".join(_correlation(entry.correlation) for entry in check.validations)
-    return f"{numbers} {'*' if check.outcome == CheckOutcome.CONFIRMED else ' '}"
-
-
-def _print_years(study: WeightStudy, variant: TimingVariant) -> None:
-    print(
-        f"\nBy calendar year, after {study.horizon} sessions, by return over "
-        f"{study.definition.benchmark}: rank correlation, and top band minus bottom band"
-    )
-    rows, names = {}, []
-    for year in study.years:
-        judged = [entry for entry in year.judgements if entry.variant == variant]
-        names = [CANDIDATE_NAMES[entry.candidate] for entry in judged]
-        period = "fitting: in-sample for fitted weights" if year.before_split else "test"
-        rows[f"{year.year} ({period})"] = [_excess_cell(entry, study) for entry in judged]
-    _print_table(names, rows)
-
-
-def _excess_cell(judgement: Judgement, study: WeightStudy) -> str:
-    correlation = judgement.result.band_validation(
-        judgement.variant, study.horizon, Regime.ALL, BandMeasure.MEAN_EXCESS_RETURN
-    )
-    return f"{_correlation(correlation)} {_points(judgement.spread.top_over_bottom):>9}"
-
-
-def _print_walk_forward(study: WeightStudy, variant: TimingVariant) -> None:
-    walk = study.walk_forward
-    print("\nWalk forward: weights fitted on all cases that end before each year, in percent")
-    if not walk.weightings:
-        print("The history is too short for it.")
-        return
-    rows = {
-        f"{CANDIDATE_NAMES[candidate]} for {year}": _weight_cells(weighting, study)
-        for candidate in FITTED
-        for year, weightings in walk.weightings.items()
-        for weighting in weightings
-        if (weighting.candidate, weighting.variant) == (candidate, variant)
-    }
-    _print_part_table(study, variant, rows)
-    years = list(walk.weightings)
-    print(f"Judged on {years[0]} to {years[-1]} together, after {study.horizon} sessions, all days")
-    headings = [f"Correlation by {measure_name(m, study.definition)}" for m in BandMeasure]
-    _print_table(
-        [*headings, "Upper minus lower half", "Top minus bottom band"],
-        {
-            CANDIDATE_NAMES[judgement.candidate]: [
-                *(
-                    _correlation(entry.correlation)
-                    for entry in judgement.check(
-                        study.horizon, Regime.ALL, study.threshold
-                    ).validations
-                ),
-                _points(judgement.spread.upper_over_lower),
-                _points(judgement.spread.top_over_bottom),
-            ]
-            for judgement in walk.judgements
-            if judgement.variant == variant
-        },
-    )
 
 
 def _correlation(value: float | None) -> str:
@@ -1110,7 +972,7 @@ def _chance_of_stocks(settings: Settings, options: argparse.Namespace) -> int:
     with closing(AppStore(path)) as scans, closing(ChanceStore(path)) as models:
         run = scans.find_run()
         if run is None:
-            print("No stored scan. Run 'scan run'.")
+            print(f"{no_scan_text(scans)} {_SCAN_COMMAND_TEXT}")
             return 1
         print(f"Scan date: {run.scan_date} (preset {run.preset})")
         for ticker in unique_tickers(options.tickers.split(",")):
@@ -1490,7 +1352,7 @@ def _print_quality(ticker: str, quality: PresetQuality, sector: str) -> None:
     score = "none" if rating.rating is None else f"{rounded(rating.rating, 1):.1f} of 100"
     print(f"  Quality rating: {score}, {rating.available} of {rating.total} figures available")
     if ticker in quality.reasons:
-        print(f"  The buy rating is timing only. {quality.reasons[ticker]}")
+        print(f"  Its ratings are signs only. {quality.reasons[ticker]}")
     print(
         f"  Downloaded {snapshot.fetched_at:%Y-%m-%d}, latest quarter "
         f"{snapshot.periods.quarter or 'unknown'}, latest fiscal year "
@@ -1557,11 +1419,11 @@ def _company_enrich(settings: Settings, options: argparse.Namespace) -> int:
     else:
         with closing(AppStore(settings.storage.app_db)) as scans:
             scan = scans.latest_scan()
-        if scan is None:
-            print("No stored scan to take the top stocks from. Run 'scan run' or give --tickers.")
-            return 1
+            if scan is None:
+                print(f"{no_scan_text(scans)} {_SCAN_COMMAND_TEXT} Or give --tickers.")
+                return 1
         tickers = select_top_stocks(scan, settings.company.enrich.top)
-        print(f"Top {settings.company.enrich.top} of each rating on {scan.scan_date}")
+        print(f"Top {settings.company.enrich.top} of each strategy on {scan.scan_date}")
     try:
         provider = make_company_provider(settings)
     except ApiKeyError as error:
@@ -1608,9 +1470,9 @@ def _explain_run(settings: Settings, options: argparse.Namespace) -> int:
         scan = store.latest_scan()
         # That of the scan's own date, if there is one: later days are not its past.
         backtest = scan and (store.backtest_for_date(scan.scan_date) or store.latest_backtest())
-    if scan is None:
-        print("No stored scan to explain. Run 'scan run'.")
-        return 1
+        if scan is None:
+            print(f"{no_scan_text(store)} {_SCAN_COMMAND_TEXT}")
+            return 1
     if backtest is None:
         print(NO_BACKTEST_TEXT)
         return 1
@@ -1618,7 +1480,7 @@ def _explain_run(settings: Settings, options: argparse.Namespace) -> int:
         tickers = unique_tickers(options.tickers.split(","))
     else:
         tickers = select_top_stocks(scan, settings.company.enrich.top)
-        print(f"Top {settings.company.enrich.top} of each rating on {scan.scan_date}")
+        print(f"Top {settings.company.enrich.top} of each strategy on {scan.scan_date}")
     report = explain_scan(
         settings,
         tickers,
@@ -1652,9 +1514,9 @@ def _print_explain_report(report: ExplainReport) -> None:
 def _explain_show(settings: Settings, options: argparse.Namespace) -> int:
     with closing(AppStore(settings.storage.app_db)) as scans:
         scan = scans.latest_scan()
-    if scan is None:
-        print("No stored scan. Run 'scan run'.")
-        return 1
+        if scan is None:
+            print(f"{no_scan_text(scans)} {_SCAN_COMMAND_TEXT}")
+            return 1
     shown = 0
     with closing(ExplanationStore(settings.storage.app_db)) as store:
         for ticker in unique_tickers(options.tickers.split(",")):
@@ -1686,9 +1548,8 @@ def _print_explanation(record: ExplanationRecord, explanation: Explanation) -> N
 
 
 def _print_explanation_texts(explanation: Explanation) -> None:
-    for variant, rating in explanation.ratings.items():
-        name = VARIANTS[TimingVariant(variant)].name
-        print(f"{BUY_RATING_NAME}, {name}: {adjustment_text(rating, explanation)}")
+    for name, rating in explanation.ratings.items():
+        print(f"{rating_name(name)}: {adjustment_text(rating, explanation)}")
     adjustment = explanation.news_adjustment
     if adjustment.source is not None:
         _print_source(adjustment.source)
@@ -1805,11 +1666,12 @@ def _print_check(result: CheckResult, settings: Settings) -> None:
     for reason in check.not_rated_because:
         print(f"Not rated: {reason}")
     if check.rated is not None:
-        for variant, rating in check.rated.ratings.items():
-            print(
-                f"{BUY_RATING_NAME}, {VARIANTS[TimingVariant(variant)].name}: "
-                f"{rounded(rating.buy, 1):.1f}{' (timing only)' if rating.timing_only else ''}"
-            )
+        for name, rating in check.rated.ratings.items():
+            mark = f" ({SIGNS_ONLY_NAME.lower()})" if rating.signs_only else ""
+            print(f"{rating_name(name)}: {rounded(rating.rating, 1):.1f}{mark}")
+        # A check from before the strategies has retired ratings and says nothing about them.
+        if set(check.rated.ratings) == set(Strategy):
+            print(f"{BEST_STRATEGY_NAME}: {_strategy_name(check.rated.best_strategy)}")
         if check.rated.chance is not None:
             print(EVIDENCE_NOTE)
             for span, entry in chances_by_span(check.rated.chance).items():
@@ -1848,6 +1710,10 @@ def _print_check(result: CheckResult, settings: Settings) -> None:
     _print_explanation_texts(result.answer.explanation)
 
 
+def _strategy_name(strategy: str | None) -> str:
+    return NO_STRATEGY_TEXT if strategy is None else STRATEGIES[Strategy(strategy)].name
+
+
 def _print_reactions(check: StockCheck) -> None:
     print(f"\nPrice reaction to the news of the last {check.news_days} days")
     if not check.reactions:
@@ -1881,9 +1747,9 @@ def _print_reactions(check: StockCheck) -> None:
 def _history_log(settings: Settings, options: argparse.Namespace) -> int:
     with closing(AppStore(settings.storage.app_db)) as store:
         run, scan = store.find_run(), store.latest_scan()
-    if run is None or scan is None:
-        print("No stored scan to log. Run 'scan run'.")
-        return 1
+        if run is None or scan is None:
+            print(f"{no_scan_text(store)} {_SCAN_COMMAND_TEXT}")
+            return 1
     _print_log_report(record_history(settings, scan, run.id))
     _print_fill_report(fill_history(settings, awaited_history(settings)))
     return 0
@@ -1931,7 +1797,7 @@ def _print_entry(past: PastAssessment, *, late: bool) -> None:
     )
     for reason in entry.exclusion_reasons:
         print(f"  Not rated: {exclusion_text(reason)}")
-    for variant, rating in entry.ratings.items():
+    for name, rating in entry.ratings.items():
         news = (
             "none"
             if entry.adjustment is None
@@ -1940,9 +1806,11 @@ def _print_entry(past: PastAssessment, *, late: bool) -> None:
             else "0"
         )
         print(
-            f"  {BUY_RATING_NAME}, {VARIANTS[TimingVariant(variant)].name}: "
+            f"  {rating_name(name)}: "
             f"base {rounded(rating.base, 1):.1f}, news {news}, final {rounded(rating.final, 1):.1f}"
         )
+    if set(entry.ratings) == set(Strategy):
+        print(f"  {BEST_STRATEGY_NAME}: {_strategy_name(entry.best_strategy)}")
     if entry.ratings:
         print(f"  Active signals: {' '.join(entry.signals) or 'none'}")
         _print_past_outlook(entry)
@@ -2089,7 +1957,7 @@ def _print_adjustments(record: AdjustmentRecord, min_cases: int) -> None:
     _print_table(
         ["Cases", "Base", "Final", ""],
         {
-            VARIANTS[TimingVariant(entry.variant)].name: [
+            rating_name(entry.rating): [
                 str(entry.cases),
                 _correlation(entry.base),
                 _correlation(entry.final),

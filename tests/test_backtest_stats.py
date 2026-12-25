@@ -20,8 +20,8 @@ from stock_scanner.backtest.subjects import (
     Subject,
     SubjectKind,
     band_partition,
+    band_strategy,
     band_subjects,
-    band_variant,
     group_key,
     group_partition,
     group_subjects,
@@ -37,10 +37,11 @@ from stock_scanner.backtest.texts import (
     validation_text,
 )
 from stock_scanner.backtest.validation import CheckOutcome, RatingCheck, Validation, Verdict
-from stock_scanner.rating import TimingVariant, group_scores
+from stock_scanner.rating import group_scores
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
+from stock_scanner.strategies import Strategy
 
-DEFINITION = BacktestDefinition((5, 20), 10, 30, 50.0, "SPY")
+DEFINITION = BacktestDefinition((5, 20), {Strategy.LONG_TERM: (20, 252)}, 10, 30, 50.0, "SPY")
 ONE_DAY = pd.DatetimeIndex(["2024-06-14"])
 
 
@@ -147,12 +148,12 @@ def test_signal_partitions() -> None:
     assert found["T1"] == [NO_SUBJECT, NO_SUBJECT]
 
 
-@pytest.mark.parametrize("variant", list(TimingVariant))
-def test_rating_bands(variant: TimingVariant) -> None:
+@pytest.mark.parametrize("strategy", list(Strategy))
+def test_rating_bands(strategy: Strategy) -> None:
     ratings = [0, 9.99, 10, 49.99999999999999, 50, 89.9, 99.9, 100, np.nan]
-    partition = band_partition(variant, pd.DataFrame([ratings]), 10)
+    partition = band_partition(strategy, pd.DataFrame([ratings]), 10)
     assert partition.labels[0].tolist() == [0, 0, 1, 5, 5, 8, 9, 9, NO_SUBJECT]
-    assert partition.subjects == band_subjects(variant, 10)
+    assert partition.subjects == band_subjects(strategy, 10)
     names = [subject_name(subject, DEFINITION) for subject in partition.subjects]
     assert (len(names), names[0], names[1], names[-1]) == (
         10,
@@ -162,10 +163,10 @@ def test_rating_bands(variant: TimingVariant) -> None:
     )
 
 
-def test_bands_of_the_variants_are_different_subjects() -> None:
-    all_groups, best_entry = (band_subjects(variant, 25) for variant in TimingVariant)
-    assert len(all_groups) == 4
-    assert not set(all_groups) & set(best_entry)
+def test_bands_of_the_strategies_are_different_subjects() -> None:
+    bands = [band_subjects(strategy, 25) for strategy in Strategy]
+    assert [len(subjects) for subjects in bands] == [4, 4, 4]
+    assert len({subject for subjects in bands for subject in subjects}) == 12
 
 
 @pytest.mark.parametrize(
@@ -173,26 +174,28 @@ def test_bands_of_the_variants_are_different_subjects() -> None:
     [(0.0, "0"), (9.99, "0"), (10.0, "10"), (49.999999999999993, "50"), (100.0, "90")],
 )
 def test_subjects_of_a_stock(rating: float, band: str) -> None:
-    scores = {**dict.fromkeys(SignalGroup, 0.0), "entry": 100.0, "volume": 50.0, "trend": 25.0}
-    timing = {TimingVariant.ALL_GROUPS: rating, TimingVariant.BEST_ENTRY: 75.0}
-    subjects = stock_subjects(scores, timing, ["T1", "V2"], 10)
+    scores = {**dict.fromkeys(SignalGroup, 0.0), "volume": 50.0, "trend": 25.0}
+    signs = {Strategy.SHORT_TERM: rating, Strategy.MEDIUM_TERM: 75.0, Strategy.LONG_TERM: 20.0}
+    subjects = stock_subjects(scores, signs, ["T1", "V2"], 10)
     assert [(subject.kind, subject.key) for subject in subjects] == [
         ("groups", "trend+volume"),
-        ("band", f"all_groups:{band}"),
-        ("band", "best_entry:70"),
+        ("band", f"short_term:{band}"),
+        ("band", "medium_term:70"),
+        ("band", "long_term:20"),
         ("signal", "T1"),
         ("signal", "V2"),
     ]
     # They are subjects that the backtest has.
     assert subjects[0] in group_subjects()
-    assert subjects[1] in band_subjects(TimingVariant.ALL_GROUPS, 10)
-    assert band_variant(subjects[2].key) == TimingVariant.BEST_ENTRY
+    assert subjects[1] in band_subjects(Strategy.SHORT_TERM, 10)
+    assert band_strategy(subjects[2].key) == Strategy.MEDIUM_TERM
 
 
 def test_subjects_of_a_stock_without_signals() -> None:
     scores = dict.fromkeys(SignalGroup, 0.0)
-    subjects = stock_subjects(scores, dict.fromkeys(TimingVariant, 0.0), [], 10)
-    assert [subject.key for subject in subjects] == ["none", "all_groups:0", "best_entry:0"]
+    subjects = stock_subjects(scores, dict.fromkeys(Strategy, 0.0), [], 10)
+    keys = ["none", "short_term:0", "medium_term:0", "long_term:0"]
+    assert [subject.key for subject in subjects] == keys
 
 
 def test_validation_sentences() -> None:
@@ -200,15 +203,15 @@ def test_validation_sentences() -> None:
     for verdict in Verdict:
         validation = Validation(BandMeasure.MEAN_RETURN, None, verdict)
         check = RatingCheck(
-            TimingVariant.ALL_GROUPS, 20, Regime.MARKET_LOW, CheckOutcome.UNKNOWN, [validation]
+            Strategy.LONG_TERM, 20, Regime.MARKET_LOW, CheckOutcome.UNKNOWN, [validation]
         )
         texts.append(validation_text(validation, check, DEFINITION))
     days = "Over 20 sessions after days with market conditions below 50, "
     assert texts == [
-        f"{days}higher bands of All groups did better by mean return.",
-        f"{days}higher bands of All groups did worse by mean return.",
-        f"{days}the bands of All groups had no clear relation to the mean return.",
-        f"{days}there are not enough bands of All groups to tell by mean return.",
+        f"{days}higher bands of the Long-term rating did better by mean return.",
+        f"{days}higher bands of the Long-term rating did worse by mean return.",
+        f"{days}the bands of the Long-term rating had no clear relation to the mean return.",
+        f"{days}there are not enough bands of the Long-term rating to tell by mean return.",
     ]
 
 

@@ -50,6 +50,10 @@ NO_TICKER_TEXT = "Give the ticker of a stock."
 NO_SCAN_TEXT = (
     "A check needs the results of a scan and its backtest, and none are stored. Run a scan first."
 )
+OLD_SCAN_TEXT = (
+    "A check needs the results of a scan and its backtest, and the stored ones were made before "
+    "the strategy ratings. Run a scan first."
+)
 SCAN_RUNNING_TEXT = (
     "A scan is running and changes the prices and ratings that a check rests on. Try again when "
     "it has finished or is downloading company profiles, its last step."

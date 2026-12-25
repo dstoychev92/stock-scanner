@@ -10,6 +10,7 @@ from stock_scanner.config import Settings, TrackRecordSettings
 from stock_scanner.history.entry import LogEntry, LogSource
 from stock_scanner.history.outcomes import Outcome
 from stock_scanner.market_calendar import MarketCalendar
+from stock_scanner.strategies import Strategy
 from stock_scanner.track_record.cases import (
     ScoredForecast,
     base_rate_forecast,
@@ -284,7 +285,7 @@ def test_news_adjustment(settings: Settings) -> None:
         assert (entry.cases, entry.enough_cases) == (5, True)
         assert entry.base == pytest.approx(-0.3)
         assert entry.final == pytest.approx(9.5 / (10 * 9.5) ** 0.5)
-    assert [entry.variant for entry in record.correlations] == ["all_groups", "best_entry"]
+    assert [entry.rating for entry in record.correlations] == list(Strategy)
 
 
 def test_correlations_need_three_cases() -> None:

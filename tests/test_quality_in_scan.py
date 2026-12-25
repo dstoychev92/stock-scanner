@@ -1,4 +1,4 @@
-"""Buy ratings made of timing and quality, the earnings flag, and what is stored of them."""
+"""Ratings made of signs and quality, the earnings flag, and what is stored of them."""
 
 from collections.abc import Iterator
 from dataclasses import replace
@@ -15,22 +15,21 @@ from stock_scanner.config import Settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.market_conditions import MarketDay
 from stock_scanner.quality import CompanyQuality, DatedQuality, QualityForScan, ReportingPeriods
-from stock_scanner.rating import TimingVariant
 from stock_scanner.scan import (
     NextEarnings,
     ScanCounts,
     ScanResult,
     ScanRow,
-    StockRating,
     rate_scan,
     rating_ranks,
     with_earnings,
 )
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.strategies import ListOrder
 from tests.company_helpers import NOW, SOUND, TODAY, FakeCompanyProvider, earnings_on, with_metrics
+from tests.rating_helpers import rated_row
 
-ALL, BEST = TimingVariant.ALL_GROUPS, TimingVariant.BEST_ENTRY
 DAY = timedelta(days=1)
 
 
@@ -41,28 +40,12 @@ def companies(tmp_path: Path) -> Iterator[CompanyStore]:
     opened.close()
 
 
-def timing_scan(**ratings: tuple[float, float, float | None]) -> ScanResult:
-    """Build a scan from each stock's two timing ratings and their common change."""
-
-    def rating(value: float, change: float | None) -> StockRating:
-        return StockRating(value, value, True, change, change, {"trend": value}, None, value)
-
-    rows = [
-        ScanRow(
-            ticker,
-            ticker,
-            "Tech",
-            10.0,
-            {"all_groups": rating(a, change), "best_entry": rating(b, change)},
-            {},
-            [],
-            {},
-        )
-        for ticker, (a, b, change) in ratings.items()
-    ]
+def signs_scan(**ratings: tuple[float, float, float, float | None]) -> ScanResult:
+    """Build a scan from the signs part of each stock's three ratings and their common change."""
+    rows = [rated_row(ticker, *values) for ticker, values in ratings.items()]
     counts = ScanCounts(len(rows), len(rows), {})
     market = MarketDay(None, {}, {}, None, "")
-    return ScanResult(TODAY, NOW, "small", counts, market, 5, rows, [])
+    return ScanResult(TODAY, NOW, "small", counts, market, 5, 50.0, rows, [])
 
 
 def quality_of(earlier: dict[str, float] | None = None, **ratings: float | None) -> QualityForScan:
@@ -77,62 +60,80 @@ def quality_of(earlier: dict[str, float] | None = None, **ratings: float | None)
 
 
 def rate(scan: ScanResult, quality: QualityForScan, settings: Settings) -> dict[str, ScanRow]:
-    return {row.ticker: row for row in rate_scan(scan, quality, settings.rating, NOW).rows}
+    return {row.ticker: row for row in rate_scan(scan, quality, settings.strategies, NOW).rows}
 
 
 # Ratings
 
 
-def test_buy_rating_and_its_parts(settings: Settings) -> None:
-    scan = timing_scan(A=(80, 50, None), B=(70, 60, None), C=(40, 30, None))
+def test_ratings_and_their_parts(settings: Settings) -> None:
+    scan = signs_scan(A=(80, 50, 60, None), B=(70, 60, 80, None), C=(40, 30, 20, None))
     rows = rate(scan, quality_of(A=30.0, B=None), settings)
-    first = rows["A"].ratings[ALL]
-    assert (first.timing, first.buy) == (80, pytest.approx(0.6 * 80 + 0.4 * 30))
-    assert (first.timing_points, first.quality_points) == pytest.approx((48, 12))
-    assert not first.timing_only
-    assert rows["A"].ratings[BEST].buy == pytest.approx(0.6 * 50 + 0.4 * 30)
+    # Quality has no weight in the short term, 0.2 in the medium and 0.5 in the long term.
+    short, medium, long = rows["A"].ratings.values()
+    assert (short.rating, medium.rating, long.rating) == pytest.approx((80, 0.8 * 50 + 6, 45))
+    assert [rating.quality_points for rating in (short, medium, long)] == pytest.approx([0, 6, 15])
+    assert (long.signs, long.signs_only) == (60, False)
+    assert long.contributions == pytest.approx(
+        {"long_trend": 15, "relative_strength": 7.5, "accumulation": 7.5}
+    )
     # Without a snapshot, or with one from which no figure could be ranked.
-    for ticker, timing in (("B", 70), ("C", 40)):
-        rating = rows[ticker].ratings[ALL]
-        assert (rating.buy, rating.timing_only) == (timing, True)
-        assert (rating.timing_points, rating.quality_points) == (timing, None)
+    for ticker, signs in (("B", 80), ("C", 20)):
+        rating = rows[ticker].ratings["long_term"]
+        assert (rating.rating, rating.signs_only, rating.quality_points) == (signs, True, 0)
+        assert not rows[ticker].ratings["short_term"].signs_only
+        assert rows[ticker].signs_only
     assert rows["B"].quality is not None
     assert rows["C"].quality is None
-    assert [rows[t].timing_only_reason for t in "AB"] == [None, "No rating."]
+    assert [rows[t].no_quality_reason for t in "AB"] == [None, "No rating."]
 
 
-def test_ranks_and_order_use_the_buy_rating(settings: Settings) -> None:
-    scan = timing_scan(A=(80, 80, None), B=(70, 70, None), C=(60, 60, None))
-    rated = rate_scan(scan, quality_of(A=0.0, C=100.0), settings.rating, NOW)
-    assert [row.ticker for row in rated.rows] == ["C", "B", "A"]  # 76, 70 and 48
-    assert rating_ranks(rated.rows, BEST) == {"C": 1, "B": 2, "A": 3}
-    assert (rated.timing_only, rated.timing_only_count) == (False, 1)
-    assert rate_scan(scan, quality_of(), settings.rating, NOW).timing_only
+def test_quality_can_change_the_best_strategy_and_the_order(settings: Settings) -> None:
+    scan = signs_scan(A=(55, 50, 60, None), B=(58, 0, 40, None), C=(0, 0, 55, None))
+    assert [row.best_strategy for row in scan.rows] == ["long_term", "short_term", "long_term"]
+    rated = rate_scan(scan, quality_of(A=0.0, B=80.0, C=35.0), settings.strategies, NOW)
+    assert [(row.ticker, row.best_strategy) for row in rated.rows] == [
+        ("B", "long_term"),  # (40 + 80) / 2 is more than 58
+        ("A", "short_term"),  # 60 / 2 is less than 55
+        ("C", None),  # (55 + 35) / 2 is below the minimum
+    ]
+    assert rating_ranks(rated.rows, ListOrder.BEST) == {"B": 1, "A": 2, "C": 3}
+    assert rating_ranks(rated.rows, ListOrder.LONG_TERM) == {"B": 1, "C": 2, "A": 3}
+
+
+def test_how_many_stocks_lack_quality(settings: Settings) -> None:
+    scan = signs_scan(A=(80, 80, 80, None), B=(70, 70, 70, None))
+    rated = rate_scan(scan, quality_of(A=0.0), settings.strategies, NOW)
+    assert (rated.signs_only, rated.signs_only_count) == (False, 1)
+    assert rate_scan(scan, quality_of(), settings.strategies, NOW).signs_only
 
 
 def test_changes(settings: Settings) -> None:
-    stocks = {ticker: (80.0, 80.0, 10.0) for ticker in ("BOTH", "NEITHER", "LOST", "GAINED")}
-    scan = timing_scan(**stocks, YOUNG=(80, 80, None))
+    stocks = {ticker: (80.0, 80.0, 80.0, 10.0) for ticker in ("BOTH", "NEITHER", "LOST", "GAINED")}
+    scan = signs_scan(**stocks, YOUNG=(80, 80, 80, None))
     earlier = {"BOTH": 20.0, "LOST": 20.0, "YOUNG": 20.0}
-    rows = rate(scan, quality_of(earlier, BOTH=30.0, GAINED=30.0, YOUNG=30.0), settings)
-    changes = {ticker: row.ratings[ALL].buy_change for ticker, row in rows.items()}
+    rows = rate(scan, quality_of(earlier, BOTH=50.0, GAINED=30.0, YOUNG=30.0), settings)
+    changes = {ticker: row.ratings["medium_term"].rating_change for ticker, row in rows.items()}
     assert changes == {
-        "BOTH": pytest.approx(0.6 * 10 + 0.4 * 10),
+        "BOTH": pytest.approx(0.8 * 10 + 0.2 * 30),
         "NEITHER": 10,
         "LOST": None,
         "GAINED": None,
         "YOUNG": None,
     }
-    assert {row.ratings[ALL].timing_change for row in rows.values()} == {10, None}
+    assert {row.ratings["medium_term"].signs_change for row in rows.values()} == {10, None}
+    # Where quality has no weight, it does not matter on which days there is a quality rating.
+    short = {ticker: row.ratings["short_term"].rating_change for ticker, row in rows.items()}
+    assert short == {**dict.fromkeys(stocks, 10), "YOUNG": None}
 
 
 def test_rating_again_gives_the_same_as_rating_once(settings: Settings) -> None:
-    scan = timing_scan(A=(80, 50, 5), B=(70, 60, -5))
+    scan = signs_scan(A=(80, 50, 40, 5), B=(70, 60, 50, -5))
     quality = quality_of({"A": 40.0}, A=30.0)
-    once = rate_scan(scan, quality, settings.rating, NOW)
-    assert rate_scan(once, quality, settings.rating, NOW) == once
-    first = rate_scan(scan, quality_of(B=90.0), settings.rating, NOW)
-    assert rate_scan(first, quality, settings.rating, NOW) == once
+    once = rate_scan(scan, quality, settings.strategies, NOW)
+    assert rate_scan(once, quality, settings.strategies, NOW) == once
+    first = rate_scan(scan, quality_of(B=90.0), settings.strategies, NOW)
+    assert rate_scan(first, quality, settings.strategies, NOW) == once
 
 
 # Quality on the two dates
@@ -242,7 +243,7 @@ def test_a_report_on_the_scan_date_is_over(companies: CompanyStore, settings: Se
 
 
 def test_the_flag_changes_no_rating(settings: Settings) -> None:
-    scan = rate_scan(timing_scan(A=(80, 50, 5)), quality_of(A=30.0), settings.rating, NOW)
+    scan = rate_scan(signs_scan(A=(80, 50, 40, 5)), quality_of(A=30.0), settings.strategies, NOW)
     flagged = with_earnings(scan, {"A": NextEarnings(TODAY + DAY, 1, True)})
     assert flagged.rows[0].earnings is not None
     assert flagged.rows[0].ratings == scan.rows[0].ratings
@@ -256,9 +257,9 @@ def test_round_trip_with_company_data(
 ) -> None:
     download(companies, settings, NOW, A=1.0, B=2.0)
     quality = scan_quality(companies, dict.fromkeys("ABC", "Tech"), settings, NOW, None)
-    scan = timing_scan(A=(80, 50, 5), B=(10, 20, None), C=(5, 5, 1))
+    scan = signs_scan(A=(80, 50, 60, 5), B=(10, 20, 30, None), C=(5, 5, 5, 1))
     scan = with_earnings(
-        rate_scan(scan, quality, settings.rating, NOW),
+        rate_scan(scan, quality, settings.strategies, NOW),
         {
             "A": NextEarnings(TODAY + DAY, 1, True),
             "B": NextEarnings(None, None, False),

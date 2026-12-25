@@ -32,7 +32,7 @@ def figures_notice(
     if key_problem is not None:
         return (
             f"Company figures, earnings dates and news cannot be downloaded. {key_problem}. "
-            "Until then, Run scan updates the prices and the timing ratings, and uses the "
+            "Until then, Run scan updates the prices and the ratings, and uses the "
             "company figures that are stored already."
         )
     waiting = coverage.due - len(coverage.failures)
@@ -40,7 +40,7 @@ def figures_notice(
         return None
     if coverage.with_figures == 0:
         missing = (
-            "There are no company figures yet, so all buy ratings are timing-only. Run scan "
+            "There are no company figures yet, so every rating is its signs only. Run scan "
             f"stores the new ratings first and then downloads the figures of {waiting:,} stocks"
         )
     else:
@@ -110,7 +110,7 @@ def news_gap_text(gap: NewsGap) -> str:
 def refresh_notice(report: RefreshReport, what: str = "company figures") -> str | None:
     """Return why a download of company figures or profiles did not finish; None if it did.
 
-    Single stocks without them are no reason: their ratings are marked as timing-only, and the
+    Single stocks without them are no reason: their ratings are marked as signs only, and the
     details of a stock say that its profile is missing.
     """
     if report.abort_reason is not None:

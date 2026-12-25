@@ -160,9 +160,10 @@ def test_the_news_adjustment(client: TestClient) -> None:
             ("Above zero", 1, 0.025, 1.0),
         )
     ]
-    assert [entry["variant"] for entry in adjustment["correlations"]] == [
-        "all_groups",
-        "best_entry",
+    assert [(entry["id"], entry["name"]) for entry in adjustment["correlations"]] == [
+        ("short_term", "Short-term"),
+        ("medium_term", "Medium-term"),
+        ("long_term", "Long-term"),
     ]
     assert adjustment["correlations"][0]["base"] is None
     assert "+1 means that higher ratings always did better" in adjustment["correlation_text"]
@@ -313,13 +314,16 @@ def test_the_history_of_a_stock(client: TestClient, small: Settings) -> None:
     assert [later["is_waiting"] for later in untold["outcomes"]] == [True] * 3
 
     assert (first["group"], first["close"], first["adjustment"]) == ("top stock", 100.0, 5)
-    assert first["ratings"]["all_groups"] == {
+    assert first["ratings"][0] == {
+        "id": "short_term",
+        "name": "Short-term",
         "base": 50.0,
         "final": 55.0,
         "color": rating_color(55.0, small.rating.color),
     }
-    assert first["ratings"]["best_entry"]["final"] == 65.0
-    assert (first["signals"], first["not_rated"], first["timing_only"]) == (["T1", "V1"], [], False)
+    assert [rating["final"] for rating in first["ratings"]] == [55.0, 65.0, 75.0]
+    assert first["best_strategy"] == "long_term"
+    assert (first["signals"], first["not_rated"], first["signs_only"]) == (["T1", "V1"], [], False)
     assert (first["outlook"]["state"], first["outlook"]["not_counted"]) == ("came_true", None)
     assert repeated["outlook"]["not_counted"]["mark"] == "REPEATED"
     assert first["outcomes"] == [
@@ -359,10 +363,10 @@ def test_an_entry_without_a_rating(client: TestClient, small: Settings) -> None:
     with closing(HistoryStore(small.storage.app_db)) as store:
         store.add_entries([entry, log_entry("BBB", quality=None)])
     [sent] = client.get("/api/stocks/AAA/history").json()["entries"]
-    assert (sent["ratings"], sent["close"], sent["no_outlook"]) == (None, None, None)
+    assert (sent["ratings"], sent["close"], sent["no_outlook"]) == ([], None, None)
     assert sent["not_rated"] == ["Not among the scanned stocks"]
-    assert not sent["timing_only"]
-    assert client.get("/api/stocks/BBB/history").json()["entries"][0]["timing_only"]
+    assert not sent["signs_only"]
+    assert client.get("/api/stocks/BBB/history").json()["entries"][0]["signs_only"]
 
 
 def test_stocks_without_an_entry(client: TestClient, small: Settings, tmp_path: Path) -> None:
@@ -373,7 +377,7 @@ def test_stocks_without_an_entry(client: TestClient, small: Settings, tmp_path: 
     # In the scan, but excluded, so it is not logged.
     body = client.get("/api/stocks/DDD/history").json()
     assert (body["total"], body["entries"]) == (0, [])
-    assert "the top 20 stocks of each rating" in body["empty"]
+    assert "the top 20 stocks of each strategy" in body["empty"]
     assert "for 60 sessions" in body["empty"]
     assert client.get("/api/stocks/NOPE/history").status_code == 404
 

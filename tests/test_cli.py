@@ -10,14 +10,19 @@ from stock_scanner import cli
 from stock_scanner.backtest.result import Regime, Statistic
 from stock_scanner.backtest.stats import Summary
 from stock_scanner.backtest.subjects import BASELINE, Subject, SubjectKind
-from stock_scanner.backtest.texts import BACKTEST_NOTES
+from stock_scanner.backtest.texts import BACKTEST_NOTES, CHECK_SCOPE_NOTE
 from stock_scanner.config import REPO_ROOT, load_settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.prices.provider import PriceProviderError
 from stock_scanner.prices.store import PriceStore
-from stock_scanner.scan import ScanRow
 from stock_scanner.storage.app_store import AppStore
-from stock_scanner.texts import ALL_TIMING_ONLY_TEXT
+from stock_scanner.strategies import STRATEGIES
+from stock_scanner.texts import (
+    ALL_SIGNS_ONLY_TEXT,
+    NO_BACKTEST_YET_TEXT,
+    NO_SCAN_TEXT,
+    NO_STRATEGY_TEXT,
+)
 from stock_scanner.universe import read_member_list
 from tests.helpers import (
     FakeProvider,
@@ -27,7 +32,7 @@ from tests.helpers import (
     tune,
     with_small_universe,
 )
-from tests.test_backtest import random_universe
+from tests.rating_helpers import with_ratings
 
 FRIDAY = date(2024, 6, 14)
 CLOSES = {"2024-06-12": 102.0, "2024-06-13": 103.0, "2024-06-14": 104.0}
@@ -211,7 +216,7 @@ def small_universe(tmp_path: Path, database: Path, monkeypatch: pytest.MonkeyPat
 @pytest.mark.usefixtures("small_universe")
 def test_scan_run_and_show(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["scan", "show"]) == 1
-    assert "No stored scan" in capsys.readouterr().out
+    assert NO_SCAN_TEXT in capsys.readouterr().out
 
     assert cli.main(["scan", "run"]) == 0
     output = capsys.readouterr().out
@@ -227,10 +232,11 @@ def test_scan_run_and_show(capsys: pytest.CaptureFixture[str]) -> None:
     assert "Scan date: 2024-06-14 (preset small)" in output
     assert "33% of stocks above their 50-day average; index above its 200-day" in output
     assert "MKT flag (index above its long-term average): yes" in output
-    assert ALL_TIMING_ONLY_TEXT in output
-    assert output.count("timing only  not known") == 3
-    assert "All groups" in output
-    assert "Best entry" in output
+    assert ALL_SIGNS_ONLY_TEXT in output
+    assert output.count("none         not known") == 3
+    for text in ("Strategy", *(info.name for info in STRATEGIES.values())):
+        assert text in output
+    assert "Sorted by: Best strategy." in output
     assert "change over 5 sessions" in output
     assert output.index("Alpha") < output.index("Beta") < output.index("Gamma")
     assert "Delta" not in output
@@ -238,39 +244,39 @@ def test_scan_run_and_show(capsys: pytest.CaptureFixture[str]) -> None:
     cli.main(["scan", "show", "--top", "1"])
     assert "Beta" not in capsys.readouterr().out
     assert cli.main(["scan", "show", "--date", "2024-06-13"]) == 1
-    assert "No stored scan for 2024-06-13" in capsys.readouterr().out
+    assert "No scan is stored for 2024-06-13." in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("small_universe")
-def test_scan_show_sorts_by_either_rating(
-    database: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_scan_show_has_four_orders(database: Path, capsys: pytest.CaptureFixture[str]) -> None:
     cli.main(["scan", "run"])
     store = AppStore(database.parent / "app.sqlite")
     stored = store.latest_scan()
     assert stored is not None
 
-    def with_ratings(row: ScanRow, all_groups: float, best_entry: float) -> ScanRow:
-        ratings = {
-            variant: replace(row.ratings[variant], buy=value)
-            for variant, value in (("all_groups", all_groups), ("best_entry", best_entry))
-        }
-        return replace(row, ratings=ratings)
-
     alpha, beta, gamma = stored.rows
-    rows = [with_ratings(alpha, 60, 50), with_ratings(beta, 40, 80), with_ratings(gamma, 10, 10)]
+    rows = [
+        with_ratings(alpha, 60, 50, 40),
+        with_ratings(beta, 40, 80, 30),
+        with_ratings(gamma, 10, 10, 45),
+    ]
     store.save_scan(replace(stored, rows=rows))
     store.close()
 
     capsys.readouterr()
-    cli.main(["scan", "show"])
-    output = capsys.readouterr().out
-    assert "Buy ratings, sorted by All groups" in output
-    assert output.index("Alpha") < output.index("Beta")
-    cli.main(["scan", "show", "--sort", "best_entry"])
-    output = capsys.readouterr().out
-    assert "Buy ratings, sorted by Best entry" in output
-    assert output.index("Beta") < output.index("Alpha") < output.index("Gamma")
+    for order, names in {
+        None: ["Beta", "Alpha", "Gamma"],
+        "best": ["Beta", "Alpha", "Gamma"],
+        "short_term": ["Alpha", "Beta", "Gamma"],
+        "medium_term": ["Beta", "Alpha", "Gamma"],
+        "long_term": ["Gamma", "Alpha", "Beta"],
+    }.items():
+        cli.main(["scan", "show", *(["--sort", order] if order else [])])
+        output = capsys.readouterr().out
+        assert sorted(names, key=output.index) == names
+    assert "Sorted by: Long-term." in output
+    assert "Medium-term 80.0" in output
+    assert NO_STRATEGY_TEXT in next(line for line in output.splitlines() if "Gamma" in line)
 
 
 @pytest.mark.usefixtures("small_universe")
@@ -281,8 +287,8 @@ def test_scan_show_rounds_halves_up(database: Path, capsys: pytest.CaptureFixtur
     assert stored is not None
     first, *others = stored.rows
     ratings = {
-        variant: replace(rating, buy=81.25, buy_change=change)
-        for (variant, rating), change in zip(first.ratings.items(), (6.25, -6.25), strict=True)
+        name: replace(rating, rating=81.25, rating_change=change)
+        for (name, rating), change in zip(first.ratings.items(), (6.25, -6.25, 0), strict=True)
     }
     market = replace(stored.market, score=62.5)
     rows = [replace(first, ratings=ratings), *others]
@@ -330,7 +336,7 @@ def test_scan_after_a_failed_update_uses_the_cache(
 @pytest.mark.usefixtures("small_universe")
 def test_backtest_run_and_show(database: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["backtest", "show"]) == 1
-    assert "No stored backtest. Run 'backtest run'" in capsys.readouterr().out
+    assert NO_BACKTEST_YET_TEXT in capsys.readouterr().out
     assert cli.main(["backtest", "run"]) == 1
     assert "No backtest: the benchmark is not in the price cache" in capsys.readouterr().out
 
@@ -354,7 +360,6 @@ def test_backtest_run_and_show(database: Path, capsys: pytest.CaptureFixture[str
     for kind, expected in {
         "signals": ["Uptrend", "Relative strength"],
         "groups": ["No active signal", "Trend + Breakout + Volume", "never occurred"],
-        "ratings": ["Timing rating: All groups", "Timing rating: Best entry", "90 to 100"],
     }.items():
         assert cli.main(["backtest", "show", "--kind", kind, "--date", "2024-06-14"]) == 0
         output = capsys.readouterr().out
@@ -366,11 +371,31 @@ def test_backtest_run_and_show(database: Path, capsys: pytest.CaptureFixture[str
         assert output.index("Baseline") < output.index("SPY itself") < output.index(expected[1])
         for text in [*expected, "All days", *BACKTEST_NOTES]:
             assert text in output
-        for measure in ("by mean return: ", "by return over SPY in the same days: "):
-            assert output.count(measure) == (2 if kind == "ratings" else 0)
+
+    # The ratings are shown at the horizons of each strategy.
+    ratings = ["backtest", "show", "--kind", "ratings"]
+    assert cli.main(ratings) == 0
+    output = capsys.readouterr().out
+    headings = [line.split(":")[0] for line in output.splitlines() if line.startswith("===")]
+    assert headings == [
+        "=== Short-term, after 5 sessions",
+        "=== Medium-term, after 20 sessions",
+        "=== Medium-term, after 60 sessions",
+        "=== Long-term, after 60 sessions",
+        "=== Long-term, after 252 sessions",
+    ]
+    for measure in ("  by mean return: ", "  by return over SPY in the same days: "):
+        assert output.count(measure) == 5
+    for text in ("90 to 100", "Baseline", CHECK_SCOPE_NOTE, *BACKTEST_NOTES):
+        assert text in output
+    assert cli.main([*ratings, "--horizon", "60"]) == 0
+    output = capsys.readouterr().out
+    assert output.count("=== ") == 2
+    assert cli.main(["backtest", "show", "--horizon", "252"]) == 1
+    assert "no figures for 252 sessions" in capsys.readouterr().out
 
     assert cli.main(["backtest", "show", "--date", "2024-06-13"]) == 1
-    assert "No stored backtest for 2024-06-13" in capsys.readouterr().out
+    assert "No backtest is stored for 2024-06-13" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("small_universe")
@@ -422,64 +447,6 @@ def test_backtest_stored_with_other_horizons(
     capsys.readouterr()
     assert cli.main(["backtest", "show"]) == 1
     assert "no figures for 10 sessions" in capsys.readouterr().out
-
-
-@pytest.mark.usefixtures("small_universe")
-def test_backtest_weights(
-    database: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert cli.main(["backtest", "weights"]) == 1
-    assert "No weight study: the benchmark is not in the price cache" in capsys.readouterr().out
-    cli.main(["prices", "update"])
-    capsys.readouterr()
-    # 300 sessions from April 2023 on: nothing ends before the split date.
-    assert cli.main(["backtest", "weights"]) == 1
-    output = capsys.readouterr().out
-    assert "No weight study: the history is too short, only 0 cases ending before" in output
-
-    universe = random_universe(1)
-    names = {"AAA": "S0", "BBB": "S3", "CCC": "S4", "DDD": "S5", "SPY": "SPY", "^VIX": "^VIX"}
-    store = PriceStore(database)
-    for ticker, name in names.items():
-        store.replace_history(ticker, universe[name], date(2015, 1, 1))
-    store.close()
-    settings = tune(
-        cli.load_settings(),
-        "backtest.weight_study",
-        split_date=date(2016, 12, 1),
-        walk_forward_first_year=3,
-    )
-    monkeypatch.setattr(cli, "load_settings", lambda: settings)
-    assert cli.main(["backtest", "weights", "--preset", "small"]) == 0
-    output = capsys.readouterr().out
-    positions = [
-        output.index(text)
-        for text in (
-            "(preset small). Nothing is changed or stored.",
-            "cases that end before 2016-12-01",
-            "=== Timing rating: All groups ===",
-            "Weights, in percent of their sum",
-            "negative allowed (information only)",
-            "Today's weights, fitting period, after 20 sessions, all days",
-            "upper half of the bands minus lower half",
-            "Today's weights, test period, after 20 sessions, all days",
-            "Did higher bands do better?",
-            "By calendar year, after 20 sessions",
-            "Walk forward",
-            "Judged on 2017 to 2017 together",
-            "=== Timing rating: Best entry ===",
-            "=== Verdict on the test period ===",
-            "All groups: ",
-            "Best entry: ",
-            "Passing is evidence from 2 calendar years",
-            BACKTEST_NOTES[0],
-        )
-    ]
-    assert positions == sorted(positions)
-    assert all(note in output for note in BACKTEST_NOTES)
-    verdicts = output[output.index("=== Verdict") :]
-    assert verdicts.count("  Regression: ") == verdicts.count("  Evidence: ") == 2
-    assert not (database.parent / "app.sqlite").exists()
 
 
 def test_api_schema(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

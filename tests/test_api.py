@@ -31,14 +31,21 @@ from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.market_conditions import COMPONENTS, FIGURES
 from stock_scanner.pipeline import run_pipeline
 from stock_scanner.prices.store import PriceStore
-from stock_scanner.rating import VARIANTS, TimingVariant, rating_color
+from stock_scanner.rating import rating_color
 from stock_scanner.scan import EXCLUSION_REASONS, ScanResult
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
 from stock_scanner.signals.engine import DETAIL_COLUMNS
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.profile_store import ProfileStore, StoredProfile
-from stock_scanner.texts import CHANGE_TEXT, NO_FIGURES_TEXT, TIMING_ONLY_TEXT
+from stock_scanner.strategies import ORDERS, STRATEGIES, Strategy
+from stock_scanner.texts import (
+    CHANGE_TEXT,
+    NO_BACKTEST_YET_TEXT,
+    NO_FIGURES_TEXT,
+    NO_STRATEGY_TEXT,
+    OLD_SCAN_TEXT,
+)
 from tests.company_helpers import (
     MAKER,
     NOW,
@@ -49,6 +56,8 @@ from tests.company_helpers import (
     with_metrics,
 )
 from tests.helpers import FakeProvider, bars_from_closes, scan_bars, tune, with_small_universe
+from tests.rating_helpers import with_ratings
+from tests.test_storage import old_database
 
 FRIDAY = date(2024, 6, 14)
 LOCAL = "http://127.0.0.1"
@@ -91,10 +100,27 @@ def test_health(client: TestClient) -> None:
 def test_meta_is_in_step_with_the_definitions(client: TestClient, small: Settings) -> None:
     meta = client.get("/api/meta").json()
     assert meta["disclaimer"] == DISCLAIMER
-    assert {variant["id"]: variant["name"] for variant in meta["variants"]} == {
-        variant.value: info.name for variant, info in VARIANTS.items()
-    }
-    assert meta["default_variant"] == "all_groups"
+    assert [
+        (entry["id"], entry["name"], entry["holding_time"], entry["description"])
+        for entry in meta["strategies"]
+    ] == [
+        (strategy, info.name, info.holding_time, info.description)
+        for strategy, info in STRATEGIES.items()
+    ]
+    for entry in meta["strategies"]:
+        own = small.strategies.of(Strategy(entry["id"]))
+        assert entry["quality_weight"] == own.quality_weight
+        assert entry["check_horizons"] == list(own.check_horizons)
+        assert [part["id"] for part in entry["components"]] == list(own.components)
+        assert all(part["name"] and part["description"] for part in entry["components"])
+        assert sum(part["weight"] for part in entry["components"]) == pytest.approx(1)
+    assert meta["strategies"][0]["components"][0]["signals"] == ["P2", "M1", "M2", "M3"]
+    assert [(entry["id"], entry["name"]) for entry in meta["orders"]] == [
+        (order, info.name) for order, info in ORDERS.items()
+    ]
+    assert meta["default_order"] == "best"
+    assert "50" in meta["best_strategy"]["description"]
+    assert meta["best_strategy"]["none"] == NO_STRATEGY_TEXT
     assert [
         (signal["id"], signal["group"], signal["name"], signal["description"])
         for signal in meta["signals"]
@@ -110,11 +136,6 @@ def test_meta_is_in_step_with_the_definitions(client: TestClient, small: Setting
     assert ids("market_figures") == FIGURES
     assert ids("chart_ranges") == list(small.app.charts.ranges) == ["3m", "1y", "5y", "10y"]
     assert ids("details") == DETAIL_COLUMNS
-    assert meta["entry_score"] == {
-        "id": "entry",
-        "name": "Entry",
-        "groups": ["breakout", "pullback", "momentum"],
-    }
 
 
 def test_names_of_the_details_follow_the_settings(small: Settings, tmp_path: Path) -> None:
@@ -142,8 +163,8 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
 
     assert body["scan_date"] == "2024-06-14"
     assert body["created_at"].endswith("Z")
-    assert (body["preset"], body["change_sessions"], body["timing_only"]) == ("small", 5, True)
-    assert body["timing_only_count"] == 3
+    assert (body["preset"], body["change_sessions"], body["signs_only"]) == ("small", 5, True)
+    assert (body["signs_only_count"], body["min_rating"]) == (3, 50)
     assert body["counts"] == {
         "members": 4,
         "rated": 3,
@@ -164,35 +185,45 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
     assert [row["ticker"] for row in body["rows"]] == [row.ticker for row in scan.rows]
     assert [row["ticker"] for row in body["rows"]] == ["AAA", "BBB", "CCC"]
     # BBB and CCC have the same bars.
-    ranks = dict.fromkeys(TimingVariant, {"AAA": 1, "BBB": 2, "CCC": 2})
+    ranks = {"AAA": 1, "BBB": 2, "CCC": 2}
     for sent, row in zip(body["rows"], scan.rows, strict=True):
         assert (sent["name"], sent["sector"], sent["close"]) == (row.name, "Tech", row.close)
         assert (sent["signals"], sent["details"]) == (row.signals, row.details)
         assert sent["group_scores"] == row.group_scores
-        for variant, rating in row.ratings.items():
+        for strategy, rating in row.ratings.items():
             assert rating.contributions
-            assert sent["ratings"][variant] == {
-                "rank": ranks[variant][row.ticker],
-                "timing": rating.timing,
-                "buy": rating.buy,
-                "color": rating_color(rating.buy, colors),
-                "timing_only": True,
-                "timing_change": rating.timing_change,
-                "buy_change": rating.buy_change,
-                "contributions": rating.contributions,
-                "entry_group": rating.entry_group,
-                "timing_points": rating.timing,
-                "quality_points": None,
+            assert sent["ratings"][strategy] == {
+                "rank": ranks[row.ticker],
+                "rating": rating.rating,
+                "color": rating_color(rating.rating, colors),
+                "signs": rating.signs,
+                # Quality has no weight in the short term, so nothing is missing there.
+                "signs_only": strategy != "short_term",
+                "signs_change": rating.signs_change,
+                "rating_change": rating.rating_change,
+                "components": {
+                    name: {"score": rating.scores[name], "points": points}
+                    for name, points in rating.contributions.items()
+                },
+                "quality_points": 0,
             }
+        best = row.best_strategy
+        value = None if best is None else row.ratings[best].rating
+        assert sent["best"] == {
+            "strategy": best,
+            "rating": value,
+            "color": rating_color(value, colors),
+            "rank": ranks[row.ticker],
+        }
         assert sent["quality"] is None
-        assert sent["timing_only_reason"] == NO_FIGURES_TEXT
+        assert sent["no_quality_reason"] == NO_FIGURES_TEXT
         assert sent["earnings"] == {"date": None, "sessions": None, "soon": False}
-        timing = {variant: row.ratings[variant].timing for variant in TimingVariant}
-        subjects = stock_subjects(row.group_scores, timing, row.signals, 10)
+        signs = {strategy: row.ratings[strategy].signs for strategy in Strategy}
+        subjects = stock_subjects(row.group_scores, signs, row.signals, 10)
         assert sent["backtest_subjects"] == [
             {"kind": subject.kind, "key": subject.key} for subject in subjects
         ]
-        assert len(subjects) == 3 + len(row.signals)
+        assert len(subjects) == 4 + len(row.signals)
     assert body["excluded"] == [
         {
             "ticker": "DDD",
@@ -204,8 +235,8 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
     ]
 
 
-def test_ratings_shape_has_every_variant() -> None:
-    assert list(RatingsOut.model_fields) == list(TimingVariant)
+def test_ratings_shape_has_every_strategy() -> None:
+    assert list(RatingsOut.model_fields) == list(Strategy)
 
 
 def test_unknown_values_are_null(client: TestClient, scan: ScanResult, small: Settings) -> None:
@@ -218,20 +249,35 @@ def test_unknown_values_are_null(client: TestClient, scan: ScanResult, small: Se
     assert sent["score"] is sent["color"] is sent["mkt"] is None
 
 
-def test_timing_only_reason_of_an_old_scan(
+def test_a_stock_that_no_strategy_fits(
     client: TestClient, scan: ScanResult, small: Settings
 ) -> None:
-    rows = [replace(row, timing_only_reason=None) for row in scan.rows]
+    rows = [with_ratings(scan.rows[0], 40, 49.9, 10), with_ratings(scan.rows[1], 5, 5, 50)]
     with closing(AppStore(small.storage.app_db)) as store:
         store.save_scan(replace(scan, rows=rows))
-    [first, *_] = client.get("/api/scan/latest").json()["rows"]
-    assert first["timing_only_reason"] == TIMING_ONLY_TEXT
+    none, fits = client.get("/api/scan/latest").json()["rows"]
+    assert none["best"] == {"strategy": None, "rating": None, "color": None, "rank": 2}
+    assert (fits["best"]["strategy"], fits["best"]["rating"]) == ("long_term", 50)
+    assert fits["best"]["rank"] == 1
+
+
+def test_a_scan_from_before_the_strategies(client: TestClient, small: Settings) -> None:
+    """It is like no scan, with a sentence that says what to do."""
+    old_database(small.storage.app_db, 12)
+    for path in ("scan/latest", "stocks/AAA/explanation", "stocks/AAA/chance"):
+        response = client.get(f"/api/{path}")
+        assert (response.status_code, response.json()["detail"]) == (404, OLD_SCAN_TEXT)
+    response = client.get("/api/scan/by-date/2024-06-14")
+    assert response.status_code == 404
+    assert "made before the strategy ratings" in response.json()["detail"]
+    # The runs that can be opened: none.
+    assert client.get("/api/scan/runs").json() == []
 
 
 def test_no_backtest_is_stored(client: TestClient) -> None:
     response = client.get("/api/backtest/latest")
     assert response.status_code == 404
-    assert response.json() == {"detail": "No backtest is stored yet."}
+    assert response.json() == {"detail": NO_BACKTEST_YET_TEXT}
 
 
 @pytest.mark.usefixtures("scan")
@@ -244,6 +290,7 @@ def test_backtest(client: TestClient, small: Settings) -> None:
     assert body["created_at"].endswith("Z")
     assert body["definition"] == {
         "horizons": [5, 20, 60],
+        "check_horizons": {"short_term": [5], "medium_term": [20, 60], "long_term": [60, 252]},
         "default_horizon": 20,
         "band_width": 10,
         "min_cases": 30,
@@ -258,11 +305,11 @@ def test_backtest(client: TestClient, small: Settings) -> None:
     assert [measure["id"] for measure in body["measures"]] == list(BandMeasure)
 
     subjects = {(subject["kind"], subject["key"]): subject for subject in body["subjects"]}
-    assert len(subjects) == len(body["subjects"]) == 2 + len(SIGNALS) + 64 + 20
+    assert len(subjects) == len(body["subjects"]) == 2 + len(SIGNALS) + 64 + 30
     assert subjects["baseline", "all"]["name"] == "Baseline (all rated stocks)"
     assert subjects["signal", "T1"]["signal"] == "T1"
-    band = subjects["band", "best_entry:90"]
-    assert (band["name"], band["variant"], band["signal"]) == ("90 to 100", "best_entry", None)
+    band = subjects["band", "long_term:90"]
+    assert (band["name"], band["strategy"], band["signal"]) == ("90 to 100", "long_term", None)
 
     figures = [field.name for field in fields(Summary)][2:]
     hidden = 0
@@ -283,17 +330,20 @@ def test_backtest(client: TestClient, small: Settings) -> None:
             assert (sent["mean_return"] is not None) == statistic.enough_cases
     assert hidden
 
-    assert [(check["variant"], check["horizon"], check["regime"]) for check in body["checks"]] == [
-        (variant, horizon, regime)
-        for variant in TimingVariant
-        for horizon in (5, 20, 60)
-        for regime in Regime
+    checks = [check for check in body["checks"] if check["regime"] == "all"]
+    assert [(check["strategy"], check["horizon"], check["is_main"]) for check in checks] == [
+        ("short_term", 5, True),
+        ("medium_term", 20, True),
+        ("medium_term", 60, False),
+        ("long_term", 60, True),
+        ("long_term", 252, False),
     ]
+    assert len(body["checks"]) == len(checks) * len(Regime)
 
 
 @pytest.mark.usefixtures("scan")
 def test_checks_of_the_ratings(client: TestClient, small: Settings) -> None:
-    bands = band_subjects(TimingVariant.BEST_ENTRY, 10)[:3]
+    bands = band_subjects(Strategy.SHORT_TERM, 10)[:3]
     with closing(AppStore(small.storage.app_db)) as store:
         stored = store.latest_backtest()
         assert stored is not None
@@ -309,14 +359,16 @@ def test_checks_of_the_ratings(client: TestClient, small: Settings) -> None:
     check = next(
         check
         for check in body["checks"]
-        if (check["variant"], check["regime"]) == ("best_entry", "all")
+        if (check["strategy"], check["regime"]) == ("short_term", "all")
     )
     assert (check["outcome"], check["label"]) == ("not_confirmed", "Not confirmed by the backtest")
     assert "did better by mean return, but not by return over SPY" in check["sentence"]
     better, worse = check["validations"]
     assert (better["measure"], better["verdict"]) == ("mean_return", "better")
     assert better["correlation"] == pytest.approx(1)
-    assert better["sentence"].startswith("Over 5 sessions, higher bands of Best entry did better")
+    assert better["sentence"].startswith(
+        "Over 5 sessions, higher bands of the Short-term rating did"
+    )
     assert (worse["measure"], worse["verdict"]) == ("mean_excess_return", "worse")
     assert worse["correlation"] == pytest.approx(-1)
 
@@ -418,7 +470,7 @@ def rated(small: Settings, tmp_path: Path) -> ScanResult:
 
 def test_scan_with_company_data(client: TestClient, rated: ScanResult, small: Settings) -> None:
     body = client.get("/api/scan/latest").json()
-    assert (body["timing_only"], body["timing_only_count"]) == (False, 1)
+    assert (body["signs_only"], body["signs_only_count"]) == (False, 1)
     rows = {row["ticker"]: row for row in body["rows"]}
     stored = {row.ticker: row for row in rated.rows}
 
@@ -433,12 +485,14 @@ def test_scan_with_company_data(client: TestClient, rated: ScanResult, small: Se
     assert quality["figures"]["operating_margin"] == asdict(margin)
     assert (quality["fetched_at"], quality["quarter"]) == ("2024-06-15T12:00:00Z", "2026-09-30")
     assert rows["AAA"]["earnings"] == {"date": "2024-06-20", "sessions": 3, "soon": True}
-    for rating in rows["AAA"]["ratings"].values():
-        assert not rating["timing_only"]
-        assert rating["timing_points"] == pytest.approx(0.6 * rating["timing"])
-        assert rating["quality_points"] == pytest.approx(0.4 * quality["rating"])
-        assert rating["timing_points"] + rating["quality_points"] == pytest.approx(rating["buy"])
-        assert rating["color"] == rating_color(rating["buy"], small.rating.color)
+    for strategy, rating in rows["AAA"]["ratings"].items():
+        weight = small.strategies.of(Strategy(strategy)).quality_weight
+        assert not rating["signs_only"]
+        points = [part["points"] for part in rating["components"].values()]
+        assert sum(points) == pytest.approx((1 - weight) * rating["signs"])
+        assert rating["quality_points"] == pytest.approx(weight * quality["rating"])
+        assert sum(points) + rating["quality_points"] == pytest.approx(rating["rating"])
+        assert rating["color"] == rating_color(rating["rating"], small.rating.color)
 
     figures = rows["CCC"]["quality"]["figures"]
     assert (figures["pe"]["loss"], figures["pe"]["value"], figures["pe"]["score"]) == (
@@ -454,13 +508,13 @@ def test_scan_with_company_data(client: TestClient, rated: ScanResult, small: Se
         "loss": False,
     }
     assert rows["BBB"]["quality"] is None
-    assert rows["BBB"]["timing_only_reason"] == NO_FIGURES_TEXT
-    assert rows["AAA"]["timing_only_reason"] is None
-    assert rows["BBB"]["ratings"]["all_groups"]["timing_only"]
+    assert rows["BBB"]["no_quality_reason"] == NO_FIGURES_TEXT
+    assert rows["AAA"]["no_quality_reason"] is None
+    assert rows["BBB"]["ratings"]["long_term"]["signs_only"]
     assert rows["BBB"]["earnings"]["date"] is None
-    # The backtest is about timing, so the bands are those of the timing ratings.
-    timing = rows["AAA"]["ratings"]["best_entry"]["timing"]
-    band = f"best_entry:{min(int(timing // 10), 9) * 10}"
+    # The backtest is about the signs, so the bands are those of that part of the ratings.
+    signs = rows["AAA"]["ratings"]["long_term"]["signs"]
+    band = f"long_term:{min(int(signs // 10), 9) * 10}"
     assert {"kind": "band", "key": band} in rows["AAA"]["backtest_subjects"]
 
 
@@ -468,12 +522,11 @@ def test_meta_about_company_data(client: TestClient) -> None:
     meta = client.get("/api/meta").json()
     assert meta["company_figures"] == [asdict(figure) for figure in COMPANY_FIGURES.values()]
     assert meta["figure_scopes"][1] == {"id": "sector", "name": "Sector"}
-    buy = meta["buy_rating"]
-    assert (buy["timing_weight"], buy["quality_weight"]) == pytest.approx((0.6, 0.4))
-    assert (buy["change"], buy["check_scope"]) == (CHANGE_TEXT, CHECK_SCOPE_NOTE)
+    rating = meta["rating"]
+    assert (rating["change"], rating["check_scope"]) == (CHANGE_TEXT, CHECK_SCOPE_NOTE)
     assert meta["earnings_flag"]["id"] == "EARN"
     assert "within 5 sessions" in meta["earnings_flag"]["description"]
-    assert "top 20 stocks of each rating" in meta["news"]
+    assert "top 20 stocks of each strategy" in meta["news"]
 
 
 @pytest.mark.usefixtures("rated")
@@ -566,7 +619,7 @@ def test_company_status_never_shows_the_key(
     response = client.get("/api/company/status")
     assert KEY not in response.text
     assert response.json()["key_configured"] is True
-    assert "all buy ratings are timing-only" in response.json()["notice"]
+    assert "every rating is its signs only" in response.json()["notice"]
     members = ["AAA", "BBB", "CCC", "DDD"]
     with closing(CompanyStore(small.storage.app_db)) as store:
         for tickers in (members[:3], members):

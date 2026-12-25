@@ -30,14 +30,16 @@ def run_backtest(analysis: UniverseAnalysis, settings: Settings) -> BacktestResu
     """
     source = case_source(analysis, settings)
     definition = source.definition
-    partitions = [
-        baseline_partition(analysis.signals.eligible),
+    bands = {
+        strategy: band_partition(strategy, signs, definition.band_width)
+        for strategy, signs in analysis.signs.items()
+    }
+    baseline = baseline_partition(analysis.signals.eligible)
+    every_subject = [
+        baseline,
         *signal_partitions(analysis.signals.active),
         group_partition(analysis.groups),
-        *(
-            band_partition(variant, rating, definition.band_width)
-            for variant, rating in analysis.timing.items()
-        ),
+        *bands.values(),
     ]
     days = source.regimes(source.dates)
     benchmark_dates = source.benchmark.index
@@ -46,7 +48,15 @@ def run_backtest(analysis: UniverseAnalysis, settings: Settings) -> BacktestResu
     benchmark_partition = Partition([BENCHMARK], benchmark_labels)
 
     statistics: list[Statistic] = []
-    for horizon in definition.horizons:
+    for horizon in (*definition.horizons, *definition.further_horizons):
+        if horizon in definition.horizons:
+            partitions = every_subject
+        else:
+            # Only the ratings that are checked at this horizon are reported on there.
+            checked = [
+                bands[name] for name, own in definition.check_horizons.items() if horizon in own
+            ]
+            partitions = [baseline, *checked]
         itself = source.benchmark_cases(horizon)
         statistics += map(
             _without_comparison,

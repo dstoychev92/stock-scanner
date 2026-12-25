@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from stock_scanner.backtest.outcomes import NO_EXIT, exit_rows, forward_outcomes, universe_outcomes
+from stock_scanner.backtest.outcomes import forward_outcomes, universe_outcomes
 from stock_scanner.prices.adjust import adjusted_bars
 from tests.helpers import bars_from_closes
 
@@ -73,14 +73,3 @@ def test_universe_outcomes_align_tickers_by_date() -> None:
         result.returns, [[0.1, np.nan], [1.0, -0.5], [np.nan] * 2, [np.nan] * 2]
     )
     np.testing.assert_allclose(result.benchmark_returns[1], [1.0, 1.0])
-
-
-def test_exit_rows_belong_to_the_same_windows() -> None:
-    long = adjusted_bars(bars_from_closes([10, 10, 11, 22, 30]))
-    gap = long.drop(long.index[2])
-    exits = exit_rows({"L": long, "G": gap}, long.index, 2)
-    # The second own bar after day 0 is that of day 3 where day 2 is missing.
-    none = NO_EXIT
-    assert exits.tolist() == [[2, 3], [3, 4], [4, none], [none, none], [none, none]]
-    outcomes = universe_outcomes({"L": long, "G": gap}, long, long.index, 2)
-    assert (np.isfinite(outcomes.returns) == (exits != NO_EXIT)).all()

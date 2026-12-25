@@ -11,6 +11,7 @@ from stock_scanner.company.provider import KeyRefusedError, TemporaryCompanyData
 from stock_scanner.company.refresh import refresh_figures, utc_now
 from stock_scanner.config import REPO_ROOT, Settings, load_settings
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.texts import NO_SCAN_TEXT
 from tests.company_helpers import (
     SOUND,
     FakeCompanyProvider,
@@ -132,13 +133,13 @@ def test_enrich_takes_the_top_of_the_latest_scan(
 ) -> None:
     provider = use(monkeypatch, FakeCompanyProvider())
     assert cli.main(["company", "enrich"]) == 1
-    assert "No stored scan" in capsys.readouterr().out
+    assert NO_SCAN_TEXT in capsys.readouterr().out
     monkeypatch.setattr(cli, "make_price_provider", lambda settings: FakeProvider(scan_bars()))
     cli.main(["scan", "run", "--no-company"])
     assert provider.requests == []
     capsys.readouterr()
     assert cli.main(["company", "enrich"]) == 0
-    assert "Top 1 of each rating on" in capsys.readouterr().out
+    assert "Top 1 of each strategy on" in capsys.readouterr().out
     assert [request[1] for request in provider.requests if request[0] == "news"] == ["AAA"]
 
 
@@ -229,15 +230,15 @@ def test_scan_run_downloads_company_data_and_show_prints_it(
     assert sorted(phases, key=output.index) == phases
     assert output.index("Stored as run 1") < output.index("Downloading company figures")
     assert output.index("Rating again") < output.index("Stored as run 2")
-    assert "Timing only, without a quality rating: 2 of 3 rated stocks" in output
-    assert "BBB is timing only: No company figures are stored for this stock." in output
+    assert "Signs only, without a quality rating: 2 of 3 rated stocks" in output
+    assert "BBB has no quality rating: No company figures are stored for this stock." in output
 
     assert cli.main(["scan", "show"]) == 0
     lines = capsys.readouterr().out.splitlines()
     [alpha] = [line for line in lines if "Alpha" in line]
     [beta] = [line for line in lines if "Beta" in line]
     assert "50.0 (9/9)" in alpha
-    assert "timing only" in beta
+    assert " none  " in beta
 
     requests = len(provider.requests)
     assert cli.main(["scan", "run", "--no-update", "--no-company"]) == 0

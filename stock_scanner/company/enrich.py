@@ -13,9 +13,9 @@ from stock_scanner.company.provider import (
 )
 from stock_scanner.company.refresh import Clock, FailureCounter, ProgressCallback, utc_now
 from stock_scanner.config import CompanySettings
-from stock_scanner.rating import TimingVariant
 from stock_scanner.scan import ScanResult, sort_rows
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.strategies import ListOrder, Strategy
 
 logger = logging.getLogger(__name__)
 
@@ -54,12 +54,16 @@ class EnrichReport:
 
 
 def select_top_stocks(scan: ScanResult, top: int) -> list[str]:
-    """Return the tickers of the `top` stocks by each of the ratings, without duplicates.
+    """Return the tickers of the `top` stocks of each strategy, without duplicates.
 
-    That is between `top` and twice as many. Equal ratings are in the order in which every
+    That is between `top` and three times as many. Equal ratings are in the order in which every
     list of the scan shows them.
     """
-    best = [row.ticker for variant in TimingVariant for row in sort_rows(scan.rows, variant)[:top]]
+    best = [
+        row.ticker
+        for strategy in Strategy
+        for row in sort_rows(scan.rows, ListOrder(strategy))[:top]
+    ]
     return list(dict.fromkeys(best))
 
 

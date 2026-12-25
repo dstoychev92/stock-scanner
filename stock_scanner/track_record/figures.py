@@ -87,14 +87,14 @@ class RatingCorrelation:
     Rank correlations from -1 to 1; None with fewer than three cases or without differences.
 
     Attributes:
-        variant: The variant of the rating.
+        rating: The strategy, or the id of a retired rating.
         cases: Number of cases; the same ones for both correlations.
         base: The return with the rating without the news adjustment.
         final: The return with the rating after it.
         enough_cases: Whether the cases are enough to judge by.
     """
 
-    variant: str
+    rating: str
     cases: int
     base: float | None
     final: float | None
@@ -103,7 +103,7 @@ class RatingCorrelation:
 
 @dataclass(frozen=True)
 class AdjustedCase:
-    """One news adjustment with a known return; the ratings are (base, final) by variant."""
+    """One news adjustment with a known return; the ratings are (base, final) by strategy."""
 
     points: int
     return_percent: float
@@ -177,20 +177,26 @@ def adjustment_groups(
 
 
 def rating_correlations(
-    cases: Sequence[AdjustedCase], variants: Sequence[str], settings: TrackRecordSettings
+    cases: Sequence[AdjustedCase], ratings: Sequence[str], settings: TrackRecordSettings
 ) -> tuple[RatingCorrelation, ...]:
-    """Return for every rating variant how well it ranked the returns, with and without news."""
-    returns = [case.return_percent for case in cases]
-    return tuple(
-        RatingCorrelation(
-            variant,
-            len(cases),
-            rank_correlation_between([case.ratings[variant][0] for case in cases], returns),
-            rank_correlation_between([case.ratings[variant][1] for case in cases], returns),
-            len(cases) >= settings.min_cases,
+    """Return for every rating how well it ranked the returns, with and without news.
+
+    Only the cases that have the rating count for it.
+    """
+    correlations = []
+    for name in ratings:
+        own = [case for case in cases if name in case.ratings]
+        returns = [case.return_percent for case in own]
+        correlations.append(
+            RatingCorrelation(
+                name,
+                len(own),
+                rank_correlation_between([case.ratings[name][0] for case in own], returns),
+                rank_correlation_between([case.ratings[name][1] for case in own], returns),
+                len(own) >= settings.min_cases,
+            )
         )
-        for variant in variants
-    )
+    return tuple(correlations)
 
 
 def _mean(values: Sequence[float]) -> float | None:

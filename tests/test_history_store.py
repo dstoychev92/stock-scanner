@@ -1,5 +1,6 @@
 """The storage of the history log: complete snapshots that nothing can change."""
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
@@ -10,10 +11,11 @@ import pytest
 
 from stock_scanner.check.reaction import MissingFigure, Move, Reaction
 from stock_scanner.check.result import CheckParts, ReactionStatement, Topic
-from stock_scanner.history.entry import LoggedCheck, LogSource, Track
+from stock_scanner.history.entry import LoggedCheck, LoggedRating, LogSource, Track
 from stock_scanner.storage import app_store
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.sqlite import open_database
+from stock_scanner.strategies import rating_name
 from tests.history_helpers import DAY, log_entry, outcome, written
 
 
@@ -59,11 +61,16 @@ def test_round_trip(history: HistoryStore) -> None:
 def test_the_parts_of_a_rating_are_stored_apart(history: HistoryStore, path: Path) -> None:
     history.add_entries([log_entry(explanation=written(points=-10))])
     with closing(sqlite3.connect(path)) as connection:
-        row = connection.execute(
-            "SELECT all_groups_base, news_adjustment, all_groups_final, best_entry_base,"
-            " best_entry_final, all_groups_timing, quality FROM history_log"
+        ratings, *rest = connection.execute(
+            "SELECT ratings, best_strategy, news_adjustment, quality, all_groups_base"
+            " FROM history_log"
         ).fetchone()
-    assert row == (50.0, -10, 40.0, 60.0, 50.0, 40.0, 62.5)
+    assert json.loads(ratings) == {
+        "short_term": {"signs": 40.0, "base": 50.0, "final": 40.0},
+        "medium_term": {"signs": 45.0, "base": 60.0, "final": 50.0},
+        "long_term": {"signs": 50.0, "base": 70.0, "final": 60.0},
+    }
+    assert rest == ["long_term", -10, 62.5, None]
 
 
 def test_outcomes_round_trip_and_what_is_missing(history: HistoryStore) -> None:
@@ -134,7 +141,7 @@ def test_a_database_of_version_8_keeps_its_rows(path: Path) -> None:
         store.add_entries([log_entry()])
         assert store.latest_scan_date(LogSource.DAILY_RUN) == date(2024, 6, 14)
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 13
         assert connection.execute("SELECT ticker FROM company_fetch_failures").fetchall() == [
             ("AAA",)
         ]
@@ -179,7 +186,40 @@ def test_a_database_of_version_9_keeps_its_log(path: Path) -> None:
         assert (entry.source, entry.close, entry.check) == (LogSource.DAILY_RUN, 10.0, None)
     with closing(sqlite3.connect(path)) as connection:
         row = connection.execute("SELECT * FROM history_log").fetchone()
-        assert row == (*before, *[None] * 5)
+        assert row == (*before, *[None] * 7)
         assert connection.execute("SELECT COUNT(*) FROM checks").fetchone() == (0,)
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             connection.execute("UPDATE history_log SET check_parts = 'x'")
+
+
+def test_the_ratings_of_a_database_of_version_12_stay_readable(path: Path) -> None:
+    with closing(open_database(path, app_store._MIGRATIONS[:12])) as old:
+        old.execute(
+            "INSERT INTO history_log (logged_at, scan_date, ticker, source, track, top_group,"
+            " name, sector, close, all_groups_timing, all_groups_base, all_groups_final,"
+            " best_entry_timing, best_entry_base, best_entry_final,"
+            " group_scores, signals, exclusion_reasons, headlines)"
+            " VALUES ('2024-06-14T22:00:00+00:00', '2024-06-14', 'AAA', 'daily_run', 'main', 1,"
+            " 'Alpha', 'Tech', 10.0, 40, 50, 45, 60, 70, 65, '{}', '[\"T1\"]', '[]', '[]')"
+        )
+        old.commit()
+        before = tuple(old.execute("SELECT * FROM history_log").fetchone())
+    new = log_entry(day=date(2024, 6, 17))
+    with closing(HistoryStore(path)) as store:
+        store.add_entries([new])
+        newest, entry = store.entries("AAA")
+    assert newest == new
+    assert entry.ratings == {
+        "all_groups": LoggedRating(signs=40, base=50, final=45),
+        "best_entry": LoggedRating(signs=60, base=70, final=65),
+    }
+    assert entry.best_strategy is None
+    assert [rating_name(name) for name in entry.ratings] == [
+        "All groups (retired on 2026-12-25)",
+        "Best entry (retired on 2026-12-25)",
+    ]
+    with closing(sqlite3.connect(path)) as connection:
+        row = connection.execute("SELECT * FROM history_log WHERE id = 1").fetchone()
+        assert row == (*before, None, None)
+        with pytest.raises(sqlite3.IntegrityError, match="append-only"):
+            connection.execute("UPDATE history_log SET ratings = '{}' WHERE id = 1")

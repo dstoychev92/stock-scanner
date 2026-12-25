@@ -153,6 +153,7 @@ class _EntryBuilder:
             sector=stock.sector,
             close=stock.close,
             ratings={},
+            best_strategy=None,
             quality=None,
             adjustment=None,
             group_scores={},
@@ -194,10 +195,12 @@ class _EntryBuilder:
         record = self._explanations.newest_record(row.ticker, self._scan.scan_date)
         if record is None or record.explanation is None:
             return None
-        fits = all(
-            rounded(record.explanation.ratings[variant].base, RATING_DECIMALS)
-            == rounded(rating.buy, RATING_DECIMALS)
-            for variant, rating in row.ratings.items()
+        written_for = record.explanation.ratings
+        # One from before the strategy ratings has none of them.
+        fits = written_for.keys() == row.ratings.keys() and all(
+            rounded(written_for[strategy].base, RATING_DECIMALS)
+            == rounded(rating.rating, RATING_DECIMALS)
+            for strategy, rating in row.ratings.items()
         )
         return record if fits else None
 
@@ -234,11 +237,12 @@ def rated_entry(
         sector=row.sector,
         close=row.close,
         ratings={
-            variant: LoggedRating(
-                timing=rating.timing, base=rating.buy, final=_final(rating.buy, points)
+            strategy: LoggedRating(
+                signs=rating.signs, base=rating.rating, final=_final(rating.rating, points)
             )
-            for variant, rating in row.ratings.items()
+            for strategy, rating in row.ratings.items()
         },
+        best_strategy=row.best_strategy,
         quality=None if row.quality is None else row.quality.quality.rating,
         adjustment=points,
         group_scores=row.group_scores,

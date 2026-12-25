@@ -28,7 +28,8 @@ from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
-from stock_scanner.texts import NO_LEVEL_TEXT
+from stock_scanner.strategies import rating_name
+from stock_scanner.texts import NO_LEVEL_TEXT, NO_SCAN_TEXT
 from tests.company_helpers import NOW, news_item
 from tests.explain_helpers import FakeModel
 from tests.helpers import FRIDAY, FakeProvider, scan_bars, tune
@@ -148,9 +149,11 @@ def test_an_explanation_of_the_model(
         "reason": "The order is small.",
         "source": source,
     }
-    for variant, rating in stored.ratings.items():
+    for found, (strategy, rating) in zip(sent["ratings"], stored.ratings.items(), strict=True):
         assert rating.adjustment == -10
-        assert sent["ratings"][variant] == {
+        assert found == {
+            "id": strategy,
+            "name": rating_name(strategy),
             "base": rating.base,
             "adjustment": -10,
             "final": rating.final,
@@ -233,7 +236,7 @@ def test_no_explanation(client_for: ClientFactory, small: Settings) -> None:
     for ticker in ("AAA", "DDD"):
         body = client.get(f"/api/stocks/{ticker}/explanation").json()
         assert (body["state"], body["created_at"], body["explanation"]) == ("none", None, None)
-        assert "only for the top 20 stocks of each rating" in body["message"]
+        assert "only for the top 20 stocks of each strategy" in body["message"]
         assert body["source"] is body["as_of"] is None
         # A check asks no model about a stock without a rating.
         assert body["can_write"] is (ticker == "AAA")
@@ -245,7 +248,7 @@ def test_no_explanation(client_for: ClientFactory, small: Settings) -> None:
 def test_not_found(client_for: ClientFactory, small: Settings, tmp_path: Path) -> None:
     client = client_for(small)
     response = client.get("/api/stocks/AAA/explanation")
-    assert (response.status_code, response.json()["detail"]) == (404, "No scan is stored yet.")
+    assert (response.status_code, response.json()["detail"]) == (404, NO_SCAN_TEXT)
     run_pipeline(small, FakeProvider(scan_bars()), directory=tmp_path)
     for address, detail in (
         ("NOPE/explanation", "NOPE is not in the scan of 2024-06-14."),

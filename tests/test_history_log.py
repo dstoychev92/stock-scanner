@@ -22,6 +22,7 @@ from stock_scanner.scan import ExcludedStock, ScanResult
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.strategies import Strategy
 from tests.company_helpers import NOW, news_item
 from tests.explain_helpers import FakeModel, with_share
 from tests.helpers import tune
@@ -107,10 +108,12 @@ def test_a_top_stock_is_a_complete_snapshot(bench: Bench) -> None:
     assert (entry.logged_at, entry.run_id, entry.top_group) == (bench.now, 7, True)
     assert (entry.name, entry.sector, entry.close) == ("Alpha", "Tech", row.close)
     assert entry.adjustment == -10
-    for variant, rating in row.ratings.items():
-        logged = entry.ratings[variant]
-        assert (logged.timing, logged.base) == (rating.timing, rating.buy)
-        assert logged.final == pytest.approx(rating.buy - 10)
+    assert list(entry.ratings) == list(Strategy)
+    for strategy, rating in row.ratings.items():
+        logged = entry.ratings[strategy]
+        assert (logged.signs, logged.base) == (rating.signs, rating.rating)
+        assert logged.final == pytest.approx(rating.rating - 10)
+    assert entry.best_strategy == row.best_strategy
     assert row.quality is not None
     assert entry.quality == row.quality.quality.rating
     assert (entry.group_scores, entry.signals) == (row.group_scores, tuple(row.signals))
@@ -162,10 +165,10 @@ def test_stocks_stay_tracked_for_some_sessions(bench: Bench) -> None:
     assert bench.log() == LogReport(bench.scan.scan_date, top=1, tracked=1, added=2)
     entry = bench.newest("BBB")
     assert not entry.top_group
-    assert entry.ratings["all_groups"].base > 0
+    assert entry.ratings["medium_term"].base > 0
     assert (entry.explanation, entry.adjustment, entry.headlines) == (None, None, ())
     # Without an adjustment the final rating is the base rating.
-    assert entry.ratings["all_groups"].final == entry.ratings["all_groups"].base
+    assert entry.ratings["medium_term"].final == entry.ratings["medium_term"].base
     with pytest.raises(KeyError):
         bench.newest("CCC")
 
@@ -189,7 +192,7 @@ def test_tracked_stocks_without_a_rating(bench: Bench) -> None:
 def test_a_stock_that_leaves_the_top_group_during_the_day(bench: Bench) -> None:
     bench.log()
     row = bench.scan.rows[0]
-    low = {name: replace(rating, buy=0.0) for name, rating in row.ratings.items()}
+    low = {name: replace(rating, rating=-1.0) for name, rating in row.ratings.items()}
     other = replace(bench.scan, rows=[*bench.scan.rows[1:], replace(row, ratings=low)])
     report = bench.log(other)
     assert (report.tracked, report.added) == (1, 2)
@@ -211,15 +214,19 @@ def test_only_a_changed_assessment_adds_an_entry(bench: Bench) -> None:
 
     # Another rating; the explanation was written for the old one.
     row = bench.scan.rows[0]
-    changed = {name: replace(rating, buy=rating.buy + 1) for name, rating in row.ratings.items()}
+    changed = {
+        name: replace(rating, rating=rating.rating + 1) for name, rating in row.ratings.items()
+    }
     scan = replace(bench.scan, rows=[replace(row, ratings=changed), *bench.scan.rows[1:]])
     assert bench.log(scan).added == 1
     assert bench.log(scan).added == 0
     newest, *older = bench.history.entries("AAA")
-    assert newest.ratings["all_groups"].base == pytest.approx(row.ratings["all_groups"].buy + 1)
+    assert newest.ratings["medium_term"].base == pytest.approx(
+        row.ratings["medium_term"].rating + 1
+    )
     assert newest.explanation is None
-    assert [entry.ratings["all_groups"].base for entry in older] == [
-        row.ratings["all_groups"].buy
+    assert [entry.ratings["medium_term"].base for entry in older] == [
+        row.ratings["medium_term"].rating
     ] * 2
     assert all(entry.explanation is not None for entry in older)
 
@@ -228,7 +235,9 @@ def test_a_rating_that_looks_the_same_keeps_its_explanation(bench: Bench) -> Non
     bench.explain(make_explanation_model(bench.settings), "AAA")
     row = bench.scan.rows[0]
     # The input shows one decimal, so this is not written again.
-    nudged = {name: replace(rating, buy=rating.buy + 1e-6) for name, rating in row.ratings.items()}
+    nudged = {
+        name: replace(rating, rating=rating.rating + 1e-6) for name, rating in row.ratings.items()
+    }
     bench.log(replace(bench.scan, rows=[replace(row, ratings=nudged), *bench.scan.rows[1:]]))
     assert bench.newest("AAA").explanation is not None
 

@@ -45,6 +45,7 @@ from stock_scanner.check.schema import check_schema
 from stock_scanner.check.texts import (
     NO_SCAN_TEXT,
     NO_TICKER_TEXT,
+    OLD_SCAN_TEXT,
     SCAN_RUNNING_TEXT,
     SWITCHED_OFF_TEXT,
     UNKNOWN_SECTOR,
@@ -275,9 +276,12 @@ class _Check:
         settings = self._settings
         with closing(AppStore(self._app_db)) as store:
             run, backtest = store.find_run(), store.latest_backtest()
+            only_old = (run is None and store.has_old_scan()) or (
+                backtest is None and store.has_old_backtest()
+            )
         known_preset = run is not None and run.preset in settings.universe.presets
         if not known_preset or backtest is None:
-            raise CheckError(NO_SCAN_TEXT)
+            raise CheckError(OLD_SCAN_TEXT if only_old else NO_SCAN_TEXT)
         with self._timed("prices"):
             bars, benchmark_bars = self._prices(session)
         stock, benchmark = adjusted_bars(bars), adjusted_bars(benchmark_bars)
@@ -465,6 +469,7 @@ class _Check:
             counts=ScanCounts(members=1, eligible=int(rated), excluded_by_reason={}),
             market=run.market,
             change_sessions=settings.scan.change_sessions,
+            min_rating=settings.strategies.min_rating,
             rows=[],
             excluded=[],
         )
@@ -495,7 +500,7 @@ class _Check:
             changes_from = change_date(analysis, settings)
             quality = scan_quality(store, sectors, settings, moment, changes_from)
             earnings = next_earnings(store, [self._ticker], as_of, settings.scan, self._calendar)
-        scan = rate_scan(replace(scan, rows=rows), quality, settings.rating, moment)
+        scan = rate_scan(replace(scan, rows=rows), quality, settings.strategies, moment)
         scan = with_chances(scan, self._chances(analysis, run))
         return with_earnings(scan, earnings)
 
@@ -527,11 +532,12 @@ class _Check:
         quality, earnings = row.quality, row.earnings
         return CheckedStock(
             ratings={
-                variant: CheckedRating(
-                    timing=rating.timing, buy=rating.buy, timing_only=rating.timing_only
+                strategy: CheckedRating(
+                    rating=rating.rating, signs=rating.signs, signs_only=rating.signs_only
                 )
-                for variant, rating in row.ratings.items()
+                for strategy, rating in row.ratings.items()
             },
+            best_strategy=row.best_strategy,
             group_scores=row.group_scores,
             signals=row.signals,
             invalidation=None
@@ -539,7 +545,7 @@ class _Check:
             else CheckedLevel(price=level.price, source=level.source, name=level.name),
             quality=None if quality is None else quality.quality.rating,
             quality_from=None if quality is None else quality.fetched_at,
-            timing_only_reason=row.timing_only_reason,
+            no_quality_reason=row.no_quality_reason,
             earnings=earnings.date,
             earnings_sessions=earnings.sessions,
             earnings_soon=earnings.soon,

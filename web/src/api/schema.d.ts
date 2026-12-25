@@ -93,7 +93,7 @@ export interface paths {
         };
         /**
          * Scan Runs
-         * @description Return all stored scans without their stocks, newest first.
+         * @description Return the stored scans that can be shown, without their stocks, newest first.
          */
         get: operations["scan_runs"];
         put?: never;
@@ -396,9 +396,13 @@ export interface components {
     schemas: {
         /**
          * AdjustedRatingOut
-         * @description A buy rating with the news adjustment. `color` belongs to `final`.
+         * @description A rating with the news adjustment. `color` belongs to `final`.
          */
         AdjustedRatingOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
             /** Base */
             base: number;
             /** Adjustment */
@@ -407,14 +411,6 @@ export interface components {
             final: number;
             /** Color */
             color: string;
-        };
-        /**
-         * AdjustedRatingsOut
-         * @description Both adjusted buy ratings of a stock, by the id of the variant.
-         */
-        AdjustedRatingsOut: {
-            all_groups: components["schemas"]["AdjustedRatingOut"];
-            best_entry: components["schemas"]["AdjustedRatingOut"];
         };
         /**
          * AdjustmentGroupOut
@@ -450,10 +446,17 @@ export interface components {
         /**
          * BacktestDefinitionOut
          * @description What a backtest was made with. Horizons are in sessions, `band_width` in points.
+         *
+         *     `check_horizons` are those at which the rating of each strategy is checked. For one that is not
+         *     in `horizons` there are only figures of the bands of these strategies and of the references.
          */
         BacktestDefinitionOut: {
             /** Horizons */
             horizons: number[];
+            /** Check Horizons */
+            check_horizons: {
+                [key: string]: number[];
+            };
             /** Default Horizon */
             default_horizon: number;
             /** Band Width */
@@ -469,7 +472,8 @@ export interface components {
          * BacktestResponse
          * @description A stored backtest. `too_few_cases` is shown in place of missing figures.
          *
-         *     `checks` holds every variant, horizon and regime; `notes` belong to every display.
+         *     `checks` holds every strategy at its check horizons and every regime; `notes` belong to
+         *     every display.
          */
         BacktestResponse: {
             /**
@@ -568,29 +572,31 @@ export interface components {
             missing: components["schemas"]["MissingFiguresOut"] | null;
         };
         /**
-         * BuyRatingInfo
-         * @description What a buy rating is made of.
-         *
-         *     The weights are shares of 1. `change` explains its change, `timing_only` the mark of a
-         *     stock without a quality rating, `all_timing_only` that of a scan without any.
-         *     `check_scope` says what the check of a rating covers.
+         * BestStrategyInfo
+         * @description The strategy that fits a stock best; `none` is for a stock that none fits.
          */
-        BuyRatingInfo: {
+        BestStrategyInfo: {
             /** Name */
             name: string;
             /** Description */
             description: string;
-            /** Timing Weight */
-            timing_weight: number;
-            /** Quality Weight */
-            quality_weight: number;
-            /** Change */
-            change: string;
-            timing_only: components["schemas"]["DescribedName"];
-            /** All Timing Only */
-            all_timing_only: string;
-            /** Check Scope */
-            check_scope: string;
+            /** None */
+            none: string;
+        };
+        /**
+         * BestStrategyOut
+         * @description The strategy that fits a stock best, with its rating; both and `color` null if none does.
+         *
+         *     `rank` is that in the order by the best strategy, which every stock has.
+         */
+        BestStrategyOut: {
+            strategy: components["schemas"]["Strategy"] | null;
+            /** Rating */
+            rating: number | null;
+            /** Color */
+            color: string | null;
+            /** Rank */
+            rank: number;
         };
         /**
          * CalibrationBandOut
@@ -1084,25 +1090,21 @@ export interface components {
         };
         /**
          * CheckRatingOut
-         * @description A buy rating without a news adjustment, and its timing part. `color` belongs to `buy`.
+         * @description A rating without a news adjustment, and its part from the price signals.
          */
         CheckRatingOut: {
-            /** Timing */
-            timing: number;
-            /** Buy */
-            buy: number;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Rating */
+            rating: number;
             /** Color */
             color: string;
-            /** Timing Only */
-            timing_only: boolean;
-        };
-        /**
-         * CheckRatingsOut
-         * @description Both ratings of a checked stock, by the id of the variant.
-         */
-        CheckRatingsOut: {
-            all_groups: components["schemas"]["CheckRatingOut"];
-            best_entry: components["schemas"]["CheckRatingOut"];
+            /** Signs */
+            signs: number;
+            /** Signs Only */
+            signs_only: boolean;
         };
         /**
          * CheckRequest
@@ -1207,17 +1209,21 @@ export interface components {
         };
         /**
          * CheckedStockOut
-         * @description The rating of a checked stock and what belongs to it, as in `ScanRowOut`.
+         * @description The ratings of a checked stock and what belongs to them, as in `ScanRowOut`.
+         *
+         *     `best_strategy` is null if none fits, and in checks from before the strategies.
          */
         CheckedStockOut: {
-            ratings: components["schemas"]["CheckRatingsOut"];
+            /** Ratings */
+            ratings: components["schemas"]["CheckRatingOut"][];
+            best_strategy: components["schemas"]["Strategy"] | null;
             chance: components["schemas"]["ChanceOut"] | null;
             /** Signals */
             signals: string[];
             invalidation: components["schemas"]["InvalidationLevelOut"] | null;
             quality: components["schemas"]["CheckQualityOut"] | null;
-            /** Timing Only Reason */
-            timing_only_reason: string | null;
+            /** No Quality Reason */
+            no_quality_reason: string | null;
             earnings: components["schemas"]["EarningsOut"];
         };
         /**
@@ -1311,6 +1317,42 @@ export interface components {
             notice: string | null;
         };
         /**
+         * ComponentInfo
+         * @description One part of the signs in a strategy rating.
+         *
+         *     Its score is 100 as soon as one of the `signals` is active (`any`), or the share of them that
+         *     is active (`share`). `weight` is its share in the signs part; the weights add up to 1.
+         */
+        ComponentInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /** Weight */
+            weight: number;
+            mode: components["schemas"]["ComponentMode"];
+            /** Signals */
+            signals: string[];
+        };
+        /**
+         * ComponentMode
+         * @description How the signals of a component become its score from 0 to 100.
+         * @enum {string}
+         */
+        ComponentMode: "any" | "share";
+        /**
+         * ComponentScoreOut
+         * @description The score of a component, 0 to 100, and the points that it adds to the rating.
+         */
+        ComponentScoreOut: {
+            /** Score */
+            score: number;
+            /** Points */
+            points: number;
+        };
+        /**
          * DayGroup
          * @description Which stock-days are counted.
          * @enum {string}
@@ -1362,18 +1404,6 @@ export interface components {
             sessions: number | null;
             /** Soon */
             soon: boolean;
-        };
-        /**
-         * EntryScoreInfo
-         * @description The extra group score that is the highest score of `groups`.
-         */
-        EntryScoreInfo: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Groups */
-            groups: components["schemas"]["SignalGroup"][];
         };
         /**
          * ErrorResponse
@@ -1487,7 +1517,8 @@ export interface components {
             invalidation: components["schemas"]["ExplainedInvalidationOut"];
             news: components["schemas"]["ExplainedNewsOut"];
             news_adjustment: components["schemas"]["NewsAdjustmentOut"];
-            ratings: components["schemas"]["AdjustedRatingsOut"];
+            /** Ratings */
+            ratings: components["schemas"]["AdjustedRatingOut"][];
         };
         /**
          * ExplanationResponse
@@ -1720,8 +1751,9 @@ export interface components {
          * HistoryEntryOut
          * @description What was known and said about a stock at one time.
          *
-         *     `group` says whether it was a top stock. `ratings` is null if it was not rated, for the
-         *     reasons in `not_rated`. `adjustment` is null without an explanation; then `no_outlook`
+         *     `group` says whether it was a top stock. `ratings` is empty if it was not rated, for the
+         *     reasons in `not_rated`. `best_strategy` is null if none fitted, and in entries from before the
+         *     strategies. `adjustment` is null without an explanation; then `no_outlook`
          *     says so for a rated stock.
          */
         HistoryEntryOut: {
@@ -1742,9 +1774,11 @@ export interface components {
             source: components["schemas"]["LogSourceOut"];
             /** Close */
             close: number | null;
-            ratings: components["schemas"]["LoggedRatingsOut"] | null;
-            /** Timing Only */
-            timing_only: boolean;
+            /** Ratings */
+            ratings: components["schemas"]["LoggedRatingOut"][];
+            best_strategy: components["schemas"]["Strategy"] | null;
+            /** Signs Only */
+            signs_only: boolean;
             /** Adjustment */
             adjustment: number | null;
             /** Not Rated */
@@ -1874,6 +1908,12 @@ export interface components {
             swing_high: number | null;
         };
         /**
+         * ListOrder
+         * @description What a list of rated stocks can be ordered by, the highest rating first.
+         * @enum {string}
+         */
+        ListOrder: "best" | "short_term" | "medium_term" | "long_term";
+        /**
          * LogSource
          * @description What made the app assess the stock.
          * @enum {string}
@@ -1948,23 +1988,19 @@ export interface components {
         };
         /**
          * LoggedRatingOut
-         * @description A buy rating before and after the news adjustment. `color` belongs to `final`.
+         * @description A logged rating without and with the news adjustment. `color` belongs to `final`.
          */
         LoggedRatingOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
             /** Base */
             base: number;
             /** Final */
             final: number;
             /** Color */
             color: string;
-        };
-        /**
-         * LoggedRatingsOut
-         * @description Both logged buy ratings of a stock, by the id of the variant.
-         */
-        LoggedRatingsOut: {
-            all_groups: components["schemas"]["LoggedRatingOut"];
-            best_entry: components["schemas"]["LoggedRatingOut"];
         };
         /**
          * MarketOut
@@ -2007,11 +2043,14 @@ export interface components {
         MetaResponse: {
             /** Disclaimer */
             disclaimer: string;
-            /** Variants */
-            variants: components["schemas"]["VariantInfo"][];
-            default_variant: components["schemas"]["TimingVariant"];
+            /** Strategies */
+            strategies: components["schemas"]["StrategyInfo"][];
+            best_strategy: components["schemas"]["BestStrategyInfo"];
+            /** Orders */
+            orders: components["schemas"]["OrderInfo"][];
+            default_order: components["schemas"]["ListOrder"];
+            rating: components["schemas"]["RatingInfo"];
             chance: components["schemas"]["ChanceInfo"];
-            buy_rating: components["schemas"]["BuyRatingInfo"];
             quality: components["schemas"]["DescribedName"];
             /** Company Figures */
             company_figures: components["schemas"]["CompanyFigureInfo"][];
@@ -2029,7 +2068,6 @@ export interface components {
             news_shown: number;
             /** Signal Groups */
             signal_groups: components["schemas"]["SignalGroupInfo"][];
-            entry_score: components["schemas"]["EntryScoreInfo"];
             /** Signals */
             signals: components["schemas"]["SignalInfo"][];
             /** Details */
@@ -2089,7 +2127,7 @@ export interface components {
         };
         /**
          * NewsAdjustmentOut
-         * @description The points that the news adds to both buy ratings; `source` is null for 0 points.
+         * @description The points that the news adds to every rating; `source` is null for 0 points.
          */
         NewsAdjustmentOut: {
             /** Points */
@@ -2172,6 +2210,17 @@ export interface components {
             mark: string;
             /** Text */
             text: string;
+        };
+        /**
+         * OrderInfo
+         * @description What the list of stocks can be ordered by: the best strategy, or one of them.
+         */
+        OrderInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            id: components["schemas"]["ListOrder"];
         };
         /**
          * OutlookComparisonOut
@@ -2270,12 +2319,16 @@ export interface components {
         };
         /**
          * RatingCheckOut
-         * @description Whether the backtest confirms a rating, by all measures together.
+         * @description Whether the backtest confirms the rating of a strategy, by all measures together.
+         *
+         *     `is_main` marks the horizon whose result stands beside the rating.
          */
         RatingCheckOut: {
-            variant: components["schemas"]["TimingVariant"];
+            strategy: components["schemas"]["Strategy"];
             /** Horizon */
             horizon: number;
+            /** Is Main */
+            is_main: boolean;
             regime: components["schemas"]["Regime"];
             outcome: components["schemas"]["CheckOutcome"];
             /** Label */
@@ -2287,12 +2340,15 @@ export interface components {
         };
         /**
          * RatingCorrelationOut
-         * @description The rank correlation of the return with a buy rating before and after the news.
+         * @description The rank correlation of the return with a rating before and after the news.
          *
          *     From -1 to 1; null with too few cases to compute it.
          */
         RatingCorrelationOut: {
-            variant: components["schemas"]["TimingVariant"];
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
             /** Cases */
             cases: number;
             /** Base */
@@ -2303,52 +2359,69 @@ export interface components {
             enough_cases: boolean;
         };
         /**
+         * RatingInfo
+         * @description The fixed texts around the strategy ratings.
+         *
+         *     `description` belongs to every display of them. `signs` names the part from the price signals,
+         *     `change` explains the change of a rating, `signs_only` is the mark of one that lacks company
+         *     quality, `all_signs_only` that of a scan without any. `check_scope` says what the check of a
+         *     rating covers.
+         */
+        RatingInfo: {
+            /** Description */
+            description: string;
+            /** Parts */
+            parts: string;
+            /** Signs */
+            signs: string;
+            /** Change */
+            change: string;
+            signs_only: components["schemas"]["DescribedName"];
+            /** All Signs Only */
+            all_signs_only: string;
+            /** Check Scope */
+            check_scope: string;
+        };
+        /**
          * RatingOut
-         * @description One variant of a stock's rating.
+         * @description The rating of a stock for one strategy.
          *
-         *     `color` belongs to `buy`, and so does `rank`: 1 is the highest rating of the scan, and
-         *     equal ratings share the better rank. The changes are over the scan's `change_sessions`.
-         *
-         *     `contributions` are the points that each part adds to `timing`, by the id of a signal
-         *     group or of the entry score; null in scans stored before they were recorded.
-         *     `entry_group` is the group that gave the entry score, the first one if several are
-         *     equal; null for a variant without an entry score.
-         *
-         *     `timing_points` and `quality_points` add up to `buy`. The second is null if the rating is
-         *     `timing_only`, and both are in scans stored before they were recorded.
+         *     `rank` is 1 for the highest rating of the scan, and equal ratings share the better rank.
+         *     `signs` is the part from the price signals on its own, `signs_only` tells that company quality
+         *     should be in the rating but is missing. The changes are over the scan's `change_sessions`.
+         *     `components` are by the ids in `StrategyInfo`. Their points and `quality_points` add up to
+         *     `rating`.
          */
         RatingOut: {
             /** Rank */
             rank: number;
-            /** Timing */
-            timing: number;
-            /** Buy */
-            buy: number;
+            /** Rating */
+            rating: number;
             /** Color */
             color: string;
-            /** Timing Only */
-            timing_only: boolean;
-            /** Timing Change */
-            timing_change: number | null;
-            /** Buy Change */
-            buy_change: number | null;
-            /** Contributions */
-            contributions: {
-                [key: string]: number;
-            } | null;
-            entry_group: components["schemas"]["SignalGroup"] | null;
-            /** Timing Points */
-            timing_points: number | null;
+            /** Signs */
+            signs: number;
+            /** Signs Only */
+            signs_only: boolean;
+            /** Signs Change */
+            signs_change: number | null;
+            /** Rating Change */
+            rating_change: number | null;
+            /** Components */
+            components: {
+                [key: string]: components["schemas"]["ComponentScoreOut"];
+            };
             /** Quality Points */
-            quality_points: number | null;
+            quality_points: number;
         };
         /**
          * RatingsOut
-         * @description Both ratings of a stock, by the id of the variant.
+         * @description The ratings of a stock, by the id of the strategy.
          */
         RatingsOut: {
-            all_groups: components["schemas"]["RatingOut"];
-            best_entry: components["schemas"]["RatingOut"];
+            short_term: components["schemas"]["RatingOut"];
+            medium_term: components["schemas"]["RatingOut"];
+            long_term: components["schemas"]["RatingOut"];
         };
         /**
          * ReactionMoveOut
@@ -2445,11 +2518,12 @@ export interface components {
         };
         /**
          * ScanResponse
-         * @description A stored scan. `rows` are sorted by the default rating, highest first.
+         * @description A stored scan. `rows` are in the default order.
          *
          *     `market_regime` is the backtest's regime that the scan date belongs to; null if the
-         *     market conditions are unknown. `timing_only` tells that no stock has a quality rating,
-         *     `timing_only_count` how many have none.
+         *     market conditions are unknown. `signs_only` tells that the ratings of all stocks lack company
+         *     quality, `signs_only_count` of how many they do. `min_rating` is the rating from which on a
+         *     strategy fitted a stock.
          */
         ScanResponse: {
             /**
@@ -2467,10 +2541,12 @@ export interface components {
             counts: components["schemas"]["ScanCountsOut"];
             /** Change Sessions */
             change_sessions: number;
-            /** Timing Only */
-            timing_only: boolean;
-            /** Timing Only Count */
-            timing_only_count: number;
+            /** Min Rating */
+            min_rating: number;
+            /** Signs Only */
+            signs_only: boolean;
+            /** Signs Only Count */
+            signs_only_count: number;
             market: components["schemas"]["MarketOut"];
             market_regime: components["schemas"]["Regime"] | null;
             /** Rows */
@@ -2483,9 +2559,9 @@ export interface components {
          * @description A rated stock. `close` is the price at which it really traded.
          *
          *     `backtest_subjects` are the subjects it belongs to: its combination of signal groups,
-         *     its band in each timing rating, then its active signals. `quality` is null without
-         *     usable company figures, `earnings` in scans stored before it was recorded.
-         *     `timing_only_reason` is a sentence for stocks without a quality rating, else null.
+         *     the band of its signs for each strategy, then its active signals. `quality` is null without
+         *     usable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,
+         *     else null.
          *     `invalidation` is null without a support below the close, `explanation` if none was ever
          *     asked for.
          */
@@ -2498,6 +2574,7 @@ export interface components {
             sector: string;
             /** Close */
             close: number;
+            best: components["schemas"]["BestStrategyOut"];
             ratings: components["schemas"]["RatingsOut"];
             /** Group Scores */
             group_scores: {
@@ -2512,8 +2589,8 @@ export interface components {
             /** Backtest Subjects */
             backtest_subjects: components["schemas"]["SubjectRef"][];
             quality: components["schemas"]["QualityOut"] | null;
-            /** Timing Only Reason */
-            timing_only_reason: string | null;
+            /** No Quality Reason */
+            no_quality_reason: string | null;
             earnings: components["schemas"]["EarningsOut"] | null;
             invalidation: components["schemas"]["InvalidationLevelOut"] | null;
             explanation: components["schemas"]["ExplanationSummaryOut"] | null;
@@ -2613,7 +2690,7 @@ export interface components {
          *
          *     All figures are null without enough cases. `mean_over_baseline` is against the
          *     baseline of the same horizon and regime. The comparisons with the benchmark are null
-         *     for the benchmark itself, and in backtests stored before they were recorded.
+         *     for the benchmark itself.
          */
         StatisticOut: {
             subject: components["schemas"]["SubjectRef"];
@@ -2697,10 +2774,38 @@ export interface components {
             empty: string | null;
         };
         /**
+         * Strategy
+         * @description The kinds of trades that a stock is rated for, the shortest first.
+         * @enum {string}
+         */
+        Strategy: "short_term" | "medium_term" | "long_term";
+        /**
+         * StrategyInfo
+         * @description A strategy and how it is rated.
+         *
+         *     `quality_weight` is the share of company quality in the rating. The backtest checks the rating
+         *     at the `check_horizons`, in sessions; the first one gives the mark beside a rating.
+         */
+        StrategyInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            id: components["schemas"]["Strategy"];
+            /** Holding Time */
+            holding_time: string;
+            /** Quality Weight */
+            quality_weight: number;
+            /** Check Horizons */
+            check_horizons: number[];
+            /** Components */
+            components: components["schemas"]["ComponentInfo"][];
+        };
+        /**
          * SubjectInfo
          * @description Something the backtest has statistics for.
          *
-         *     `signal` is the id of the signal and `variant` the rating of a band; null for others.
+         *     `signal` is the id of the signal and `strategy` that of a rating band; null for others.
          */
         SubjectInfo: {
             kind: components["schemas"]["SubjectKind"];
@@ -2710,7 +2815,7 @@ export interface components {
             name: string;
             /** Signal */
             signal: string | null;
-            variant: components["schemas"]["TimingVariant"] | null;
+            strategy: components["schemas"]["Strategy"] | null;
         };
         /**
          * SubjectKind
@@ -2746,12 +2851,6 @@ export interface components {
             /** Horizon */
             horizon: number;
         };
-        /**
-         * TimingVariant
-         * @description The two ways to combine the signal groups.
-         * @enum {string}
-         */
-        TimingVariant: "all_groups" | "best_entry";
         /**
          * TrackRecordResponse
          * @description How good the logged outlooks were. `notes` belong to every display.
@@ -2823,17 +2922,6 @@ export interface components {
             verdict: components["schemas"]["Verdict"];
             /** Sentence */
             sentence: string;
-        };
-        /**
-         * VariantInfo
-         * @description One of the two ratings.
-         */
-        VariantInfo: {
-            id: components["schemas"]["TimingVariant"];
-            /** Name */
-            name: string;
-            /** Description */
-            description: string;
         };
         /**
          * Verdict
