@@ -124,6 +124,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chance Model
+         * @description Return the newest model of the chance of gain and its check on later years.
+         */
+        get: operations["chance_model"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scan/run": {
         parameters: {
             query?: never;
@@ -238,6 +258,26 @@ export interface paths {
          *     The explanation of the daily run or that of a later check on demand. Writes nothing.
          */
         get: operations["stock_explanation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stocks/{ticker}/chance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock Chance
+         * @description Return what the chance of gain of a stock is made of, by default in the latest scan.
+         */
+        get: operations["stock_chance"];
         put?: never;
         post?: never;
         delete?: never;
@@ -488,6 +528,20 @@ export interface components {
             volume: number | null;
         };
         /**
+         * BaseBreakoutsOut
+         * @description What followed breakouts from a long low base, beside all breakouts and all stocks.
+         */
+        BaseBreakoutsOut: {
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Note */
+            note: string;
+            /** Groups */
+            groups: components["schemas"]["GroupReturnsOut"][];
+        };
+        /**
          * BaseRateOut
          * @description How often past cases went the way of an outlook, in percent.
          *
@@ -557,6 +611,245 @@ export interface components {
             true_share: number | null;
             /** Enough Cases */
             enough_cases: boolean;
+        };
+        /**
+         * ChanceBandOut
+         * @description The cases with a stated chance from `lower` to under `upper`, both in percent.
+         */
+        ChanceBandOut: {
+            /** Lower */
+            lower: number;
+            /** Upper */
+            upper: number;
+            /** Cases */
+            cases: number;
+            /** Mean Chance */
+            mean_chance: number;
+            /** Gain Share */
+            gain_share: number;
+        };
+        /**
+         * ChanceCheckOut
+         * @description The check of one time span. `failed` says what it needs to be confirmed and lacks.
+         *
+         *     `base` is the normal chance of the model in use, a fraction. `pooled` is null without a test
+         *     year.
+         */
+        ChanceCheckOut: {
+            span: components["schemas"]["TimeSpan"];
+            /** Name */
+            name: string;
+            /** Horizon */
+            horizon: number;
+            /** Confirmed */
+            confirmed: boolean;
+            /** Sentence */
+            sentence: string;
+            /** Failed */
+            failed: string[];
+            /** Base */
+            base: number;
+            /** Fitted Cases */
+            fitted_cases: number;
+            /** Separate Periods */
+            separate_periods: number;
+            /** Skilled Years */
+            skilled_years: number;
+            /** Separated Years */
+            separated_years: number;
+            pooled: components["schemas"]["ChanceJudgementOut"] | null;
+            /** Years */
+            years: components["schemas"]["ChanceYearOut"][];
+            /** Bands */
+            bands: components["schemas"]["ChanceBandOut"][];
+        };
+        /**
+         * ChanceContributionOut
+         * @description What one feature adds to a chance, in points; see `MetaResponse.chance` for its name.
+         *
+         *     The value lies in the range above `lower` and up to `upper`; null is no limit. An unknown
+         *     `value` has none.
+         */
+        ChanceContributionOut: {
+            /** Feature */
+            feature: string;
+            /** Value */
+            value: number | null;
+            /** Lower */
+            lower: number | null;
+            /** Upper */
+            upper: number | null;
+            /** Points */
+            points: number;
+        };
+        /**
+         * ChanceFeatureInfo
+         * @description A value that the chance of gain is estimated from.
+         *
+         *     `percent` values are fractions, `flag` is 1 for yes and 0 for no.
+         */
+        ChanceFeatureInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            unit: components["schemas"]["FeatureUnit"];
+        };
+        /**
+         * ChanceInfo
+         * @description The fixed texts of the chance of gain.
+         *
+         *     `span` names the column of the time span and `no_span` a chance that stands out at none.
+         *     `confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display
+         *     of the check, and to the explanation of a chance.
+         */
+        ChanceInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            span: components["schemas"]["DescribedName"];
+            no_span: components["schemas"]["DescribedName"];
+            base: components["schemas"]["DescribedName"];
+            /** Edge */
+            edge: string;
+            contributions: components["schemas"]["DescribedName"];
+            /** Confirmed */
+            confirmed: string;
+            /** Not Confirmed */
+            not_confirmed: string;
+            /** Spans */
+            spans: components["schemas"]["TimeSpanInfo"][];
+            /** Features */
+            features: components["schemas"]["ChanceFeatureInfo"][];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * ChanceJudgementOut
+         * @description How stated chances did. Chances and shares are fractions.
+         *
+         *     `brier` is the mean squared error, `reference_brier` that of always stating the normal chance,
+         *     and `skill` by which share the first is smaller. `auc` is 0.5 for a chance that ranks no better
+         *     than drawing lots. `top_share` and `bottom_share` are the shares of gains among the highest and
+         *     the lowest chances. 90% of the chances lie from `lowest_chance` to `highest_chance`.
+         */
+        ChanceJudgementOut: {
+            /** Cases */
+            cases: number;
+            /** Stocks */
+            stocks: number;
+            /** Sessions */
+            sessions: number;
+            /** Gain Share */
+            gain_share: number;
+            /** Brier */
+            brier: number;
+            /** Reference Brier */
+            reference_brier: number;
+            /** Skill */
+            skill: number;
+            /** Auc */
+            auc: number | null;
+            /** Top Share */
+            top_share: number;
+            /** Bottom Share */
+            bottom_share: number;
+            /** Lowest Chance */
+            lowest_chance: number;
+            /** Middle Chance */
+            middle_chance: number;
+            /** Highest Chance */
+            highest_chance: number;
+        };
+        /**
+         * ChanceOut
+         * @description The rating "chance of gain" of a stock.
+         *
+         *     `value` is the chance at `horizon`, in percent, and `color` its own scale. `span` is the time
+         *     span at which the chance is furthest above normal; null if it stands out at none.
+         */
+        ChanceOut: {
+            /** Value */
+            value: number;
+            /** Color */
+            color: string;
+            span: components["schemas"]["TimeSpan"] | null;
+            /** Span Name */
+            span_name: string;
+            /** Horizon */
+            horizon: number;
+            /** Horizons */
+            horizons: components["schemas"]["HorizonChanceOut"][];
+        };
+        /**
+         * ChanceReasonsOut
+         * @description What the chance at one time span is made of, the largest effect first.
+         *
+         *     `start` and all points add up to the chance before it is rounded. `sentence` says what the
+         *     chance means and `check` whether it is confirmed.
+         */
+        ChanceReasonsOut: {
+            span: components["schemas"]["TimeSpan"];
+            /** Horizon */
+            horizon: number;
+            /** Sentence */
+            sentence: string;
+            /** Check */
+            check: string;
+            /** Start */
+            start: number;
+            /** Contributions */
+            contributions: components["schemas"]["ChanceContributionOut"][];
+        };
+        /**
+         * ChanceResponse
+         * @description The newest model of the chance of gain and its check on later years.
+         *
+         *     `in_use` is false if it was made with other settings. `notes` belong to every display.
+         */
+        ChanceResponse: {
+            /**
+             * Fitted At
+             * Format: date-time
+             */
+            fitted_at: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * First Date
+             * Format: date
+             */
+            first_date: string;
+            /** Preset */
+            preset: string;
+            /** In Use */
+            in_use: boolean;
+            /** Refit Due */
+            refit_due: boolean;
+            /** Notes */
+            notes: string[];
+            /** Horizons */
+            horizons: components["schemas"]["ChanceCheckOut"][];
+            base_breakouts: components["schemas"]["BaseBreakoutsOut"];
+        };
+        /**
+         * ChanceYearOut
+         * @description One test year. `reference` is the share of gains of the cases before it.
+         */
+        ChanceYearOut: {
+            /** Year */
+            year: number;
+            /** Training Cases */
+            training_cases: number;
+            /** Reference */
+            reference: number;
+            judgement: components["schemas"]["ChanceJudgementOut"];
         };
         /**
          * ChartInterval
@@ -817,6 +1110,7 @@ export interface components {
          */
         CheckedStockOut: {
             ratings: components["schemas"]["CheckRatingsOut"];
+            chance: components["schemas"]["ChanceOut"] | null;
             /** Signals */
             signals: string[];
             invalidation: components["schemas"]["InvalidationLevelOut"] | null;
@@ -915,6 +1209,12 @@ export interface components {
             /** Notice */
             notice: string | null;
         };
+        /**
+         * DayGroup
+         * @description Which stock-days are counted.
+         * @enum {string}
+         */
+        DayGroup: "all" | "breakouts" | "base_breakouts";
         /**
          * DescribedName
          * @description Something with a name and an explanation.
@@ -1147,6 +1447,14 @@ export interface components {
          */
         FactKind: "text" | "usd" | "count";
         /**
+         * FeatureUnit
+         * @description What sort of number a feature is, so that a screen can format it.
+         *
+         *     `percent` is a fraction shown in percent, `factor` a multiple, `flag` 1 for yes and 0 for no.
+         * @enum {string}
+         */
+        FeatureUnit: "percent" | "number" | "factor" | "sessions" | "flag";
+        /**
          * FigureInfo
          * @description A raw figure of the market conditions.
          */
@@ -1218,6 +1526,28 @@ export interface components {
             id: string;
         };
         /**
+         * FollowingReturnsOut
+         * @description What followed some stock-days. Returns are in percent, `gain_share` is a fraction.
+         *
+         *     Figures with `enough_cases` false are shown marked. Without a case they are null.
+         */
+        FollowingReturnsOut: {
+            /** Cases */
+            cases: number;
+            /** Stocks */
+            stocks: number;
+            /** Sessions */
+            sessions: number;
+            /** Gain Share */
+            gain_share: number | null;
+            /** Mean Return */
+            mean_return: number | null;
+            /** Median Return */
+            median_return: number | null;
+            /** Enough Cases */
+            enough_cases: boolean;
+        };
+        /**
          * ForecastFiguresOut
          * @description How good some forecasts were. Shares and probabilities are fractions.
          *
@@ -1237,6 +1567,20 @@ export interface components {
             enough_cases: boolean;
             /** Bands */
             bands: components["schemas"]["CalibrationBandOut"][];
+        };
+        /**
+         * GroupReturnsOut
+         * @description What followed the days of one group after `horizon` sessions.
+         */
+        GroupReturnsOut: {
+            group: components["schemas"]["DayGroup"];
+            /** Name */
+            name: string;
+            /** Horizon */
+            horizon: number;
+            total: components["schemas"]["FollowingReturnsOut"];
+            /** Years */
+            years: components["schemas"]["YearReturnsOut"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1298,6 +1642,26 @@ export interface components {
             outcomes: components["schemas"]["HorizonOutcomeOut"][];
         };
         /**
+         * HorizonChanceOut
+         * @description The chance of a gain at one time span, in percent.
+         *
+         *     `base` is the normal chance and `edge` the distance from it in points. `confirmed` tells
+         *     whether the check on later years confirms this horizon.
+         */
+        HorizonChanceOut: {
+            span: components["schemas"]["TimeSpan"];
+            /** Horizon */
+            horizon: number;
+            /** Chance */
+            chance: number;
+            /** Base */
+            base: number;
+            /** Edge */
+            edge: number;
+            /** Confirmed */
+            confirmed: boolean;
+        };
+        /**
          * HorizonInfo
          * @description A number of sessions with its name; `horizon` is null for all horizons together.
          */
@@ -1356,7 +1720,7 @@ export interface components {
          * @description What a running pipeline is doing, in this order.
          * @enum {string}
          */
-        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "refreshing_profiles";
+        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "fitting_chance" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "refreshing_profiles";
         /**
          * JobState
          * @description Where a job stands.
@@ -1392,6 +1756,23 @@ export interface components {
             swing_low: number | null;
             /** Swing High */
             swing_high: number | null;
+        };
+        /**
+         * ListOrder
+         * @description The ratings that a list of stocks can be ranked by. Two of them are the `TimingVariant`s.
+         * @enum {string}
+         */
+        ListOrder: "chance" | "best_entry" | "all_groups";
+        /**
+         * ListRatingInfo
+         * @description A rating that a list of stocks shows as a column and can be sorted by.
+         */
+        ListRatingInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            id: components["schemas"]["ListOrder"];
         };
         /**
          * LogSource
@@ -1523,6 +1904,10 @@ export interface components {
         /**
          * MetaResponse
          * @description Names and descriptions for everything the other endpoints refer to by id.
+         *
+         *     `variants` are the two buy ratings, and `default_variant` is the one to show first where only
+         *     they are compared. `list_ratings` are the columns of a list of stocks, with the chance of
+         *     gain, and `default_order` is the one that `ScanResponse.rows` are sorted by.
          */
         MetaResponse: {
             /** Disclaimer */
@@ -1530,6 +1915,10 @@ export interface components {
             /** Variants */
             variants: components["schemas"]["VariantInfo"][];
             default_variant: components["schemas"]["TimingVariant"];
+            /** List Ratings */
+            list_ratings: components["schemas"]["ListRatingInfo"][];
+            default_order: components["schemas"]["ListOrder"];
+            chance: components["schemas"]["ChanceInfo"];
             buy_rating: components["schemas"]["BuyRatingInfo"];
             quality: components["schemas"]["DescribedName"];
             /** Company Figures */
@@ -2006,7 +2395,8 @@ export interface components {
          *     usable company figures, `earnings` in scans stored before it was recorded.
          *     `timing_only_reason` is a sentence for stocks without a quality rating, else null.
          *     `invalidation` is null without a support below the close, `explanation` if none was ever
-         *     asked for.
+         *     asked for. `chance` and `chance_rank` are null without a model, and in scans stored before it
+         *     was recorded.
          */
         ScanRowOut: {
             /** Ticker */
@@ -2018,6 +2408,9 @@ export interface components {
             /** Close */
             close: number;
             ratings: components["schemas"]["RatingsOut"];
+            chance: components["schemas"]["ChanceOut"] | null;
+            /** Chance Rank */
+            chance_rank: number | null;
             /** Group Scores */
             group_scores: {
                 [key: string]: number | null;
@@ -2163,6 +2556,24 @@ export interface components {
             benchmark_mean_return: number | null;
         };
         /**
+         * StockChanceResponse
+         * @description The chance of gain of a stock in a scan. Without one, `empty` says why.
+         */
+        StockChanceResponse: {
+            /** Ticker */
+            ticker: string;
+            /**
+             * Scan Date
+             * Format: date
+             */
+            scan_date: string;
+            chance: components["schemas"]["ChanceOut"] | null;
+            /** Empty */
+            empty: string | null;
+            /** Reasons */
+            reasons: components["schemas"]["ChanceReasonsOut"][];
+        };
+        /**
          * StockHistoryResponse
          * @description The newest log entries of a stock and how many there are. `empty` says why none.
          */
@@ -2217,6 +2628,25 @@ export interface components {
             kind: components["schemas"]["SubjectKind"];
             /** Key */
             key: string;
+        };
+        /**
+         * TimeSpan
+         * @description How long a prediction looks ahead, the shortest first. One for each horizon.
+         * @enum {string}
+         */
+        TimeSpan: "short" | "medium" | "long" | "very_long";
+        /**
+         * TimeSpanInfo
+         * @description A time span of the chance of gain; `horizon` is its length in sessions.
+         */
+        TimeSpanInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            id: components["schemas"]["TimeSpan"];
+            /** Horizon */
+            horizon: number;
         };
         /**
          * TimingVariant
@@ -2333,6 +2763,15 @@ export interface components {
             price_reaction: components["schemas"]["ReactionStatementOut"][];
             /** What To Watch */
             what_to_watch: string[];
+        };
+        /**
+         * YearReturnsOut
+         * @description What followed the stock-days of one year.
+         */
+        YearReturnsOut: {
+            /** Year */
+            year: number;
+            returns: components["schemas"]["FollowingReturnsOut"];
         };
     };
     responses: never;
@@ -2488,6 +2927,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BacktestResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    chance_model: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChanceResponse"];
                 };
             };
             /** @description Not Found */
@@ -2689,6 +3157,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExplanationResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stock_chance: {
+        parameters: {
+            query?: {
+                scan_date?: string | null;
+            };
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockChanceResponse"];
                 };
             };
             /** @description Not Found */

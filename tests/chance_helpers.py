@@ -51,3 +51,15 @@ def make_cases(
     table = np.zeros((count, 1)) if values is None else np.array(values, dtype=float)
     positions = np.arange(count) if rows is None else np.array(rows)
     return ChanceCases(table, np.array(returns, dtype=float), positions, np.zeros(count, dtype=int))
+
+
+def brief(settings: Settings) -> Settings:
+    """Settings with which 300 sessions are enough for a model, but not for a test year."""
+    return tune(
+        settings,
+        "chance",
+        horizons=[1, 2, 3, 5],
+        default_horizon=2,
+        case_steps=[1, 1, 1, 1],
+        min_training_sessions=20,
+    )

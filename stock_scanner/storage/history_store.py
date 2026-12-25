@@ -11,6 +11,8 @@ from datetime import date, datetime
 from pathlib import Path
 from sqlite3 import Row
 
+from stock_scanner.chance.horizons import TimeSpan
+from stock_scanner.chance.score import HorizonChance
 from stock_scanner.check.reaction import Reaction
 from stock_scanner.check.result import CheckParts
 from stock_scanner.explain.base_rate import BaseRate
@@ -18,6 +20,7 @@ from stock_scanner.explain.explanation import Explanation
 from stock_scanner.history.entry import (
     Headline,
     LogEntry,
+    LoggedChance,
     LoggedCheck,
     LoggedExplanation,
     LoggedLevel,
@@ -171,10 +174,20 @@ def _entry_columns(entry: LogEntry) -> dict[str, object]:
         "market_score": entry.market_score,
         "headlines": _to_json([asdict(headline) for headline in entry.headlines]),
         **({} if written is None else _explanation_columns(written)),
+        **({} if entry.chance is None else _chance_columns(entry.chance)),
         "check_parts": None if entry.check is None else entry.check.parts.model_dump_json(),
         "check_reactions": None
         if entry.check is None
         else _to_json([reaction.model_dump(mode="json") for reaction in entry.check.reactions]),
+    }
+
+
+def _chance_columns(chance: LoggedChance) -> dict[str, object]:
+    return {
+        "chance_model_id": chance.model_id,
+        "chance_rating": chance.value,
+        "chance_span": chance.span,
+        "chance_horizons": _to_json([asdict(entry) for entry in chance.horizons]),
     }
 
 
@@ -241,6 +254,7 @@ def _to_entry(row: Row) -> LogEntry:
         ),
         explanation=None if row["explanation"] is None else _to_explanation(row),
         check=None if row["check_parts"] is None else _to_check(row),
+        chance=None if row["chance_model_id"] is None else _to_chance(row),
         id=row["id"],
     )
 
@@ -255,6 +269,16 @@ def _to_explanation(row: Row) -> LoggedExplanation:
         prompt_version=row["prompt_version"],
         content=Explanation.model_validate_json(row["explanation"]),
         base_rates=tuple(BaseRate(**rate) for rate in json.loads(row["base_rates"])),
+    )
+
+
+def _to_chance(row: Row) -> LoggedChance:
+    span = row["chance_span"]
+    return LoggedChance(
+        model_id=row["chance_model_id"],
+        value=row["chance_rating"],
+        span=None if span is None else TimeSpan(span),
+        horizons=tuple(HorizonChance(**entry) for entry in json.loads(row["chance_horizons"])),
     )
 
 

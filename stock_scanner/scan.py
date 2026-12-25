@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime
 import pandas as pd
 
 from stock_scanner.analysis import PriceAnalysis, UniverseAnalysis
+from stock_scanner.chance.score import StockChance
 from stock_scanner.config import RatingSettings, Settings, UniverseFilterSettings
 from stock_scanner.eligibility import FILTER_TEXTS, failed_filters
 from stock_scanner.market_conditions import MarketDay, market_day
@@ -20,8 +21,9 @@ from stock_scanner.numeric import plain_value
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.quality import DatedQuality, QualityForScan
 from stock_scanner.rating import (
-    DEFAULT_VARIANT,
+    DEFAULT_ORDER,
     ENTRY,
+    ListOrder,
     TimingVariant,
     best_entry_group,
     buy_rating,
@@ -103,6 +105,8 @@ class ScanRow:
         earnings: The next earnings report; None in scans stored before it was recorded.
         timing_only_reason: Why there is no quality rating, as a sentence; None if there is
             one, and in scans stored before it was recorded.
+        chance: The chance of gain; None if there was no model, and in scans stored before it
+            was recorded.
     """
 
     ticker: str
@@ -116,6 +120,7 @@ class ScanRow:
     quality: DatedQuality | None = None
     earnings: NextEarnings | None = None
     timing_only_reason: str | None = None
+    chance: StockChance | None = None
 
     @property
     def timing_only(self) -> bool:
@@ -157,7 +162,7 @@ class ScanCounts:
 class ScanResult:
     """The outcome of one scan.
 
-    `rows` are sorted by the buy rating "all groups", `excluded` by ticker. The rating
+    `rows` are sorted by the default order (`sort_rows`), `excluded` by ticker. The rating
     changes in `rows` are against `change_sessions` sessions earlier.
     """
 
@@ -203,7 +208,7 @@ def run_scan(analysis: UniverseAnalysis, settings: Settings) -> ScanResult:
         ),
         market=market_day(analysis.conditions, analysis.as_of, settings.signals),
         change_sessions=settings.scan.change_sessions,
-        rows=sort_rows(rows, DEFAULT_VARIANT),
+        rows=sort_rows(rows, DEFAULT_ORDER),
         excluded=sorted(excluded, key=lambda stock: stock.ticker),
     )
 
@@ -296,7 +301,18 @@ def rate_scan(
         )
         for row in scan.rows
     ]
-    return replace(scan, created_at=moment, rows=sort_rows(rows, DEFAULT_VARIANT))
+    return replace(scan, created_at=moment, rows=sort_rows(rows, DEFAULT_ORDER))
+
+
+def with_chances(scan: ScanResult, chances: Mapping[str, StockChance]) -> ScanResult:
+    """Return a scan with the chance of gain of its stocks, in the default order.
+
+    Args:
+        scan: The scan. A chance that it has already is replaced.
+        chances: By ticker. A stock that is not in it has none.
+    """
+    rows = [replace(row, chance=chances.get(row.ticker)) for row in scan.rows]
+    return replace(scan, rows=sort_rows(rows, DEFAULT_ORDER))
 
 
 def with_earnings(scan: ScanResult, earnings: Mapping[str, NextEarnings]) -> ScanResult:
@@ -310,22 +326,46 @@ def change_date(analysis: PriceAnalysis, settings: Settings) -> date | None:
     return None if earlier is None else earlier.date()
 
 
-def sort_rows(rows: Iterable[ScanRow], variant: TimingVariant) -> list[ScanRow]:
-    """Return rows with the highest buy rating of a variant first, ties by ticker."""
-    return sorted(
-        rows, key=lambda row: (-round(row.ratings[variant].buy, _SORT_DECIMALS), row.ticker)
-    )
+def sort_rows(rows: Iterable[ScanRow], order: ListOrder | TimingVariant) -> list[ScanRow]:
+    """Return rows with the highest rating first, ties by ticker.
+
+    Args:
+        rows: The rated stocks.
+        order: The rating that counts. Stocks without a chance of gain come after those with one,
+            sorted by the buy rating "all groups".
+    """
+
+    def key(row: ScanRow) -> tuple[bool, float, str]:
+        rating = _list_rating(row, order)
+        if rating is None:
+            return (
+                True,
+                -round(row.ratings[TimingVariant.ALL_GROUPS].buy, _SORT_DECIMALS),
+                row.ticker,
+            )
+        return False, -rating, row.ticker
+
+    return sorted(rows, key=key)
 
 
-def rating_ranks(rows: Iterable[ScanRow], variant: TimingVariant) -> dict[str, int]:
-    """Return the rank of every stock by the buy rating of a variant, 1 for the highest.
+def _list_rating(row: ScanRow, order: ListOrder | TimingVariant) -> float | None:
+    if order == ListOrder.CHANCE:
+        return None if row.chance is None else row.chance.value
+    return round(row.ratings[order].buy, _SORT_DECIMALS)
 
-    Equal ratings share the better rank: after two stocks on rank 1 comes rank 3.
+
+def rating_ranks(rows: Iterable[ScanRow], order: ListOrder | TimingVariant) -> dict[str, int]:
+    """Return the rank of every stock by a rating, 1 for the highest.
+
+    Equal ratings share the better rank: after two stocks on rank 1 comes rank 3. A stock without
+    a chance of gain has no rank by it.
     """
     ranks: dict[str, int] = {}
     rank, previous = 0, None
-    for position, row in enumerate(sort_rows(rows, variant), start=1):
-        rating = round(row.ratings[variant].buy, _SORT_DECIMALS)
+    for position, row in enumerate(sort_rows(rows, order), start=1):
+        rating = _list_rating(row, order)
+        if rating is None:
+            break
         if rating != previous:
             rank, previous = position, rating
         ranks[row.ticker] = rank

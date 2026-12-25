@@ -29,6 +29,61 @@ export const META: Meta = {
     { id: "best_entry", name: "Best entry", description: "The best." },
   ],
   default_variant: "all_groups",
+  list_ratings: [
+    {
+      id: "chance",
+      name: "Chance of gain",
+      description: "How likely the price is higher at the end.",
+    },
+    {
+      id: "best_entry",
+      name: "Good signs",
+      description: "How many good signs there are.",
+    },
+    {
+      id: "all_groups",
+      name: "All groups",
+      description: "Rewards broad agreement.",
+    },
+  ],
+  default_order: "chance",
+  chance: {
+    name: "Chance of gain",
+    description: "How likely the price is higher at the end.",
+    span: {
+      name: "Time span",
+      description: "Where the chance stands out most.",
+    },
+    no_span: { name: "None", description: "The chance does not stand out." },
+    base: {
+      name: "Normal chance",
+      description: "How often any stock closed higher.",
+    },
+    edge: "Above normal",
+    contributions: {
+      name: "What moves the chance",
+      description: "Points of each value.",
+    },
+    confirmed: "Confirmed",
+    not_confirmed: "Not confirmed",
+    spans: [
+      {
+        id: "medium",
+        name: "Medium",
+        description: "About a month.",
+        horizon: 20,
+      },
+    ],
+    features: [
+      {
+        id: "rsi",
+        name: "RSI",
+        description: "Recent movement.",
+        unit: "number",
+      },
+    ],
+    notes: ["The chance is a statistic of the past."],
+  },
   buy_rating: {
     name: "Buy rating",
     description: "Timing and quality.",

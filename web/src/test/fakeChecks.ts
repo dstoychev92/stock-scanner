@@ -105,6 +105,7 @@ export const CHECK: Check = {
         timing_only: false,
       },
     },
+    chance: null,
     signals: ["T1", "P1"],
     invalidation: { price: 1201.456, name: "20-day average" },
     quality: {

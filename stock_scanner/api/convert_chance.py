@@ -1,0 +1,289 @@
+"""Turns the chance of gain, its model and its check into their JSON shapes."""
+
+from datetime import date, datetime
+
+from stock_scanner.api.schemas import (
+    BaseBreakoutsOut,
+    ChanceBandOut,
+    ChanceCheckOut,
+    ChanceContributionOut,
+    ChanceFeatureInfo,
+    ChanceInfo,
+    ChanceJudgementOut,
+    ChanceOut,
+    ChanceReasonsOut,
+    ChanceResponse,
+    ChanceYearOut,
+    DescribedName,
+    FollowingReturnsOut,
+    GroupReturnsOut,
+    HorizonChanceOut,
+    StockChanceResponse,
+    TimeSpanInfo,
+    YearReturnsOut,
+)
+from stock_scanner.backtest.texts import PAST_NOTE
+from stock_scanner.chance.base_breakout import FollowingReturns, GroupReturns
+from stock_scanner.chance.check import HorizonCheck, Judgement
+from stock_scanner.chance.features import feature_registry
+from stock_scanner.chance.fit import ChanceModel, is_due, is_usable
+from stock_scanner.chance.horizons import TimeSpan, horizons_by_span
+from stock_scanner.chance.score import (
+    ChanceReasons,
+    StockChance,
+    chance_color,
+    chance_reasons,
+    chances_by_span,
+)
+from stock_scanner.chance.texts import (
+    BASE_BREAKOUT_TITLE,
+    BASE_NAME,
+    BASE_TEXT,
+    CHANCE_NOTES,
+    CONFIRMED_NAME,
+    CONTRIBUTIONS_NAME,
+    CONTRIBUTIONS_TEXT,
+    EDGE_NAME,
+    GROUP_NAMES,
+    NO_SPAN_NAME,
+    NO_SPAN_TEXT,
+    NOT_CONFIRMED_NAME,
+    SPAN_COLUMN_NAME,
+    SPAN_COLUMN_TEXT,
+    SPAN_NAMES,
+    base_breakout_text,
+    chance_text,
+    check_text,
+    failed_texts,
+    no_chance_text,
+    span_text,
+)
+from stock_scanner.config import Settings
+from stock_scanner.rating import CHANCE_NAME, CHANCE_TEXT
+
+
+def chance_info(settings: Settings) -> ChanceInfo:
+    """Return the names and fixed texts of the chance of gain."""
+    return ChanceInfo(
+        name=CHANCE_NAME,
+        description=CHANCE_TEXT,
+        span=DescribedName(name=SPAN_COLUMN_NAME, description=SPAN_COLUMN_TEXT),
+        no_span=DescribedName(name=NO_SPAN_NAME, description=NO_SPAN_TEXT),
+        base=DescribedName(name=BASE_NAME, description=BASE_TEXT),
+        edge=EDGE_NAME,
+        contributions=DescribedName(name=CONTRIBUTIONS_NAME, description=CONTRIBUTIONS_TEXT),
+        confirmed=CONFIRMED_NAME,
+        not_confirmed=NOT_CONFIRMED_NAME,
+        spans=[
+            TimeSpanInfo(
+                id=span,
+                name=SPAN_NAMES[span],
+                description=span_text(span, settings.chance),
+                horizon=horizon,
+            )
+            for span, horizon in horizons_by_span(settings.chance).items()
+        ],
+        features=[
+            ChanceFeatureInfo(
+                id=entry.id, name=entry.name, description=entry.description, unit=entry.unit
+            )
+            for entry in feature_registry(settings).values()
+        ],
+        notes=CHANCE_NOTES,
+    )
+
+
+def chance_out(chance: StockChance | None, settings: Settings) -> ChanceOut | None:
+    """Return the chance of gain of a stock with its colour; None without one."""
+    if chance is None:
+        return None
+    return ChanceOut(
+        value=chance.value,
+        color=chance_color(chance.value, settings.chance.color, settings.rating.color),
+        span=chance.span,
+        span_name=NO_SPAN_NAME if chance.span is None else SPAN_NAMES[chance.span],
+        horizon=chance.horizon,
+        horizons=[
+            HorizonChanceOut(
+                span=span,
+                horizon=entry.horizon,
+                chance=entry.chance,
+                base=entry.base,
+                edge=entry.edge,
+                confirmed=entry.confirmed,
+            )
+            for span, entry in chances_by_span(chance).items()
+        ],
+    )
+
+
+def stock_chance_response(
+    ticker: str,
+    scan_date: date,
+    chance: StockChance | None,
+    model: ChanceModel | None,
+    settings: Settings,
+) -> StockChanceResponse:
+    """Return what the chance of a stock is made of, or why it has none.
+
+    Args:
+        ticker: The stock.
+        scan_date: The date of the scan.
+        chance: Its chance in that scan.
+        model: The model that the chance comes from; the newest one if there is no chance.
+        settings: Application settings.
+    """
+    if chance is None or model is None:
+        preset = settings.universe.preset if model is None else model.preset
+        empty = no_chance_text(model, preset, settings)
+        return StockChanceResponse(
+            ticker=ticker, scan_date=scan_date, chance=None, empty=empty, reasons=[]
+        )
+    reasons = {entry.horizon: entry for entry in chance_reasons(model, chance)}
+    return StockChanceResponse(
+        ticker=ticker,
+        scan_date=scan_date,
+        chance=chance_out(chance, settings),
+        empty=None,
+        reasons=[
+            _reasons(
+                span,
+                reasons[entry.horizon],
+                chance_text(span, entry),
+                check_text(model.check(entry.horizon), settings.chance),
+            )
+            for span, entry in chances_by_span(chance).items()
+        ],
+    )
+
+
+def _reasons(span: TimeSpan, reasons: ChanceReasons, text: str, check: str) -> ChanceReasonsOut:
+    return ChanceReasonsOut(
+        span=span,
+        horizon=reasons.horizon,
+        sentence=text,
+        check=check,
+        start=reasons.start,
+        contributions=[
+            ChanceContributionOut(
+                feature=entry.feature,
+                value=entry.value,
+                lower=entry.lower,
+                upper=entry.upper,
+                points=entry.points,
+            )
+            for entry in reasons.contributions
+        ],
+    )
+
+
+def chance_response(model: ChanceModel, settings: Settings, moment: datetime) -> ChanceResponse:
+    """Return the model in use and its check on later years.
+
+    Args:
+        model: The newest stored model.
+        settings: Application settings.
+        moment: The current time.
+    """
+    return ChanceResponse(
+        fitted_at=model.fitted_at,
+        as_of=model.as_of,
+        first_date=model.first_date,
+        preset=model.preset,
+        in_use=is_usable(model, model.preset, settings),
+        refit_due=is_due(model, model.preset, settings, moment),
+        notes=CHANCE_NOTES,
+        horizons=[
+            _check(span, check, model, settings)
+            for span, check in zip(TimeSpan, model.checks, strict=True)
+        ],
+        base_breakouts=BaseBreakoutsOut(
+            title=BASE_BREAKOUT_TITLE,
+            description=base_breakout_text(settings),
+            note=PAST_NOTE,
+            groups=[_group(entry) for entry in model.base_breakouts],
+        ),
+    )
+
+
+def _check(
+    span: TimeSpan, check: HorizonCheck, model: ChanceModel, settings: Settings
+) -> ChanceCheckOut:
+    card = model.scorecard(check.horizon)
+    return ChanceCheckOut(
+        span=span,
+        name=SPAN_NAMES[span],
+        horizon=check.horizon,
+        confirmed=check.confirmed,
+        sentence=check_text(check, settings.chance),
+        failed=failed_texts(check, settings.chance),
+        base=card.base,
+        fitted_cases=card.cases,
+        separate_periods=check.separate_periods,
+        skilled_years=check.skilled_years,
+        separated_years=check.separated_years,
+        pooled=None if check.pooled is None else _judgement(check.pooled),
+        years=[
+            ChanceYearOut(
+                year=entry.year,
+                training_cases=entry.training_cases,
+                reference=entry.reference,
+                judgement=_judgement(entry.judgement),
+            )
+            for entry in check.years
+        ],
+        bands=[
+            ChanceBandOut(
+                lower=band.lower,
+                upper=band.upper,
+                cases=band.cases,
+                mean_chance=band.mean_chance,
+                gain_share=band.gain_share,
+            )
+            for band in check.bands
+        ],
+    )
+
+
+def _judgement(judgement: Judgement) -> ChanceJudgementOut:
+    low, middle, high = judgement.spread
+    return ChanceJudgementOut(
+        cases=judgement.cases,
+        stocks=judgement.stocks,
+        sessions=judgement.sessions,
+        gain_share=judgement.gain_share,
+        brier=judgement.brier,
+        reference_brier=judgement.reference_brier,
+        skill=judgement.skill,
+        auc=judgement.auc,
+        top_share=judgement.top_share,
+        bottom_share=judgement.bottom_share,
+        lowest_chance=low,
+        middle_chance=middle,
+        highest_chance=high,
+    )
+
+
+def _group(entry: GroupReturns) -> GroupReturnsOut:
+    return GroupReturnsOut(
+        group=entry.group,
+        name=GROUP_NAMES[entry.group],
+        horizon=entry.horizon,
+        total=_following(entry.total),
+        years=[
+            YearReturnsOut(year=year, returns=_following(returns))
+            for year, returns in entry.years.items()
+        ],
+    )
+
+
+def _following(returns: FollowingReturns) -> FollowingReturnsOut:
+    return FollowingReturnsOut(
+        cases=returns.cases,
+        stocks=returns.stocks,
+        sessions=returns.sessions,
+        gain_share=returns.gain_share,
+        mean_return=returns.mean_return,
+        median_return=returns.median_return,
+        enough_cases=returns.enough_cases,
+    )

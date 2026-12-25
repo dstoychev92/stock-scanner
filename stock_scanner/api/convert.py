@@ -5,6 +5,7 @@ from dataclasses import asdict
 from datetime import date
 
 from stock_scanner.about import DISCLAIMER
+from stock_scanner.api.convert_chance import chance_info, chance_out
 from stock_scanner.api.schemas import (
     AdjustedRatingOut,
     AdjustedRatingsOut,
@@ -37,6 +38,7 @@ from stock_scanner.api.schemas import (
     InvalidationInfo,
     InvalidationLevelOut,
     LevelsOut,
+    ListRatingInfo,
     LogSourceOut,
     MarketOut,
     MeasureInfo,
@@ -162,13 +164,16 @@ from stock_scanner.market_conditions import COMPONENT_NAMES, MarketDay, figure_d
 from stock_scanner.numeric import plain_value
 from stock_scanner.quality import DatedQuality
 from stock_scanner.rating import (
+    DEFAULT_ORDER,
     DEFAULT_VARIANT,
     ENTRY,
     ENTRY_GROUPS,
     ENTRY_NAME,
+    LIST_RATINGS,
     QUALITY,
     TIMING,
     VARIANTS,
+    ListOrder,
     TimingVariant,
     buy_weights,
     rating_color,
@@ -213,6 +218,11 @@ def meta_response(settings: Settings) -> MetaResponse:
         disclaimer=DISCLAIMER,
         variants=[VariantInfo(id=variant, **asdict(info)) for variant, info in VARIANTS.items()],
         default_variant=DEFAULT_VARIANT,
+        list_ratings=[
+            ListRatingInfo(id=order, **asdict(info)) for order, info in LIST_RATINGS.items()
+        ],
+        default_order=DEFAULT_ORDER,
+        chance=chance_info(settings),
         buy_rating=_buy_rating_info(settings),
         quality=DescribedName(name=QUALITY_NAME, description=QUALITY_TEXT),
         company_figures=[CompanyFigureInfo(**asdict(figure)) for figure in FIGURES.values()],
@@ -306,7 +316,7 @@ def scan_response(
         explanations: The state of the newest assessments for its date, by ticker.
         settings: Application settings.
     """
-    ranks = {str(variant): rating_ranks(scan.rows, variant) for variant in TimingVariant}
+    ranks = {str(order): rating_ranks(scan.rows, order) for order in ListOrder}
     return ScanResponse(
         scan_date=scan.scan_date,
         created_at=scan.created_at,
@@ -366,6 +376,8 @@ def _row(
         sector=row.sector,
         close=row.close,
         ratings=RatingsOut(**ratings),
+        chance=chance_out(row.chance, settings),
+        chance_rank=ranks[ListOrder.CHANCE].get(row.ticker),
         group_scores=row.group_scores,
         signals=row.signals,
         details=row.details,

@@ -134,7 +134,7 @@ def test_a_database_of_version_8_keeps_its_rows(path: Path) -> None:
         store.add_entries([log_entry()])
         assert store.latest_scan_date(LogSource.DAILY_RUN) == date(2024, 6, 14)
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 11
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 12
         assert connection.execute("SELECT ticker FROM company_fetch_failures").fetchall() == [
             ("AAA",)
         ]
@@ -179,7 +179,7 @@ def test_a_database_of_version_9_keeps_its_log(path: Path) -> None:
         assert (entry.source, entry.close, entry.check) == (LogSource.DAILY_RUN, 10.0, None)
     with closing(sqlite3.connect(path)) as connection:
         row = connection.execute("SELECT * FROM history_log").fetchone()
-        assert row == (*before, None, None)
+        assert row == (*before, *[None] * 6)
         assert connection.execute("SELECT COUNT(*) FROM checks").fetchone() == (0,)
         with pytest.raises(sqlite3.IntegrityError, match="append-only"):
             connection.execute("UPDATE history_log SET check_parts = 'x'")
