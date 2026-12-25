@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 
+import numpy as np
 import pandas as pd
 
 from stock_scanner.explain.schema import Direction
@@ -69,6 +70,16 @@ class Outcome:
     filled_at: datetime
 
 
+def close_return(start: float | np.ndarray, end: float | np.ndarray) -> float | np.ndarray:
+    """Return the return between two adjusted closes, or two arrays of them, in percent."""
+    return 100 * relative_change(start, end)
+
+
+def is_gain(return_percent: float | np.ndarray) -> bool | np.ndarray:
+    """Return whether a return is a gain. One of exactly zero is none, an unknown one neither."""
+    return without_rounding_errors(return_percent) > 0
+
+
 def find_outcome(
     due: DueOutcome, closes: pd.Series, moment: datetime, *, give_up: bool
 ) -> Outcome | None:
@@ -82,7 +93,7 @@ def find_outcome(
     """
     start, end = (closes.get(pd.Timestamp(day)) for day in (due.scan_date, due.target_date))
     if start is not None and end is not None:
-        change = 100 * relative_change(float(start), float(end))
+        change = close_return(float(start), float(end))
         return _outcome(due, OutcomeState.KNOWN, moment, (float(start), float(end), change), None)
     if not give_up:
         return None
@@ -100,8 +111,7 @@ def direction_came_true(direction: Direction, return_percent: float) -> bool:
 
     A return of exactly zero is neither above nor below, so no direction came true.
     """
-    change = float(without_rounding_errors(return_percent))
-    return change > 0 if direction == Direction.ABOVE else change < 0
+    return bool(is_gain(return_percent if direction == Direction.ABOVE else -return_percent))
 
 
 def _outcome(

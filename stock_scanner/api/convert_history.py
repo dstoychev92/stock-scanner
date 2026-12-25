@@ -4,14 +4,17 @@ from collections.abc import Sequence
 from dataclasses import asdict
 
 from stock_scanner.api.convert import log_source_response, outlook_response
+from stock_scanner.api.convert_figures import (
+    counts_response,
+    figures_response,
+    missing_response,
+)
 from stock_scanner.api.schemas import (
     AdjustmentGroupOut,
     AdjustmentRecordOut,
     BaseRateRecordOut,
-    CalibrationBandOut,
     DescribedName,
     FigureTextOut,
-    ForecastFiguresOut,
     HistoryEntryOut,
     HorizonInfo,
     HorizonOutcomeOut,
@@ -19,11 +22,9 @@ from stock_scanner.api.schemas import (
     LoggedOutlooksResponse,
     LoggedRatingOut,
     LoggedRatingsOut,
-    MissingFiguresOut,
     ModelRecordOut,
     NotCountedOut,
     OutlookComparisonOut,
-    OutlookCountsOut,
     RatingCorrelationOut,
     StockHistoryResponse,
     TrackRecordResponse,
@@ -43,8 +44,6 @@ from stock_scanner.history.texts import (
 )
 from stock_scanner.history.timeline import HorizonOutcome, PastAssessment
 from stock_scanner.rating import rating_color
-from stock_scanner.track_record.cases import OutlookCounts
-from stock_scanner.track_record.figures import ForecastFigures
 from stock_scanner.track_record.outlooks import LoggedOutlook, NotCounted
 from stock_scanner.track_record.record import AdjustmentRecord, ModelRecord, TrackRecord
 from stock_scanner.track_record.texts import (
@@ -71,12 +70,10 @@ from stock_scanner.track_record.texts import (
     STATUS_NAME,
     STATUS_TEXT,
     TRACK_RECORD_NOTES,
-    band_name,
     few_cases_text,
     horizon_name,
     late_count_text,
     late_text,
-    missing_figures,
     model_name,
     not_counted_texts,
     past_outlook_text,
@@ -100,15 +97,15 @@ def track_record_response(record: TrackRecord, settings: Settings) -> TrackRecor
         ],
         texts=_texts(record),
         notes=TRACK_RECORD_NOTES,
-        outlook_counts=[_counts(counts) for counts in record.outlook_counts],
-        base_rate_counts=[_counts(counts) for counts in record.base_rate_counts],
+        outlook_counts=[counts_response(counts) for counts in record.outlook_counts],
+        base_rate_counts=[counts_response(counts) for counts in record.base_rate_counts],
         late=f"{late_count_text(late)}. {late_text(settings)}" if late else None,
         models=[_model(model, settings) for model in (record.all_models, *record.models)],
         base_rate_alone=[
             BaseRateRecordOut(
                 horizon=entry.horizon,
-                figures=_figures(entry.figures),
-                missing=_missing(counts, "base rates", settings),
+                figures=figures_response(entry.figures),
+                missing=missing_response(counts, "base rates", settings),
             )
             for entry, counts in zip(record.base_rate_alone, record.base_rate_counts, strict=True)
         ],
@@ -135,28 +132,6 @@ def _texts(record: TrackRecord) -> TrackRecordTexts:
     )
 
 
-def _counts(counts: OutlookCounts) -> OutlookCountsOut:
-    values = asdict(counts)
-    del values["late"]
-    return OutlookCountsOut(**values)
-
-
-def _missing(counts: OutlookCounts, what: str, settings: Settings) -> MissingFiguresOut | None:
-    missing = missing_figures(counts, what, settings.backtest.horizons)
-    return None if missing is None else MissingFiguresOut(**asdict(missing))
-
-
-def _figures(figures: ForecastFigures) -> ForecastFiguresOut:
-    return ForecastFiguresOut(
-        cases=figures.cases,
-        true_share=figures.true_share,
-        mean_probability=figures.mean_probability,
-        brier_score=figures.brier_score,
-        enough_cases=figures.enough_cases,
-        bands=[CalibrationBandOut(name=band_name(band), **asdict(band)) for band in figures.bands],
-    )
-
-
 def _model(record: ModelRecord, settings: Settings) -> ModelRecordOut:
     name = model_name(record.model, settings)
     owner = "AI models" if record.model is None else name
@@ -166,9 +141,9 @@ def _model(record: ModelRecord, settings: Settings) -> ModelRecordOut:
         comparisons=[
             OutlookComparisonOut(
                 horizon=entry.horizon,
-                model=_figures(entry.model),
-                base_rate=_figures(entry.base_rate),
-                missing=_missing(counts, f"outlooks of {owner}", settings),
+                model=figures_response(entry.model),
+                base_rate=figures_response(entry.base_rate),
+                missing=missing_response(counts, f"outlooks of {owner}", settings),
             )
             for entry, counts in zip(record.comparisons, record.counts, strict=True)
         ],
@@ -190,7 +165,7 @@ def _adjustment(record: AdjustmentRecord, settings: Settings) -> AdjustmentRecor
         ],
         correlations=[RatingCorrelationOut(**asdict(entry)) for entry in record.correlations],
         correlation_text=CORRELATION_TEXT,
-        missing=_missing(record.counts, "news adjustments by AI models", settings),
+        missing=missing_response(record.counts, "news adjustments by AI models", settings),
     )
 
 

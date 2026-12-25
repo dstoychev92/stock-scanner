@@ -289,6 +289,50 @@ split_date = 2023-01-01
 long_horizon = 60            # the result must hold at this horizon too; one of the above
 walk_forward_first_year = 5  # the first year that is judged, counted from the first year of data
 
+# The chance of gain: how likely the close some sessions later is above today's close, estimated
+# by one scorecard per horizon that is fitted on past stock-days. All of this was fixed before
+# the results on later years were seen. Do not tune it on them: the check would mean nothing.
+[chance]
+horizons = [5, 20, 60, 252]  # sessions; exactly four: short, medium, long and very long
+# Per horizon: only every so many sessions become cases to fit on, because the windows of
+# neighbouring days overlap. No multiple of 5, so that not always the same weekday counts.
+case_steps = [4, 6, 11, 21]
+ranges = 5                   # ranges with equally many cases that a value is cut into
+# How strongly weights are held back towards zero (ridge penalty). The windows of a horizon that do
+# not overlap, times "independent_stocks", are taken as the real number of cases; the more, the
+# less a weight is held back. "typical_effect" is the size of weight expected beforehand, in
+# log-odds: 0.05 changes a chance of 50% by 1.25 points.
+typical_effect = 0.05
+independent_stocks = 20      # stocks move together: a day with 1,300 counts like this many
+min_training_sessions = 400  # sessions with cases that a fit needs
+refit_days = 30              # a stored model at least this old is fitted again by the next run
+min_edge_points = 1.0        # points above normal from which a horizon is a stock's time span
+
+[chance.features]            # the other periods are those of [signals]
+return_sessions = [5, 20, 60, 120, 250]
+volatility_sessions = 20
+base_sessions = 120          # the base: this many sessions before the day
+long_range_sessions = 504    # two years; for a younger stock all its bars
+
+# Fitted before each year on what was known by then, judged on that year. A horizon is confirmed
+# if the chances had a smaller error (Brier score) than always stating the usual share of gains,
+# over all years together and in at least this share of them, and if in at least this share of
+# them the highest chances came true more often than the lowest. A model that only knows good and
+# bad times passes that, so the stocks of one day must be ranked better than by drawing lots too:
+# the area under the ROC curve within a day, 0.5 for drawing lots, must on average be higher by
+# more than "min_within_day_auc_margin", and above 0.5 in at least the same share of the years.
+[chance.check]
+min_good_years = 0.66
+min_within_day_auc_margin = 0.01
+tail_share = 0.1             # the highest and the lowest chances: this share of the cases each
+band_width = 5               # points of stated chance per band; must divide 100
+
+# "Breakout from a long low base", a description of the past outside the model: B1 is active, no
+# close of the base was above the breakout level, and the mean close of the base was at most
+# here in the long range (0 its lowest close, 1 its highest).
+[chance.base_breakout]
+max_base_position = 0.5
+
 # The written explanations of the top stocks; how many is [company.enrich] top. "sample" is
 # a stand-in written by code without any AI model, "off" writes nothing. "anthropic" calls
 # the Claude API, which costs money; it needs ANTHROPIC_API_KEY in the file .env.
@@ -369,6 +413,7 @@ thin_history_rows = 250      # "prices status" reports tickers with fewer bars
 scan_top = 20                # stocks listed by "scan run" and "scan show"
 company_progress_step = 25   # "company update" prints a line after this many stocks
 company_news = 5             # headlines per stock in "company show"
+chance_reasons = 5           # what moves a chance most, per time span in "chance show --tickers"
 
 [app]                        # the local web app
 host = "127.0.0.1"           # this computer only: the app has no login

@@ -5,6 +5,7 @@ from dataclasses import asdict
 from datetime import date
 
 from stock_scanner.about import DISCLAIMER
+from stock_scanner.api.convert_chance import chance_info
 from stock_scanner.api.schemas import (
     AdjustedRatingOut,
     AdjustedRatingsOut,
@@ -213,6 +214,7 @@ def meta_response(settings: Settings) -> MetaResponse:
         disclaimer=DISCLAIMER,
         variants=[VariantInfo(id=variant, **asdict(info)) for variant, info in VARIANTS.items()],
         default_variant=DEFAULT_VARIANT,
+        chance=chance_info(settings),
         buy_rating=_buy_rating_info(settings),
         quality=DescribedName(name=QUALITY_NAME, description=QUALITY_TEXT),
         company_figures=[CompanyFigureInfo(**asdict(figure)) for figure in FIGURES.values()],

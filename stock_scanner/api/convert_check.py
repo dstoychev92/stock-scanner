@@ -1,6 +1,7 @@
 """Turns a check on demand into its JSON shape."""
 
 from stock_scanner.api.convert import level_response, source_response, written_explanation
+from stock_scanner.api.convert_chance import chance_out
 from stock_scanner.api.schemas import (
     CheckedStockOut,
     CheckNewsOut,
@@ -29,7 +30,7 @@ from stock_scanner.check.texts import (
     not_stored_text,
     volume_name,
 )
-from stock_scanner.config import RatingColorSettings, Settings
+from stock_scanner.config import Settings
 from stock_scanner.explain.sample import without_markers
 from stock_scanner.explain.selection import SAMPLE_PROVIDER
 from stock_scanner.rating import rating_color
@@ -71,13 +72,14 @@ def check_response(result: CheckResult, settings: Settings) -> CheckResponse:
         following_name=following_name(check.reaction_sessions),
         volume_name=volume_name(check.volume_sessions),
         reactions=[_reaction(reaction) for reaction in check.reactions],
-        rated=None if check.rated is None else _rated(check.rated, settings.rating.color),
+        rated=None if check.rated is None else _rated(check.rated, settings),
         not_rated=check.not_rated_because,
         written=_written(result, settings),
     )
 
 
-def _rated(stock: CheckedStock, colors: RatingColorSettings) -> CheckedStockOut:
+def _rated(stock: CheckedStock, settings: Settings) -> CheckedStockOut:
+    colors = settings.rating.color
     ratings = {
         variant: CheckRatingOut(**rating.model_dump(), color=rating_color(rating.buy, colors))
         for variant, rating in stock.ratings.items()
@@ -85,6 +87,7 @@ def _rated(stock: CheckedStock, colors: RatingColorSettings) -> CheckedStockOut:
     level = stock.invalidation
     return CheckedStockOut(
         ratings=CheckRatingsOut(**ratings),
+        chance=chance_out(stock.chance),
         signals=stock.signals,
         invalidation=None if level is None else level_response(level.price, level.name),
         quality=None

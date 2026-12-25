@@ -20,8 +20,8 @@ from stock_scanner.indicators import (
     completed_weekly_average,
     crossed_above,
     occurred_within,
-    simple_moving_average,
     up_down_volume,
+    usual_volume,
     values_at,
     weekly_average_to_date,
 )
@@ -74,7 +74,7 @@ def breakout(
 
     Without any trading in the previous sessions no volume counts as high.
     """
-    usual = simple_moving_average(volume.shift(1), settings.volume_sessions)
+    usual = usual_volume(volume, settings.volume_sessions)
     high_volume = (volume >= settings.volume_factor * usual) & (usual > 0)
     return (close > level) & high_volume
 

@@ -3,7 +3,8 @@
 Unlike the price cache, this file cannot be rebuilt by downloading again. `AppStore` holds
 the scans and backtests; in the same file, the company data belongs to `CompanyStore`, the
 company profiles to `ProfileStore`, the written explanations to `ExplanationStore`, the checks on
-demand to `CheckStore` and the history log to `HistoryStore`.
+demand to `CheckStore`, the history log to `HistoryStore` and the models of the chance of gain to
+`ChanceStore`.
 """
 
 import json
@@ -16,6 +17,8 @@ from typing import Any
 from stock_scanner.backtest.result import BacktestDefinition, BacktestResult, Regime, Statistic
 from stock_scanner.backtest.stats import Summary
 from stock_scanner.backtest.subjects import Subject, SubjectKind
+from stock_scanner.chance.horizons import TimeSpan
+from stock_scanner.chance.score import HorizonChance, StockChance
 from stock_scanner.company.figures import FigureScope, ReportingPeriods
 from stock_scanner.market_conditions import MarketDay
 from stock_scanner.quality import CompanyQuality, DatedQuality, FigureScore
@@ -379,6 +382,34 @@ CREATE TABLE company_profile_failures (
 
 CREATE INDEX company_profile_failures_by_ticker ON company_profile_failures (ticker, failed_at);
 """,
+    # The chance of gain: the fitted models (`ChanceStore`), what a scan says with one, and what
+    # the history log keeps of it. Rows stored before this step have none.
+    """
+CREATE TABLE chance_models (
+    id INTEGER PRIMARY KEY,
+    fitted_at TEXT NOT NULL,
+    as_of TEXT NOT NULL,
+    preset TEXT NOT NULL,
+    version TEXT NOT NULL,
+    document TEXT NOT NULL
+);
+
+CREATE TRIGGER chance_models_no_update BEFORE UPDATE ON chance_models
+BEGIN SELECT RAISE(ABORT, 'the models are append-only'); END;
+
+CREATE TRIGGER chance_models_no_delete BEFORE DELETE ON chance_models
+BEGIN SELECT RAISE(ABORT, 'the models are append-only'); END;
+
+CREATE TRIGGER chance_models_no_replace BEFORE INSERT ON chance_models
+WHEN EXISTS (SELECT 1 FROM chance_models WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'the models are append-only'); END;
+
+ALTER TABLE scan_results ADD COLUMN chance TEXT;
+
+ALTER TABLE history_log ADD COLUMN chance_model_id INTEGER REFERENCES chance_models (id);
+ALTER TABLE history_log ADD COLUMN chance_span TEXT;
+ALTER TABLE history_log ADD COLUMN chance_horizons TEXT;
+""",
 ]
 
 
@@ -471,13 +502,23 @@ class AppStore:
         ).fetchone()
         return None if row is None else bool(row["eligible"])
 
-    def latest_scan(self) -> ScanResult | None:
-        """Return the scan that was added last; None if there is none."""
-        return self._load(self.find_run())
+    def stock_chance(self, run_id: int, ticker: str) -> StockChance | None:
+        """Return the chance of gain of a stock in a run; None if it has none."""
+        row = self._connection.execute(
+            "SELECT chance FROM scan_results WHERE run_id = ? AND ticker = ?", (run_id, ticker)
+        ).fetchone()
+        return None if row is None or row["chance"] is None else _to_chance(json.loads(row[0]))
 
-    def scan_for_date(self, scan_date: date) -> ScanResult | None:
-        """Return the newest scan of a date; None if there is none."""
-        return self._load(self.find_run(scan_date))
+    def latest_scan(self, *, with_chances: bool = True) -> ScanResult | None:
+        """Return the scan that was added last; None if there is none.
+
+        Without the chances of gain, which only `stock_chance` and the log need, it loads faster.
+        """
+        return self._load(self.find_run(), with_chances=with_chances)
+
+    def scan_for_date(self, scan_date: date, *, with_chances: bool = True) -> ScanResult | None:
+        """Return the newest scan of a date, like `latest_scan`; None if there is none."""
+        return self._load(self.find_run(scan_date), with_chances=with_chances)
 
     def save_backtest(self, result: BacktestResult) -> int:
         """Add a backtest as a new run, also if its date has one. Returns the run id."""
@@ -559,7 +600,7 @@ class AppStore:
             statistics=[_to_statistic(row) for row in rows],
         )
 
-    def _load(self, run: ScanRun | None) -> ScanResult | None:
+    def _load(self, run: ScanRun | None, *, with_chances: bool) -> ScanResult | None:
         """Return a run with its stocks."""
         if run is None:
             return None
@@ -574,7 +615,11 @@ class AppStore:
             counts=run.counts,
             market=run.market,
             change_sessions=run.change_sessions,
-            rows=[_to_scan_row(stock) for stock in stocks if stock["eligible"]],
+            rows=[
+                _to_scan_row(stock, with_chance=with_chances)
+                for stock in stocks
+                if stock["eligible"]
+            ],
             excluded=[_to_excluded(stock) for stock in stocks if not stock["eligible"]],
         )
 
@@ -604,6 +649,7 @@ def _row_columns(row: ScanRow) -> dict[str, object]:
         "quality": None if row.quality is None else _to_json(asdict(row.quality)),
         "timing_only_reason": row.timing_only_reason,
         "earnings": None if row.earnings is None else _to_json(asdict(row.earnings)),
+        "chance": None if row.chance is None else _to_json(asdict(row.chance)),
     }
 
 
@@ -659,7 +705,7 @@ def _to_run(row: sqlite3.Row) -> ScanRun:
     )
 
 
-def _to_scan_row(row: sqlite3.Row) -> ScanRow:
+def _to_scan_row(row: sqlite3.Row, *, with_chance: bool) -> ScanRow:
     return ScanRow(
         ticker=row["ticker"],
         name=row["name"],
@@ -672,6 +718,7 @@ def _to_scan_row(row: sqlite3.Row) -> ScanRow:
         quality=None if row["quality"] is None else _to_quality(json.loads(row["quality"])),
         timing_only_reason=row["timing_only_reason"],
         earnings=None if row["earnings"] is None else _to_earnings(json.loads(row["earnings"])),
+        chance=_to_chance(json.loads(row["chance"])) if with_chance and row["chance"] else None,
     )
 
 
@@ -690,6 +737,17 @@ def _to_quality(document: dict[str, Any]) -> DatedQuality:
 
 def _to_earnings(document: dict[str, Any]) -> NextEarnings:
     return NextEarnings(**{**document, "date": _to_day(document["date"])})
+
+
+def _to_chance(document: dict[str, Any]) -> StockChance:
+    span = document["span"]
+    return StockChance(
+        **{
+            **document,
+            "span": None if span is None else TimeSpan(span),
+            "horizons": tuple(HorizonChance(**entry) for entry in document["horizons"]),
+        }
+    )
 
 
 def _to_day(text: str | None) -> date | None:

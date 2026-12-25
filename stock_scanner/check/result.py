@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
 
+from stock_scanner.chance.score import StockChance
 from stock_scanner.check.reaction import Reaction
 from stock_scanner.explain.explanation import Explanation, NewsSource, Record
 from stock_scanner.invalidation import InvalidationSource
@@ -99,6 +100,8 @@ class CheckedStock(Record):
         earnings: Date of the next report; None if none is known.
         earnings_sessions: Sessions to it from the as-of date.
         earnings_soon: The flag `EARN`.
+        chance: The chance of gain; None if there is no model, and in checks stored before it
+            existed.
     """
 
     ratings: dict[str, CheckedRating]
@@ -111,6 +114,7 @@ class CheckedStock(Record):
     earnings: date | None
     earnings_sessions: int | None
     earnings_soon: bool
+    chance: StockChance | None = None
 
 
 class StockCheck(Record):

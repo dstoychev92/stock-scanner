@@ -9,9 +9,10 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 
 from stock_scanner.about import app_version
-from stock_scanner.api import convert, convert_check, convert_history
+from stock_scanner.api import convert, convert_chance, convert_check, convert_history
 from stock_scanner.api.schemas import (
     BacktestResponse,
+    ChanceResponse,
     ChartResponse,
     CheckRequest,
     CheckResponse,
@@ -27,6 +28,7 @@ from stock_scanner.api.schemas import (
     ScanRunOut,
     ScanRunRequest,
     ScanStatusResponse,
+    StockChanceResponse,
     StockHistoryResponse,
     StoredCheckResponse,
     TrackRecordResponse,
@@ -36,6 +38,7 @@ from stock_scanner.assessment import (
     can_be_written,
     newest_assessment,
 )
+from stock_scanner.chance.texts import NO_MODEL_TEXT
 from stock_scanner.charts import price_chart
 from stock_scanner.check.run import (
     CheckError,
@@ -51,10 +54,11 @@ from stock_scanner.history.entry import Track
 from stock_scanner.history.timeline import stock_history
 from stock_scanner.jobs import JobRunningError, PipelineJob
 from stock_scanner.market_calendar import MarketCalendar
-from stock_scanner.pipeline import company_key_problem
+from stock_scanner.pipeline import company_key_problem, score_chances
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.scan import ScanResult
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.chance_store import ChanceStore
 from stock_scanner.storage.check_store import CheckStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
@@ -113,7 +117,7 @@ def api_router(
     def latest_scan() -> ScanResponse:
         """Return the scan that was stored last."""
         with closing(AppStore(settings.storage.app_db)) as store:
-            scan = store.latest_scan()
+            scan = store.latest_scan(with_chances=False)
         if scan is None:
             raise HTTPException(404, _NO_SCAN)
         return scan_response(scan)
@@ -122,7 +126,7 @@ def api_router(
     def scan_by_date(scan_date: date) -> ScanResponse:
         """Return the newest scan of a date."""
         with closing(AppStore(settings.storage.app_db)) as store:
-            scan = store.scan_for_date(scan_date)
+            scan = store.scan_for_date(scan_date, with_chances=False)
         if scan is None:
             raise HTTPException(404, _no_scan_of(scan_date))
         return scan_response(scan)
@@ -142,6 +146,17 @@ def api_router(
         if result is None:
             raise HTTPException(404, "No backtest is stored yet.")
         return convert.backtest_response(result, settings)
+
+    @router.get("/chance", responses=_NOT_FOUND)
+    def chance_model() -> ChanceResponse:
+        """Return the newest model of the chance of gain and its check on later years."""
+        with closing(ChanceStore(settings.storage.app_db)) as store:
+            model = store.newest()
+            if model is None:
+                raise HTTPException(404, NO_MODEL_TEXT)
+            fits = store.models(model.preset)
+        scoring = score_chances(settings)
+        return convert_chance.chance_response(model, fits, scoring, settings, utc_now())
 
     @router.post("/scan/run", status_code=202, responses={409: {"model": ErrorResponse}})
     def run_scan(request: ScanRunRequest) -> ScanStatusResponse:
@@ -220,6 +235,21 @@ def api_router(
             settings,
             can_write=can_be_written(settings, is_rated=is_rated),
         )
+
+    @router.get("/stocks/{ticker}/chance", responses=_NOT_FOUND)
+    def stock_chance(ticker: str, scan_date: date | None = None) -> StockChanceResponse:
+        """Return what the chance of gain of a stock is made of, by default in the latest scan."""
+        name = canonical_ticker(ticker)
+        with closing(AppStore(settings.storage.app_db)) as scans:
+            run = scans.find_run(scan_date)
+            if run is None:
+                raise HTTPException(404, _no_scan_of(scan_date) if scan_date else _NO_SCAN)
+            if not scans.is_rated(run.id, name):
+                raise HTTPException(404, f"{name} is not rated in the scan of {run.scan_date}.")
+            chance = scans.stock_chance(run.id, name)
+        with closing(ChanceStore(settings.storage.app_db)) as models:
+            model = models.newest(run.preset) if chance is None else models.model(chance.model_id)
+        return convert_chance.stock_chance_response(name, run.scan_date, chance, model, settings)
 
     @router.get("/stocks/{ticker}/check")
     def newest_check(ticker: str) -> StoredCheckResponse:

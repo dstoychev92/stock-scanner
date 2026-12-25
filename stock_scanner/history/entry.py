@@ -8,6 +8,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 
+from stock_scanner.chance.horizons import TimeSpan
+from stock_scanner.chance.score import HorizonChance
 from stock_scanner.check.reaction import Reaction
 from stock_scanner.check.result import CheckParts
 from stock_scanner.explain.base_rate import BaseRate
@@ -46,6 +48,21 @@ class LoggedRating:
     timing: float
     base: float
     final: float
+
+
+@dataclass(frozen=True)
+class LoggedChance:
+    """The chance of gain as it was stated.
+
+    Attributes:
+        model_id: Id of the stored model.
+        span: Its time span; None if the chance stood out at no horizon.
+        horizons: The chances at every horizon.
+    """
+
+    model_id: int
+    span: TimeSpan | None
+    horizons: tuple[HorizonChance, ...]
 
 
 @dataclass(frozen=True)
@@ -138,6 +155,7 @@ class LogEntry:
         headlines: The news items that were there for the explanation, newest first.
         explanation: The explanation; None if there was none for this assessment.
         check: The further parts of a check on demand; None for any other source.
+        chance: The chance of gain; None without one, and in entries made before it existed.
         id: Its number in the store; None before it is stored. It is not compared.
     """
 
@@ -162,6 +180,7 @@ class LogEntry:
     headlines: tuple[Headline, ...]
     explanation: LoggedExplanation | None
     check: LoggedCheck | None = None
+    chance: LoggedChance | None = None
     id: int | None = field(default=None, compare=False)
 
     @property

@@ -13,6 +13,7 @@ from datetime import UTC, date, datetime
 import pandas as pd
 
 from stock_scanner.analysis import PriceAnalysis, UniverseAnalysis
+from stock_scanner.chance.score import StockChance
 from stock_scanner.config import RatingSettings, Settings, UniverseFilterSettings
 from stock_scanner.eligibility import FILTER_TEXTS, failed_filters
 from stock_scanner.market_conditions import MarketDay, market_day
@@ -103,6 +104,8 @@ class ScanRow:
         earnings: The next earnings report; None in scans stored before it was recorded.
         timing_only_reason: Why there is no quality rating, as a sentence; None if there is
             one, and in scans stored before it was recorded.
+        chance: The chance of gain, which is evidence and no rating; None if there was no model,
+            and in scans stored before it was recorded.
     """
 
     ticker: str
@@ -116,6 +119,7 @@ class ScanRow:
     quality: DatedQuality | None = None
     earnings: NextEarnings | None = None
     timing_only_reason: str | None = None
+    chance: StockChance | None = None
 
     @property
     def timing_only(self) -> bool:
@@ -297,6 +301,16 @@ def rate_scan(
         for row in scan.rows
     ]
     return replace(scan, created_at=moment, rows=sort_rows(rows, DEFAULT_VARIANT))
+
+
+def with_chances(scan: ScanResult, chances: Mapping[str, StockChance]) -> ScanResult:
+    """Return a scan with the chance of gain of its stocks.
+
+    Args:
+        scan: The scan. A chance that it has already is replaced.
+        chances: By ticker. A stock that is not in it has none.
+    """
+    return replace(scan, rows=[replace(row, chance=chances.get(row.ticker)) for row in scan.rows])
 
 
 def with_earnings(scan: ScanResult, earnings: Mapping[str, NextEarnings]) -> ScanResult:

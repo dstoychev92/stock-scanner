@@ -4,10 +4,10 @@ Used by the command line and by the web app's background job.
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -16,6 +16,9 @@ from stock_scanner.api_keys import ApiKeyError, read_api_key
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.backtest.run import run_backtest
 from stock_scanner.backtest.weight_study import WeightStudy, run_weight_study
+from stock_scanner.chance.fit import ChanceModel, fit_model, has_enough_history, is_due, is_usable
+from stock_scanner.chance.score import DayFeatures, StockChance, day_features, rate_chances
+from stock_scanner.chance.texts import chance_failed_text
 from stock_scanner.company.earnings import next_earnings
 from stock_scanner.company.enrich import enrich_stocks, select_top_stocks
 from stock_scanner.company.finnhub_provider import KEY_NAME, FinnhubProvider
@@ -36,6 +39,7 @@ from stock_scanner.explain.report import ExplainReport
 from stock_scanner.explain.run import explain_stocks
 from stock_scanner.explain.selection import ModelFactory, SelectedModel
 from stock_scanner.explain.texts import explain_notice, no_model_key_text
+from stock_scanner.history.entry import Track
 from stock_scanner.history.fill import FillReport, awaited_outcomes, fill_outcomes
 from stock_scanner.history.outcomes import DueOutcome
 from stock_scanner.history.record import LogReport, log_scan
@@ -46,12 +50,21 @@ from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import ProgressCallback, UpdateReport, update_prices
 from stock_scanner.prices.yfinance_provider import YFinanceProvider
-from stock_scanner.scan import ScanResult, change_date, rate_scan, run_scan, with_earnings
+from stock_scanner.scan import (
+    ScanResult,
+    change_date,
+    rate_scan,
+    run_scan,
+    with_chances,
+    with_earnings,
+)
 from stock_scanner.storage.app_store import AppStore
+from stock_scanner.storage.chance_store import ChanceStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.profile_store import ProfileStore
+from stock_scanner.track_record.chances import ChanceScoring, chance_scoring
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
 
 logger = logging.getLogger(__name__)
@@ -67,6 +80,7 @@ class JobPhase(StrEnum):
     SCANNING = "scanning"
     ENRICHING = "enriching"
     BACKTESTING = "backtesting"
+    FITTING_CHANCE = "fitting_chance"
     REFRESHING_FIGURES = "refreshing_figures"
     RATING_AGAIN = "rating_again"
     FILLING_OUTCOMES = "filling_outcomes"
@@ -80,6 +94,7 @@ PHASE_NAMES: dict[JobPhase, str] = {
     JobPhase.SCANNING: "Rating all stocks",
     JobPhase.ENRICHING: "Downloading earnings dates and news",
     JobPhase.BACKTESTING: "Testing past signals",
+    JobPhase.FITTING_CHANCE: "Fitting and checking the model of the chance",
     JobPhase.REFRESHING_FIGURES: "Downloading company figures",
     JobPhase.RATING_AGAIN: "Rating again with the new figures",
     JobPhase.FILLING_OUTCOMES: "Filling in what happened since",
@@ -159,7 +174,9 @@ def run_pipeline(
     notices.
 
     The scan is stored before the long download of company figures. If that brings new
-    figures, the same timing ratings are combined with them and stored as a second scan.
+    figures, the same timing ratings are combined with them and stored as a second scan. So it is
+    on a day on which the model of the chance of gain is fitted again: until then the scan shows
+    the chances by the model before, if that can still be used.
     The explanations are about the final scan. Outcomes are filled in before them, because an
     explanation is given those of the earlier entries: filled in afterwards, they would change
     its input, and a second run of the day would pay for it again. The history log comes after
@@ -227,7 +244,11 @@ class _PipelineRun:
         analysis = _analyse(self._settings, self._preset, self._directory)
         self._sectors = analysis.members["sector"].to_dict()
         self._changes_from = change_date(analysis, self._settings)
-        scan = self._rate(run_scan(analysis, self._settings))
+        scan = run_scan(analysis, self._settings)
+        chance = _Chance(analysis, self._settings, self._now())
+        if chance.model is not None:
+            scan = with_chances(scan, chance.of_stocks(chance.model))
+        scan = self._rate(scan)
 
         source = None if company is None else self._company_provider(company)
         if source is not None and not self._enrich(scan, source):
@@ -236,11 +257,13 @@ class _PipelineRun:
 
         self._observer.phase_started(JobPhase.BACKTESTING)
         backtest = run_backtest(analysis, self._settings)
-        # Nothing below needs the prices, and they take more than a gigabyte.
-        del analysis
         with closing(AppStore(self._settings.storage.app_db)) as store:
             backtest_run_id = store.save_backtest(backtest)
         self._observer.backtest_stored(backtest_run_id)
+        if chance.is_due and (model := self._fit_chance(analysis)) is not None:
+            scan, run_id = self._store(with_chances(scan, chance.of_stocks(model)))
+        # Nothing below needs the prices, and they take more than a gigabyte.
+        del analysis, chance
 
         if source is not None and self._refresh_figures(source):
             self._observer.phase_started(JobPhase.RATING_AGAIN)
@@ -318,6 +341,17 @@ class _PipelineRun:
             run_id = store.save_scan(scan)
         self._observer.scan_stored(run_id, scan)
         return scan, run_id
+
+    def _fit_chance(self, analysis: UniverseAnalysis) -> ChanceModel | None:
+        """Fit the model of the chance of gain again and store it; None if that failed."""
+        self._observer.phase_started(JobPhase.FITTING_CHANCE)
+        try:
+            return store_model(self._settings, fit_model(analysis, self._settings, self._now()))
+        except Exception as error:
+            # The scan is stored and has the chances of the model before, if there is one.
+            logger.exception("Fitting the chance of gain failed")
+            self._notice(chance_failed_text(_reason(error)))
+            return None
 
     def _company_provider(self, company: CompanyProviderFactory) -> CompanyDataProvider | None:
         try:
@@ -416,6 +450,28 @@ class _PipelineRun:
             self._observer.noticed(notice)
 
 
+class _Chance:
+    """What a run needs for the chance of gain: the stored model, and the stocks of the day."""
+
+    def __init__(self, analysis: UniverseAnalysis, settings: Settings, moment: datetime) -> None:
+        with closing(ChanceStore(settings.storage.app_db)) as store:
+            newest = store.newest(analysis.preset)
+        self._settings = settings
+        self.model = newest if is_usable(newest, analysis.preset, settings) else None
+        # A cache that is still too short is no failure: there is no chance of gain yet.
+        self.is_due = is_due(newest, analysis.preset, settings, moment) and has_enough_history(
+            analysis, settings
+        )
+        self._features: DayFeatures | None = None
+        if self.model is not None or self.is_due:
+            self._features = day_features(analysis, analysis.conditions["score"], settings)
+
+    def of_stocks(self, model: ChanceModel) -> Mapping[str, StockChance]:
+        """Return the chance of gain of the stocks of the day by a model."""
+        assert self._features is not None
+        return rate_chances(self._features, model, self._settings.chance)
+
+
 def _reason(error: Exception) -> str:
     return str(error) or type(error).__name__
 
@@ -501,6 +557,49 @@ def backtest_cached_prices(
     backtest = run_backtest(_analyse(settings, preset, directory), settings)
     with closing(AppStore(settings.storage.app_db)) as store:
         return store.save_backtest(backtest), backtest
+
+
+def store_model(settings: Settings, model: ChanceModel) -> ChanceModel:
+    """Store a fitted model of the chance of gain and return it with its id."""
+    with closing(ChanceStore(settings.storage.app_db)) as store:
+        return store.add(model)
+
+
+def fit_chance(
+    settings: Settings,
+    preset: str | None = None,
+    directory: Path = UNIVERSE_DIR,
+    *,
+    now: Clock = utc_now,
+) -> ChanceModel:
+    """Fit and check the chance of gain on the cached prices and store the model, without a scan.
+
+    Args:
+        settings: Application settings.
+        preset: Preset name; the configured one if omitted.
+        directory: Folder with the member lists.
+        now: Returns the current time.
+
+    Raises:
+        ScanError: If the cache does not hold what an analysis needs.
+        ChanceError: If the history is too short.
+    """
+    return store_model(settings, fit_model(_analyse(settings, preset, directory), settings, now()))
+
+
+def score_chances(settings: Settings) -> ChanceScoring:
+    """Compare the chances of gain in the history log with what happened since."""
+    with (
+        closing(HistoryStore(settings.storage.app_db)) as store,
+        closing(ChanceStore(settings.storage.app_db)) as models,
+    ):
+        return chance_scoring(
+            store.chance_entries(Track.MAIN),
+            store.outcomes(),
+            models.as_of_dates(),
+            settings,
+            MarketCalendar(settings.market),
+        )
 
 
 def study_weights(

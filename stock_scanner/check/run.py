@@ -20,9 +20,11 @@ from pathlib import Path
 
 import pandas as pd
 
-from stock_scanner.analysis import analyse_stock
+from stock_scanner.analysis import PriceAnalysis, analyse_stock
 from stock_scanner.api_keys import ApiKeyError
 from stock_scanner.backtest.result import BacktestResult
+from stock_scanner.chance.fit import is_usable
+from stock_scanner.chance.score import StockChance, day_features, rate_chances
 from stock_scanner.check.answers import checked_check
 from stock_scanner.check.inputs import CheckInput, CheckNews, build_check_input, choose_news
 from stock_scanner.check.prompt import CHECK_PROMPT_VERSION, check_prompt
@@ -96,9 +98,11 @@ from stock_scanner.scan import (
     change_date,
     rate_scan,
     rate_stocks,
+    with_chances,
     with_earnings,
 )
 from stock_scanner.storage.app_store import AppStore, ScanRun
+from stock_scanner.storage.chance_store import ChanceStore
 from stock_scanner.storage.check_store import CheckRecord, CheckStore
 from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationKey
@@ -492,7 +496,19 @@ class _Check:
             quality = scan_quality(store, sectors, settings, moment, changes_from)
             earnings = next_earnings(store, [self._ticker], as_of, settings.scan, self._calendar)
         scan = rate_scan(replace(scan, rows=rows), quality, settings.rating, moment)
+        scan = with_chances(scan, self._chances(analysis, run))
         return with_earnings(scan, earnings)
+
+    def _chances(self, analysis: PriceAnalysis, run: ScanRun) -> Mapping[str, StockChance]:
+        """Return the chance of gain by the model that the scans use; empty if there is none."""
+        with closing(ChanceStore(self._app_db)) as store:
+            model = store.newest(run.preset)
+        if model is None or not is_usable(model, run.preset, self._settings):
+            return {}
+        # The market conditions of the check are those of the stored scan.
+        market = pd.Series({pd.Timestamp(analysis.as_of): run.market.score}, dtype=float)
+        features = day_features(analysis, market, self._settings)
+        return rate_chances(features, model, self._settings.chance)
 
     def _peers(self, members: list[str], day: date) -> Mapping[str, pd.DataFrame]:
         """Return the bars of the other stocks that the relative strength is ranked among."""
@@ -527,6 +543,7 @@ class _Check:
             earnings=earnings.date,
             earnings_sessions=earnings.sessions,
             earnings_soon=earnings.soon,
+            chance=row.chance,
         )
 
     def _document(

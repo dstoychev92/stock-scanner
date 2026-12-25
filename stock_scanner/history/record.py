@@ -15,6 +15,7 @@ from stock_scanner.history.entry import (
     NOT_IN_SCAN,
     Headline,
     LogEntry,
+    LoggedChance,
     LoggedExplanation,
     LoggedLevel,
     LoggedRating,
@@ -225,6 +226,7 @@ def rated_entry(
         values: The other fields of `LogEntry`, those about the run and not about the stock.
     """
     points = None if explanation is None else explanation.content.news_adjustment.points
+    chance = row.chance
     level = invalidation_level(row.close, row.signals, row.details, settings.signals)
     return LogEntry(
         ticker=row.ticker,
@@ -245,6 +247,9 @@ def rated_entry(
         invalidation=None if level is None else LoggedLevel(level.price, level.source),
         headlines=headlines,
         explanation=explanation,
+        chance=None
+        if chance is None
+        else LoggedChance(chance.model_id, chance.span, chance.horizons),
         **values,
     )
 

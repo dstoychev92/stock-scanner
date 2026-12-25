@@ -12,6 +12,9 @@ from pydantic import AwareDatetime, BaseModel
 from stock_scanner.backtest.result import BandMeasure, Regime
 from stock_scanner.backtest.subjects import SubjectKind
 from stock_scanner.backtest.validation import CheckOutcome, Verdict
+from stock_scanner.chance.base_breakout import DayGroup
+from stock_scanner.chance.features import FeatureUnit
+from stock_scanner.chance.horizons import TimeSpan
 from stock_scanner.check.result import CheckOrigin, CheckState
 from stock_scanner.company.figures import FigureScope, FigureUnit
 from stock_scanner.company.summary import FactKind
@@ -185,6 +188,44 @@ class CheckInfo(BaseModel):
     notes: list[str]
 
 
+class TimeSpanInfo(DescribedName):
+    """A time span of the chance of gain; `horizon` is its length in sessions."""
+
+    id: TimeSpan
+    horizon: int
+
+
+class ChanceFeatureInfo(DescribedName):
+    """A value that the chance of gain is estimated from.
+
+    `percent` values are fractions, `flag` is 1 for yes and 0 for no.
+    """
+
+    id: str
+    unit: FeatureUnit
+
+
+class ChanceInfo(DescribedName):
+    """The fixed texts of the chance of gain.
+
+    `description` says that it is evidence and no rating: it belongs beside every chance.
+    `span` names the time span and `no_span` a chance that stands out at none.
+    `confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display
+    of the check, and to the explanation of a chance.
+    """
+
+    span: DescribedName
+    no_span: DescribedName
+    base: DescribedName
+    edge: str
+    contributions: DescribedName
+    confirmed: str
+    not_confirmed: str
+    spans: list[TimeSpanInfo]
+    features: list[ChanceFeatureInfo]
+    notes: list[str]
+
+
 class DetailInfo(BaseModel):
     """A value behind the signals, in the `details` of a stock."""
 
@@ -206,6 +247,7 @@ class MetaResponse(BaseModel):
     disclaimer: str
     variants: list[VariantInfo]
     default_variant: TimingVariant
+    chance: ChanceInfo
     buy_rating: BuyRatingInfo
     quality: DescribedName
     company_figures: list[CompanyFigureInfo]
@@ -456,6 +498,33 @@ class ExplanationSummaryOut(BaseModel):
     state: ExplanationState
     is_sample: bool
     points: int | None
+
+
+class HorizonChanceOut(BaseModel):
+    """The chance of a gain at one time span, in percent.
+
+    `base` is the normal chance and `edge` the distance from it in points. `confirmed` tells
+    whether the check on later years confirms this horizon.
+    """
+
+    span: TimeSpan
+    horizon: int
+    chance: float
+    base: float
+    edge: float
+    confirmed: bool
+
+
+class ChanceOut(BaseModel):
+    """The chance of gain of a stock: evidence, no rating. See `MetaResponse.chance`.
+
+    `span` is the time span at which the model puts the chance furthest above normal; null if it
+    stands out at none.
+    """
+
+    span: TimeSpan | None
+    span_name: str
+    horizons: list[HorizonChanceOut]
 
 
 class RatingsOut(BaseModel):
@@ -778,6 +847,7 @@ class CheckedStockOut(BaseModel):
     """The rating of a checked stock and what belongs to it, as in `ScanRowOut`."""
 
     ratings: CheckRatingsOut
+    chance: ChanceOut | None
     signals: list[str]
     invalidation: InvalidationLevelOut | None
     quality: CheckQualityOut | None
@@ -1257,3 +1327,258 @@ class ChartResponse(BaseModel):
     bars: list[BarOut]
     averages: list[MovingAverageOut]
     levels: LevelsOut
+
+
+# The chance of gain
+
+
+class ChanceContributionOut(BaseModel):
+    """What one feature adds to a chance, in points; see `MetaResponse.chance` for its name.
+
+    The value lies in the range above `lower` and up to `upper`; null is no limit. An unknown
+    `value` has none.
+    """
+
+    feature: str
+    value: float | None
+    lower: float | None
+    upper: float | None
+    points: float
+
+
+class ChanceReasonsOut(BaseModel):
+    """What the chance at one time span is made of, the largest effect first.
+
+    `start` and all points add up to the chance before it is rounded. `sentence` says what the
+    chance means and `check` whether it is confirmed.
+    """
+
+    span: TimeSpan
+    horizon: int
+    sentence: str
+    check: str
+    start: float
+    contributions: list[ChanceContributionOut]
+
+
+class StockChanceResponse(BaseModel):
+    """The chance of gain of a stock in a scan. Without one, `empty` says why.
+
+    `evidence` says that it is no rating and what the check confirms; it belongs beside every
+    chance. `fitted_at` and `fitted_to` are when its model was fitted and the newest date of the
+    prices it was fitted to; null without a chance.
+    """
+
+    ticker: str
+    scan_date: date
+    evidence: str
+    fitted_at: AwareDatetime | None
+    fitted_to: date | None
+    chance: ChanceOut | None
+    empty: str | None
+    reasons: list[ChanceReasonsOut]
+
+
+class ChanceJudgementOut(BaseModel):
+    """How stated chances did. Chances and shares are fractions.
+
+    `brier` is the mean squared error, `reference_brier` that of always stating the normal chance,
+    and `skill` by which share the first is smaller. `auc` is 0.5 for a chance that ranks no better
+    than drawing lots. `top_share` and `bottom_share` are the shares of gains among the highest and
+    the lowest chances. 90% of the chances lie from `lowest_chance` to `highest_chance`.
+    `within_day_auc` is the mean of the `auc` among the stocks of each day.
+    """
+
+    cases: int
+    stocks: int
+    sessions: int
+    gain_share: float
+    brier: float
+    reference_brier: float
+    skill: float
+    auc: float | None
+    within_day_auc: float | None
+    top_share: float
+    bottom_share: float
+    lowest_chance: float
+    middle_chance: float
+    highest_chance: float
+
+
+class ChanceYearOut(BaseModel):
+    """One test year. `reference` is the share of gains of the cases before it."""
+
+    year: int
+    training_cases: int
+    reference: float
+    judgement: ChanceJudgementOut
+
+
+class ChanceBandOut(BaseModel):
+    """The cases with a stated chance from `lower` to under `upper`, both in percent."""
+
+    lower: int
+    upper: int
+    cases: int
+    mean_chance: float
+    gain_share: float
+
+
+class ChanceCheckOut(BaseModel):
+    """The check of one time span. `failed` says what it needs to be confirmed and lacks.
+
+    `base` is the normal chance of the model in use, a fraction. `pooled` is null without a test
+    year.
+    """
+
+    span: TimeSpan
+    name: str
+    horizon: int
+    confirmed: bool
+    sentence: str
+    failed: list[str]
+    base: float
+    fitted_cases: int
+    separate_periods: float
+    skilled_years: int
+    separated_years: int
+    ranked_years: int
+    pooled: ChanceJudgementOut | None
+    years: list[ChanceYearOut]
+    bands: list[ChanceBandOut]
+
+
+class FollowingReturnsOut(BaseModel):
+    """What followed some stock-days. Returns are in percent, `gain_share` is a fraction.
+
+    Figures with `enough_cases` false are shown marked. Without a case they are null.
+    """
+
+    cases: int
+    stocks: int
+    sessions: int
+    gain_share: float | None
+    mean_return: float | None
+    median_return: float | None
+    enough_cases: bool
+
+
+class YearReturnsOut(BaseModel):
+    """What followed the stock-days of one year."""
+
+    year: int
+    returns: FollowingReturnsOut
+
+
+class GroupReturnsOut(BaseModel):
+    """What followed the days of one group after `horizon` sessions."""
+
+    group: DayGroup
+    name: str
+    horizon: int
+    total: FollowingReturnsOut
+    years: list[YearReturnsOut]
+
+
+class BaseBreakoutsOut(BaseModel):
+    """What followed breakouts from a long low base, beside all breakouts and all stocks."""
+
+    title: str
+    description: str
+    note: str
+    groups: list[GroupReturnsOut]
+
+
+class FitHorizonOut(BaseModel):
+    """How the check of one time span came out at a fit; null figures without a test year."""
+
+    span: TimeSpan
+    horizon: int
+    confirmed: bool
+    skill: float | None
+    within_day_auc: float | None
+
+
+class ChanceFitOut(BaseModel):
+    """A stored model and how its check came out."""
+
+    id: int
+    fitted_at: AwareDatetime
+    fitted_to: date
+    horizons: list[FitHorizonOut]
+
+
+class ChanceHalfOut(BaseModel):
+    """What happened after the higher or the lower logged chances."""
+
+    cases: int
+    gain_share: float | None
+    enough_cases: bool
+
+
+class ChanceScoreOut(BaseModel):
+    """How good the logged chances of one time span were.
+
+    `normal` are the figures of always stating the normal chance, on the same cases. `missing` is
+    set if nothing is scored.
+    """
+
+    span: TimeSpan
+    name: str
+    horizon: int
+    counts: OutlookCountsOut
+    chances: ForecastFiguresOut
+    normal: ForecastFiguresOut
+    upper: ChanceHalfOut
+    lower: ChanceHalfOut
+    missing: MissingFiguresOut | None
+
+
+class ChanceScoringOut(BaseModel):
+    """The logged chances against what happened. `notes` belong to every display.
+
+    `halves` explains `upper` and `lower`, `too_few_cases` marks figures with `enough_cases`
+    false. `missing` says when the first result can exist while nothing is scored.
+    """
+
+    name: str
+    description: str
+    halves: str
+    too_few_cases: str
+    counts: OutlookCountsOut
+    missing: MissingFiguresOut | None
+    horizons: list[ChanceScoreOut]
+    notes: list[str]
+
+
+class ChanceFitsOut(BaseModel):
+    """The check at every fit, the newest first."""
+
+    name: str
+    description: str
+    items: list[ChanceFitOut]
+
+
+class ChanceResponse(BaseModel):
+    """The newest model of the chance of gain and its check on later years.
+
+    `evidence` says that the chance is no rating and what the check confirms. `first_date` and
+    `fitted_to` are the first and the last day of the prices it was fitted to. `in_use` is false
+    if it was made with other settings. From `next_fit_at` on a scan run fits it again, and
+    `next_fit` says so. `notes` belong to every display.
+    """
+
+    evidence: str
+    fitted_at: AwareDatetime
+    first_date: date
+    fitted_to: date
+    preset: str
+    in_use: bool
+    refit_due: bool
+    next_fit_at: AwareDatetime
+    next_fit: str
+    notes: list[str]
+    horizons: list[ChanceCheckOut]
+    fits: ChanceFitsOut
+    scoring: ChanceScoringOut
+    base_breakouts: BaseBreakoutsOut

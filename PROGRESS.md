@@ -16,12 +16,15 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
-| 9 to 14 | See "Build stages" in the brief | Not started |
+| 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; then three strategy ratings with a plan of how to act and its test, and the screens | In progress: the model is merged; the strategy ratings, the plans and the screens are open |
+| 9 | Portfolio | Paused before it was started; its answers are recorded below |
+| 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the user approved stage 8 and said "Start stage 9", then asked on
-2026-12-24 for a change of the rating itself (see "Requested by the user on
-2026-12-24" below). Stage 9 is paused until that is decided: nothing of it is
-built, its two answers are recorded below. Stage 9b (alerts) follows stage 9.
+Next step: the rest of stage 8c: the three strategy ratings that replace "All
+groups" and "Best entry", the plan of how to act per strategy with its test on
+past prices, then the screens (expandable rows, the plan, the evidence about
+the chance model). After the user's approval of 8c: stage 9 (portfolio), then
+stage 9b (alerts).
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -174,18 +177,111 @@ Answers from the user for stage 9 (2026-12-24, stage not started):
   preset is added to every daily run as an extra row (rated, explained, logged,
   marked as held) and does not enter the backtest statistics.
 
-Requested by the user on 2026-12-24 (under discussion, nothing built):
+Requested by the user on 2026-12-24, decided on 2026-12-25 (stage 8c):
 
-- "We need to set the '0-100' rating for a stock based on the probability that
-  it will go up (make a profit)", and a column that says in short whether the
-  prediction is about a short profit or one that may take longer.
-- What the stored backtest says about this today (scan of 2026-12-21): the share
-  of past cases with a gain is 52.6% after 5 sessions, 54.2% after 20 and 56.3%
-  after 60 for all stock-days. By combination of active signal groups the
-  20-session share of today's 1,320 stocks lies between 50.9% and 73.1%, for 8
-  of 10 stocks between 52.9% and 56.7%, with only 34 different values. A rating
-  that is this share would rank poorly; a finer estimate needs a model fitted on
-  the indicator values and tested on later years.
+- The request: "We need to set the '0-100' rating for a stock based on the
+  probability that it will go up (make a profit)", and a column that says in
+  short whether the prediction is about a short profit or one that may take
+  longer.
+- What the stored backtest said (scan of 2026-12-21): the share of past cases
+  with a gain is 52.6% after 5 sessions, 54.2% after 20 and 56.3% after 60 for
+  all stock-days. By combination of active signal groups the 20-session share of
+  the 1,320 rated stocks lies between 50.9% and 73.1%, for 8 of 10 stocks between
+  52.9% and 56.7%, with only 34 different values. That cannot rank stocks.
+- The user's answers:
+  - The chance is estimated by a model fitted in code on the indicator values
+    of the past and tested on later years; no AI model.
+  - The table shows two ratings: "Good signs" (the Best entry buy rating) and
+    "Chance of gain" with its time span. The All groups rating moves into the
+    details.
+  - The time span is short (about a week), medium (about a month), long (about
+    three months) or very long (a year and more, asked for by the user).
+  - It is built now, before the portfolio.
+
+Design decisions taken by the lead for stage 8c (2026-12-25):
+
+- The chance of a horizon is the probability that the close that many sessions
+  later is above today's close, on adjusted prices, as the outlooks and the
+  outcomes of the history log define it. Horizons: 5, 20, 60 and 252 sessions, a
+  setting of their own; the horizons of the backtest stay 5, 20 and 60.
+- The model is a scorecard: every indicator value falls into one of a few ranges
+  and each range adds or takes away a fixed amount (a logistic regression on
+  binned, scale-free values). So the app can show what raises and what lowers the
+  chance of a stock. One model per horizon.
+- It is checked by walking forward: fitted on the years before a year, with a gap
+  so that no outcome reaches into it, and judged on that year. The check compares
+  it with always saying the plain share of gains, and shows whether stated
+  chances came true (calibration). A horizon whose check fails is still shown,
+  marked as not confirmed.
+- The time span of a stock is the horizon at which its chance is furthest above
+  the normal chance of that horizon; none when no horizon stands out. The rating
+  shows the chance at that horizon and its distance from normal beside it.
+- The fitted model is stored and reused; it is fitted again when it is older than
+  a setting. Daily runs only apply it, so a number means the same on every day
+  until the next fit.
+- The written explanations and the AI outlooks are not changed in this stage: the
+  base rate beside an outlook stays that of the same signal groups. Whether the
+  model's chance should replace it is decided after the check on later years.
+- The chance values of a stock are stored in the history log from now on, so that
+  they can be scored against what happened.
+
+What the check of the chance model showed, and what the user decided (2026-12-25):
+
+- The model failed its check at all four horizons: on the test years 2020 to
+  2026 its Brier score was 0.08% to 0.11% worse than always stating the share of
+  gains of the training data, and among the stocks of one day it ranked no better
+  than chance (within-day AUC 0.47 to 0.50). Higher stated chances did not come
+  true more often. Shuffled outcomes gave zero skill and a planted leak was
+  detected, so the check itself works. Nothing was tuned on the results.
+- The user's idea, a breakout from a long low base (breakout signal active, no
+  close of the 120 sessions before above the level, their mean close in the lower
+  half of the two-year range; about 7,200 cases): gains in 48.8% of cases after 5
+  sessions against 53.0% for all stock-days, 50.3% against 54.4% after 20, 52.2%
+  against 56.4% after 60, 60.2% against 60.8% after 252. One definition, fixed
+  before outcomes were seen.
+- The user decided: the chance model is kept as evidence only. It is no rating,
+  no column and no sort order. Its check gets a page, its figures appear in the
+  details of a stock marked "not confirmed", and they are logged daily and scored
+  against the outcomes. It is fitted again regularly on everything known by then
+  and the check is repeated each time, so that it can show if it ever holds up
+  (the user: "the model should keep track of when those hold up and train
+  itself").
+- The user's design for the time span instead: three ratings per stock from 0 to
+  100, one per strategy (short-, medium- and long-term), each a checklist of good
+  signs for that kind of trade, checked in the backtest at its own time span. The
+  main row of the table shows the strategy that fits the stock best and its
+  rating; the row can be expanded to show all three. These replace the two
+  ratings "All groups" and "Best entry".
+
+Asked for by the user on 2026-12-25, after the result of the check:
+
+- "Each strategy row should have a button that will give you more info on how to
+  act - buy/sell price suggestions, stop-loss, etc., which should be in relation
+  to the respective strategy." The levels come from fixed rules in code, never
+  from the AI model (the brief forbids it a price target). The user chose that
+  every plan comes with a test of how the same rules did on the past prices.
+
+Stage 8c, the chance model as merged (2026-12-25):
+
+- `chance fit` on the real database: 67 s; no horizon confirmed (pooled skill
+  -0.11%, -0.08%, -0.11%, -0.09%; AUC among the stocks of a day 0.497, 0.493,
+  0.488, 0.469). `scan run --no-update --no-company` took 56 s without a refit.
+- The rule for "confirmed" was made stricter before anything passed: the stocks of
+  one day must be ranked better than by drawing lots (within-day AUC above 0.51
+  pooled and above 0.5 in two thirds of the test years). With outcomes shuffled
+  within each day the earlier rule had confirmed pure noise once in 12 tries.
+- Every refit repeats the check on mostly the same years. A single later
+  "confirmed" is weak evidence; it should hold over several fits and agree with
+  the logged chances scored against outcomes before anybody relies on it. The
+  code does not enforce that.
+- "Train itself" means: each refit learns from all prices cached by then. The
+  scored log only judges the model.
+- Known: on a day with a refit `scan run` stores the scan twice. A check on
+  demand that reuses its stored text logs no new entry, so no chance either. The
+  log holds outcomes for 5, 20 and 60 sessions only, so the chance for 252
+  sessions is logged but not scored. Peak memory of a fit is about 4.6 GB.
+- The database is at version 12 (models, the chance per scan row and per log
+  entry). Backup before it: `data/backups/app-before-stage-8c.sqlite`.
 
 Design decisions taken by the lead:
 

@@ -124,6 +124,13 @@ uv run python -m stock_scanner.cli backtest show      # the latest stored backte
 uv run python -m stock_scanner.cli backtest weights   # test other group weights on later years; changes and stores nothing
     --preset NAME               # another preset than the configured one
 
+uv run python -m stock_scanner.cli chance fit         # fit and check the model of the chance of gain on the cached prices and store it, about a minute
+    --preset NAME               # another preset than the configured one
+uv run python -m stock_scanner.cli chance show        # evidence, no rating: how good it was on later years and at each fit, the logged chances against what happened, breakouts from a long low base
+    --horizon 20                # only this horizon: 5, 20, 60 or 252 sessions
+    --tickers "AAPL,JPM"        # the chances of these stocks in the latest scan instead
+uv run python -m stock_scanner.cli chance status      # the model in use, its age, when it is fitted again
+
 uv run python -m stock_scanner.cli company update     # download missing and old company figures and profiles
     --preset NAME               # another preset than the configured one
     --limit N                   # only the first N stocks of the preset
@@ -291,11 +298,25 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   `texts.py` names, sentences and the notes that every
   display must show. Figures whose `enough_cases` is false are stored, but a display must
   not show them.
+- `stock_scanner/chance/`: the "chance of gain", a probability by a model that code fits to past
+  prices; no AI model. It is kept as evidence and is no rating: no list shows it or is sorted by it
+  (decided by the user, because its check on later years failed). `features.py` the registry of its features and their values (raise
+  `FEATURES_VERSION` with every change to how one is computed), `cases.py` the past stock-days with
+  their outcomes, `model.py` the scorecard (`fit_scorecard` is the only function that knows the
+  method), `check.py` the walk forward by year and the rule for "confirmed", which
+  also asks for the right order among the stocks of one day, `fit.py` the model as
+  stored, when it is usable and when it is due, `score.py` the chances, time span and
+  contributions of single stocks, `horizons.py` the time spans, `base_breakout.py` a count of what
+  followed breakouts from a long low base (not part of the model), `texts.py` names and the notes
+  that every display must show. The settings under `[chance]` were fixed before any result was
+  seen: never tune them on the test years. A horizon that is not confirmed is always marked.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
 - `stock_scanner/pipeline.py`: the daily pipeline and the names of its phases, used by
   `scan run` and by the background job. Outcomes are filled in before the explanations,
   which are given them; the history log follows, and the company profiles, which nothing else
-  waits for, are last. The scan is stored before the long download of
+  waits for, are last. After the backtest the chance of gain is fitted again if it is due, which
+  gives another scan; else the stored model is applied. `score_chances` compares the logged chances
+  with what happened. The scan is stored before the long download of
   company figures; new figures give a second scan. Problems with company data become
   notices and never stop a run.
 - `stock_scanner/jobs.py`: runs the pipeline in a worker thread, one at a time,
@@ -318,6 +339,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   and when a stored check is used again, `texts.py`. The rating comes from the functions of the
   scan (`analyse_stock`, `rate_stocks`), what needs the whole market from the newest stored
   scan and backtest.
+- `stock_scanner/storage/chance_store.py`: every fitted model with its check, in the same file and
+  with the same migration list. Append-only, the database refuses changes.
 - `stock_scanner/storage/check_store.py`: checks and failed tries with their cost, in the same
   file and with the same migration list. Append-only, the database refuses changes.
 - `stock_scanner/storage/model_costs.py`: cost per day of explanations and checks. Each has
@@ -348,13 +371,15 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   count, `record.py` puts it together, `texts.py` names and the notes
   that every display must show. Unlike in the backtest, figures with `enough_cases`
   false are shown, with their number and marked.
+  `chances.py` compares the logged chances of gain with what happened, beside the normal chance.
   An outlook of an AI model that was logged late (`late_after_sessions`) never counts; the
   base rate alone is not subject to this.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes (a sample explanation loses its marker in each text there and gets one
   notice instead), `convert_history.py` the same for the track record and the history log,
-  `convert_check.py` for a check on demand, `routes.py` the endpoints (only the POST of a check
+  `convert_check.py` for a check on demand, `convert_chance.py` for the chance of gain,
+  `convert_figures.py` the figures on forecasts that it shares with the track record, `routes.py` the endpoints (only the POST of a check
   starts one; the GET never does), `app.py` puts the app together
   and serves `web/dist`, `server.py` runs it.
 - `stock_scanner/logging_setup.py`: console and rotating log file.
