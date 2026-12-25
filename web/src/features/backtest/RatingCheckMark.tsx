@@ -14,7 +14,7 @@ import { ratingBandsLink } from "./view"
 
 interface RatingCheckMarkProps {
   strategy: Strategy
-  /** For little room: may wrap, and leaves the tooltip to say that only the signs are covered. */
+  /** For little room: an icon in a narrow table, and the tooltip says that only the signs are covered. */
   isShort?: boolean
   /** -1 where many marks are in view. */
   tabIndex?: number
@@ -44,7 +44,7 @@ export function RatingCheckMark({
         >
           <CheckLabel
             check={check}
-            canWrap={isShort}
+            canShrink={isShort}
             className="underline decoration-dotted underline-offset-3"
           />
           {!isShort && (

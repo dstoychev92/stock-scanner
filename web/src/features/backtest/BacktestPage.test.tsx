@@ -12,6 +12,7 @@ import {
   renderApp,
 } from "@/test/fakeApi"
 import { BACKTEST } from "@/test/fakeBacktest"
+import { PLAN_TESTS } from "@/test/fakePlans"
 
 const LATEST = "GET /api/backtest/latest"
 const user = userEvent.setup()
@@ -293,4 +294,139 @@ it("shows why the backtest could not be loaded, and tries again", async () => {
   fakeApi()
   await user.click(screen.getByRole("button", { name: "Try again" }))
   expect(await screen.findByRole("table", { name: "Signals" })).toBeVisible()
+})
+
+describe("the tests of the plans", () => {
+  it("are a kind of their own, without horizon and days", async () => {
+    await open("?horizon=60&days=market_low")
+    await choose("Show", "Plans")
+    const heading = await screen.findByRole("region", {
+      name: "Short-term plan",
+    })
+    expect(heading).toHaveTextContent(
+      "Tested from Tue, 19 Dec 2017 to Mon, 21 Dec 2026, with a cost of 0.05% per purchase and per sale."
+    )
+    expect(heading).toHaveTextContent(
+      "The short_term plan returned less than holding on average, and its worst were milder."
+    )
+    expect(screen.queryByRole("radiogroup", { name: "Sessions" })).toBeNull()
+    expect(screen.queryByRole("radiogroup", { name: "Days" })).toBeNull()
+    await expectAddress("?show=plans&strategy=short_term")
+    await choose("Strategy", "Long-term")
+    expect(screen.getByRole("region", { name: "Long-term plan" })).toBeVisible()
+    await expectAddress("?show=plans&strategy=long_term")
+    expect(
+      screen.getByText("About the test of the Long-term plan.")
+    ).toBeVisible()
+  })
+
+  it("compare the plan with holding, also for any stock", async () => {
+    await open("?show=plans&strategy=medium_term")
+    await screen.findByRole("region", { name: "Medium-term plan" })
+    expect(rows("Same purchases")).toEqual([
+      [
+        "With the plan",
+        "97,310",
+        "47.2%",
+        "+0.10%",
+        "-0.50%",
+        "-8.1%",
+        "-44.0%",
+        "+9.8%",
+        "+92.5%",
+        "",
+      ],
+      [
+        "Just holding 10 sessions",
+        "97,310",
+        "47.2%",
+        "+0.24%",
+        "-0.50%",
+        "-10.6%",
+        "-44.0%",
+        "+9.8%",
+        "+92.5%",
+        "",
+      ],
+    ])
+    expect(rows("The same rules in any stock").map((row) => row[1])).toEqual([
+      "461,556",
+      "461,556",
+    ])
+  })
+
+  it("show each year of purchase, and mark too few trades", async () => {
+    await open("?show=plans")
+    await screen.findByRole("region", { name: "Short-term plan" })
+    // The first row has the headings of the columns.
+    const [, first, second, last] = rows("By year of the purchase")
+    const few = ["47.2%", "+0.10%", "-0.50%", "-8.1%", "too few trades"]
+    expect(first).toEqual([
+      "2017",
+      "12",
+      ...few,
+      "12",
+      "47.2%",
+      "+0.24%",
+      "-0.50%",
+      "-10.6%",
+      "too few trades",
+    ])
+    expect(second?.slice(7)).toEqual([
+      "8,000",
+      "47.2%",
+      "-0.31%",
+      "-0.50%",
+      "-12.0%",
+      "",
+    ])
+    const none = ["0", "–", "–", "–", "–", ""]
+    expect(last).toEqual(["2026", ...none, ...none])
+  })
+
+  it("tell how the trades ended and what became of the signals", async () => {
+    await open("?show=plans")
+    const trades = await screen.findByRole("region", {
+      name: "All trades with the plan",
+    })
+    expect(names("All trades with the plan")).toEqual([
+      "Ended",
+      "Still open, at the last close",
+      "Any stock: ended",
+      "Any stock: still open",
+    ])
+    expect(trades).toHaveTextContent(
+      "Ended: 13.8% at the sell level, 36.1% at the stop-loss, 50.0% at the time limit. Held 7.4 sessions on average, median 9.5. Mean result +0.014 times the risk."
+    )
+    expect(rows("What became of the signals")[0]).toEqual([
+      "The strategy fitted",
+      "97,670",
+      "97,310",
+      "50",
+      "7",
+      "300",
+      "3",
+      "1,437",
+      "2,262",
+    ])
+  })
+
+  it("say why there are none", async () => {
+    fakeApi({ "GET /api/plans": httpError(404, "No test is stored.") })
+    renderApp("/backtest?show=plans")
+    expect(await screen.findByText("No test is stored.")).toBeVisible()
+    expect(screen.getByRole("radio", { name: "Plans" })).toBeChecked()
+  })
+
+  it("say why they could not be loaded", async () => {
+    fakeApi({ "GET /api/plans": httpError(500, "Broken.") })
+    renderApp("/backtest?show=plans")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Broken.")
+  })
+
+  it("name a plan without a test", async () => {
+    fakeApi({ "GET /api/plans": ok({ ...PLAN_TESTS, tests: [] }) })
+    renderApp("/backtest?show=plans")
+    expect(await screen.findByText("No test of this plan")).toBeVisible()
+  })
 })

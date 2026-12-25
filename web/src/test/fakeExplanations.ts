@@ -10,6 +10,7 @@ import type {
 import { type Answer, CHART, fakeNews, META, ok } from "./fakeApi"
 import { noChance } from "./fakeChance"
 import { noProfile } from "./fakeCompany"
+import { fakePlans } from "./fakePlans"
 import { fakeHistory } from "./fakeTrackRecord"
 
 const ORDER: NewsSource = {
@@ -157,6 +158,7 @@ export function stockEndpoints(rows: ScanRow[]) {
       ...dataEndpoints(row.ticker),
       [`GET /api/stocks/${row.ticker}/explanation`]: ok(answerFor(row)),
       [`GET /api/stocks/${row.ticker}/chance`]: ok(noChance(row.ticker)),
+      [`GET /api/stocks/${row.ticker}/plans`]: ok(fakePlans(row.ticker)),
     }))
   ) as Record<string, Answer>
 }

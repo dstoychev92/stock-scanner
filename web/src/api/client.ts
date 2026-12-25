@@ -15,10 +15,12 @@ import type {
   LoggedOutlooks,
   Meta,
   News,
+  PlanTests,
   Scan,
   ScanStatus,
   StockChance,
   StockHistory,
+  StockPlans,
   StoredCheck,
   TrackRecord,
 } from "./types"
@@ -117,6 +119,17 @@ export const api = {
 
   chanceModel: (signal?: AbortSignal): Promise<ChanceModel> =>
     answer(client.GET("/api/chance", { signal })),
+
+  stockPlans: (ticker: string, signal?: AbortSignal): Promise<StockPlans> =>
+    answer(
+      client.GET("/api/stocks/{ticker}/plans", {
+        params: { path: { ticker } },
+        signal,
+      })
+    ),
+
+  planTests: (signal?: AbortSignal): Promise<PlanTests> =>
+    answer(client.GET("/api/plans", { signal })),
 
   stockHistory: (ticker: string, signal?: AbortSignal): Promise<StockHistory> =>
     answer(

@@ -11,6 +11,7 @@ import {
   formatLocalTime,
   formatPoints,
   formatPrice,
+  formatRating,
   formatReturn,
   formatScore,
   formatSessionDate,
@@ -21,6 +22,28 @@ import {
 
 afterEach(() => {
   vi.unstubAllEnvs()
+})
+
+describe("a rating beside the limit from where on a strategy fits", () => {
+  it.each([
+    [59.87, false, "59.9"],
+    [59.5, false, "59.5"],
+    [59.49, false, "59"],
+    // With one decimal it would still read as 60.
+    [59.96, false, "59.96"],
+    [60, true, "60"],
+    [60.4, true, "60"],
+    [100, true, "100"],
+    [0, false, "0"],
+  ])("%d, fitting: %s, is %s", (rating, fits, text) => {
+    expect(formatRating(rating, 60, fits)).toBe(text)
+  })
+
+  it("follows the API for a limit between whole numbers", () => {
+    expect(formatRating(62.4, 62.5, false)).toBe("62")
+    expect(formatRating(62.6, 62.5, true)).toBe("63")
+    expect(formatRating(62.5, 62.8, false)).toBe("62.5")
+  })
 })
 
 describe("format", () => {

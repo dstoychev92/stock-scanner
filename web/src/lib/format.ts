@@ -43,6 +43,11 @@ const signedOneDecimal = numberFormat({
   maximumFractionDigits: 1,
   signDisplay: "exceptZero",
 })
+const signedThreeDecimals = numberFormat({
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+  signDisplay: "exceptZero",
+})
 const signedTwoDecimals = numberFormat({
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -111,6 +116,24 @@ export function formatScore(value: number | null): string {
   return value === null ? UNKNOWN : wholeNumber(value)
 }
 
+// 59.96 is still 60 with one decimal.
+const RATING_FORMATS = [wholeNumber, exactlyOneDecimal, twoDecimals]
+
+/**
+ * A strategy rating where it is told whether the strategy fits. As a whole number, unless that
+ * reads as if it were on the other side of `minimum`, from where on a strategy fits: 59.87, which
+ * does not fit from 60 on, is "59.9".
+ */
+export function formatRating(
+  rating: number,
+  minimum: number,
+  fits: boolean
+): string {
+  const readsRight = (text: string) => Number(text) >= minimum === fits
+  const texts = RATING_FORMATS.map((format) => format(rating))
+  return texts.find(readsRight) ?? texts.at(-1) ?? UNKNOWN
+}
+
 /** A rating or a part of one with its first decimal, if it has one: 59.7, 12.5, 0. */
 export function formatPoints(value: number): string {
   return oneDecimal(value)
@@ -139,6 +162,26 @@ export function formatReturn(fraction: number | null): string {
 /** A share, given as a fraction: 0.5422 as "54.2%". */
 export function formatShare(fraction: number | null): string {
   return fraction === null ? DASH : `${exactlyOneDecimal(100 * fraction)}%`
+}
+
+/** A distance or a bad result, given as a fraction: 0.121 as "+12.1%". */
+export function formatMove(fraction: number | null): string {
+  return fraction === null ? DASH : `${signedOneDecimal(100 * fraction)}%`
+}
+
+/** What a purchase or a sale costs, given as a fraction: 0.0005 as "0.05%". */
+export function formatCost(fraction: number): string {
+  return `${twoDecimals(100 * fraction)}%`
+}
+
+/** How many times the risk the reward is: "2.0". */
+export function formatTimes(value: number): string {
+  return exactlyOneDecimal(value)
+}
+
+/** A result as a multiple of the risk: "+0.014". */
+export function formatRiskMultiple(value: number): string {
+  return signedThreeDecimals(value)
 }
 
 /** The weight of a part of a rating, given as a fraction: 0.6 as "60%". */

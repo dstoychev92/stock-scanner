@@ -21,6 +21,7 @@ import { AppRoutes } from "@/app/AppRoutes"
 
 import { BACKTEST } from "./fakeBacktest"
 import { CHANCE_META, CHANCE_MODEL } from "./fakeChance"
+import { PLAN_TESTS, PLANS_META } from "./fakePlans"
 import { fakeOutlooks, NOTHING_SCORED } from "./fakeTrackRecord"
 
 function component(id: string, name: string, signals: string[]) {
@@ -131,18 +132,7 @@ export const META: Meta = {
     too_few_cases: { name: "too few cases", description: "Fewer than 30." },
     notes: ["The chance is a statistic of the past."],
   },
-  plans: {
-    plans: [
-      {
-        id: "short_term",
-        name: "Short-term plan",
-        test_notes: ["Past prices."],
-      },
-    ],
-    levels: [{ id: "buy_limit", name: "Buy limit" }],
-    exit_reasons: [{ id: "stop", name: "Stop-loss" }],
-    notes: ["No advice."],
-  },
+  plans: PLANS_META,
   rating: {
     description: "A checklist of good signs.",
     parts: "Signs and quality.",
@@ -415,6 +405,7 @@ export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
     "GET /api/backtest/latest": ok(BACKTEST),
     "GET /api/scan/status": ok(IDLE),
     "GET /api/chance": ok(CHANCE_MODEL),
+    "GET /api/plans": ok(PLAN_TESTS),
     "GET /api/track-record": ok(NOTHING_SCORED),
     "GET /api/history/outlooks": ok(fakeOutlooks([])),
     "GET /api/company/status": ok(COMPANY_STATUS),

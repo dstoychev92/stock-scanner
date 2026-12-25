@@ -103,7 +103,7 @@ export function SideBySideTable<T>({
             <tr key={row}>
               <th
                 scope="row"
-                className="border-b px-2 py-1 text-left font-normal"
+                className="border-b px-2 py-1 text-left font-normal whitespace-nowrap"
               >
                 {row}
               </th>
