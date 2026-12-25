@@ -235,8 +235,10 @@ class ChanceInfo(DescribedName):
 
     `description` says that it is evidence and no rating: it belongs beside every chance.
     `span` names the time span and `no_span` a chance that stands out at none.
-    `confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display
-    of the check, and to the explanation of a chance.
+    `confirmed` and `not_confirmed` are the marks of a horizon. `figures` names those of the check
+    by their field in `ChanceJudgementOut`. `too_few_cases` marks figures of `BaseBreakoutsOut`
+    with `enough_cases` false. `notes` belong to every display of the check, and to the
+    explanation of a chance.
     """
 
     span: DescribedName
@@ -248,6 +250,8 @@ class ChanceInfo(DescribedName):
     not_confirmed: str
     spans: list[TimeSpanInfo]
     features: list[ChanceFeatureInfo]
+    figures: list["FigureTextOut"]
+    too_few_cases: DescribedName
     notes: list[str]
 
 

@@ -127,6 +127,43 @@ LOG_OVERLAP_NOTE = (
     "evidence is far smaller than the number of entries."
 )
 
+
+def check_figure_texts(settings: ChanceSettings) -> dict[str, tuple[str, str]]:
+    """Return what the figures of the check are called and mean, by their field in `Judgement`."""
+    share = f"{rounded(100 * settings.check.tail_share):.0f}%"
+    return {
+        "cases": ("Cases", "Days of rated stocks whose outcome is known."),
+        "gain_share": ("Gains", "The share of the cases that closed higher at the end."),
+        "brier": (
+            "Error, chances",
+            "The mean squared difference between the stated chance and what happened (1 or 0). "
+            "Lower is better.",
+        ),
+        "reference_brier": (
+            "Error, normal chance",
+            "The same error for always stating the share of gains of the years before.",
+        ),
+        "skill": (
+            "Skill",
+            "By how much the error of the chances is smaller than that of the normal chance. "
+            "Below zero the chances were worse than always stating the normal chance.",
+        ),
+        "within_day_auc": (
+            "Ranked right in a day",
+            "Of two stocks on the same day, one that rose and one that did not: how often the one "
+            "that rose had the higher chance. Drawing lots gives 50%.",
+        ),
+        "top_share": (
+            f"Gains, highest {share}",
+            f"The share of gains among the {share} of cases with the highest chances.",
+        ),
+        "bottom_share": (
+            f"Gains, lowest {share}",
+            f"The share of gains among the {share} of cases with the lowest chances.",
+        ),
+    }
+
+
 GROUP_NAMES = {
     DayGroup.ALL: "All rated stocks",
     DayGroup.BREAKOUTS: "Every breakout",

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from stock_scanner import cli, pipeline
 from stock_scanner.api.app import create_app
+from stock_scanner.api.schemas import ChanceJudgementOut
 from stock_scanner.chance.check import Criterion
 from stock_scanner.chance.features import feature_registry
 from stock_scanner.chance.fit import ChanceError, ChanceModel, next_fit
@@ -424,6 +425,14 @@ def test_meta(client: TestClient, short: Settings) -> None:
     assert [entry["id"] for entry in meta["chance"]["features"]] == list(feature_registry(short))
     assert [entry["horizon"] for entry in meta["chance"]["spans"]] == [1, 2, 3, 5]
     assert meta["chance"]["notes"] == CHANCE_NOTES
+    figures = {entry["id"]: entry["name"] for entry in meta["chance"]["figures"]}
+    assert figures.keys() <= ChanceJudgementOut.model_fields.keys()
+    tail = f"{100 * short.chance.check.tail_share:.0f}%"
+    assert (figures["top_share"], figures["bottom_share"]) == (
+        f"Gains, highest {tail}",
+        f"Gains, lowest {tail}",
+    )
+    assert str(short.backtest.min_cases) in meta["chance"]["too_few_cases"]["description"]
 
 
 # The commands

@@ -757,8 +757,10 @@ export interface components {
          *
          *     `description` says that it is evidence and no rating: it belongs beside every chance.
          *     `span` names the time span and `no_span` a chance that stands out at none.
-         *     `confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display
-         *     of the check, and to the explanation of a chance.
+         *     `confirmed` and `not_confirmed` are the marks of a horizon. `figures` names those of the check
+         *     by their field in `ChanceJudgementOut`. `too_few_cases` marks figures of `BaseBreakoutsOut`
+         *     with `enough_cases` false. `notes` belong to every display of the check, and to the
+         *     explanation of a chance.
          */
         ChanceInfo: {
             /** Name */
@@ -779,6 +781,9 @@ export interface components {
             spans: components["schemas"]["TimeSpanInfo"][];
             /** Features */
             features: components["schemas"]["ChanceFeatureInfo"][];
+            /** Figures */
+            figures: components["schemas"]["FigureTextOut"][];
+            too_few_cases: components["schemas"]["DescribedName"];
             /** Notes */
             notes: string[];
         };

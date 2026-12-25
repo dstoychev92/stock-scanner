@@ -1742,6 +1742,16 @@
             "type": "array",
             "title": "Features"
           },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/FigureTextOut"
+            },
+            "type": "array",
+            "title": "Figures"
+          },
+          "too_few_cases": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -1763,10 +1773,12 @@
           "not_confirmed",
           "spans",
           "features",
+          "figures",
+          "too_few_cases",
           "notes"
         ],
         "title": "ChanceInfo",
-        "description": "The fixed texts of the chance of gain.\n\n`description` says that it is evidence and no rating: it belongs beside every chance.\n`span` names the time span and `no_span` a chance that stands out at none.\n`confirmed` and `not_confirmed` are the marks of a horizon. `notes` belong to every display\nof the check, and to the explanation of a chance."
+        "description": "The fixed texts of the chance of gain.\n\n`description` says that it is evidence and no rating: it belongs beside every chance.\n`span` names the time span and `no_span` a chance that stands out at none.\n`confirmed` and `not_confirmed` are the marks of a horizon. `figures` names those of the check\nby their field in `ChanceJudgementOut`. `too_few_cases` marks figures of `BaseBreakoutsOut`\nwith `enough_cases` false. `notes` belong to every display of the check, and to the\nexplanation of a chance."
       },
       "ChanceJudgementOut": {
         "properties": {
