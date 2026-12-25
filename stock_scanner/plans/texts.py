@@ -2,7 +2,12 @@
 
 from stock_scanner.numeric import rounded
 from stock_scanner.plans.backtest import PlanBacktest, PlanPeriod
-from stock_scanner.plans.figures import ReturnFigures, SimulationFigures, TradeFigures
+from stock_scanner.plans.figures import (
+    HoldingComparison,
+    ReturnFigures,
+    SimulationFigures,
+    TradeFigures,
+)
 from stock_scanner.plans.plan import Plan, PlanLevel
 from stock_scanner.plans.rule_texts import money, percent
 from stock_scanner.plans.rules import PlanId
@@ -42,8 +47,9 @@ SURVIVORSHIP_NOTE = (
     "which makes the results look better than they were."
 )
 INSIDE_DAY_NOTE = (
-    "Daily prices do not say what happened first inside a session. If a session reached both the "
-    "stop-loss and the sell level, the stop-loss counts."
+    "Daily prices do not say what happened first inside a session after its open. If the price "
+    "opened beyond a level, the trade was sold at the open. If it reached both the stop-loss and "
+    "the sell level later in the session, the stop-loss counts."
 )
 FILL_NOTE = "A real order may be filled at a worse price than the rules assume."
 RISING_YEARS_NOTE = (
@@ -142,13 +148,37 @@ def _figure_lines(figures: SimulationFigures, backtest: PlanBacktest) -> list[st
         lines.append(f"Still open, at the last close: {_returns_text(figures.open, backtest)}")
     comparison = figures.comparison
     if comparison.holding.trades:
-        sessions = backtest.holding_sessions
         lines += [
             f"Same purchases, by the plan: {_returns_text(comparison.plan, backtest)}",
-            f"Same purchases, just held for {sessions} sessions: "
+            f"  {_spread_text(comparison.plan, backtest)}",
+            f"Same purchases, just held for {backtest.holding_sessions} sessions: "
             f"{_returns_text(comparison.holding, backtest)}",
+            f"  {_spread_text(comparison.holding, backtest)}",
         ]
-    return lines
+    return [*lines, comparison_text(comparison, backtest)]
+
+
+def comparison_text(comparison: HoldingComparison, backtest: PlanBacktest) -> str:
+    """Return what the plan did against just holding, on average and at the bad end.
+
+    The sentence names both sides without a verdict, so it holds whichever did better.
+    """
+    plan, holding = comparison.plan, comparison.holding
+    held = f"holding {backtest.holding_sessions} sessions"
+    if not holding.trades:
+        return f"No purchase is old enough yet to compare the plan with {held}."
+    purchases = "1 purchase" if holding.trades == 1 else f"{holding.trades:,} purchases"
+    text = (
+        f"Over {purchases}, the plan returned "
+        f"{percent(plan.mean_return, signed=True, decimals=2)} on average, against "
+        f"{percent(holding.mean_return, signed=True, decimals=2)} for {held}. The worst "
+        f"{percent(backtest.tail_share, decimals=0)} of the results were at or below "
+        f"{percent(plan.low_tail, signed=True)} with the plan, and at or below "
+        f"{percent(holding.low_tail, signed=True)} with holding."
+    )
+    if holding.enough_trades:
+        return text
+    return f"{text} These are {too_few_text(backtest.min_trades)}."
 
 
 def _closed_lines(figures: TradeFigures, backtest: PlanBacktest) -> list[str]:
@@ -161,15 +191,17 @@ def _closed_lines(figures: TradeFigures, backtest: PlanBacktest) -> list[str]:
     )
     if figures.mean_r is not None:
         held = f"mean {rounded(figures.mean_r, 3):+.3f} times the risk; {held}"
+    return [f"  {held}", f"  {', '.join(shares)}", f"  {_spread_text(figures, backtest)}"]
+
+
+def _spread_text(figures: ReturnFigures, backtest: PlanBacktest) -> str:
     tail = percent(backtest.tail_share, decimals=0)
-    return [
-        f"  {held}",
-        f"  {', '.join(shares)}",
-        f"  worst {percent(figures.worst, signed=True)}, "
+    return (
+        f"worst {percent(figures.worst, signed=True)}, "
         f"best {percent(figures.best, signed=True)}; "
         f"the worst {tail} at or below {percent(figures.low_tail, signed=True)}, the best {tail} "
-        f"at or above {percent(figures.high_tail, signed=True)}",
-    ]
+        f"at or above {percent(figures.high_tail, signed=True)}"
+    )
 
 
 def _returns_text(figures: ReturnFigures, backtest: PlanBacktest) -> str:

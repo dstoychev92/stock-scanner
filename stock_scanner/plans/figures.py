@@ -36,7 +36,16 @@ class SignalCounts:
 class ReturnFigures:
     """The returns of some trades after costs; None without a trade.
 
-    `enough_trades` is false where there are too few to judge by.
+    Attributes:
+        trades: Number of trades.
+        enough_trades: False where there are too few to judge by.
+        gain_share: Share of the trades with a return above zero.
+        mean_return: The mean return.
+        median_return: The middle return.
+        worst: The lowest return.
+        best: The highest return.
+        low_tail: The return that the worst `[plans] tail_share` of the trades did not exceed.
+        high_tail: The return that the best ones reached.
     """
 
     trades: int
@@ -44,6 +53,10 @@ class ReturnFigures:
     gain_share: float | None
     mean_return: float | None
     median_return: float | None
+    worst: float | None
+    best: float | None
+    low_tail: float | None
+    high_tail: float | None
 
 
 @dataclass(frozen=True)
@@ -55,20 +68,12 @@ class TradeFigures(ReturnFigures):
         mean_sessions: Sessions held, the days of buying and of selling included.
         median_sessions: The middle number of them.
         exit_shares: Share of the trades per reason that ended any of them.
-        worst: The lowest return.
-        best: The highest return.
-        low_tail: The return that the worst `[plans] tail_share` of the trades did not exceed.
-        high_tail: The return that the best ones reached.
     """
 
     mean_r: float | None
     mean_sessions: float | None
     median_sessions: float | None
     exit_shares: Mapping[ExitReason, float]
-    worst: float | None
-    best: float | None
-    low_tail: float | None
-    high_tail: float | None
 
 
 @dataclass(frozen=True)
@@ -144,32 +149,28 @@ def _signal_counts(outcomes: pd.Series) -> SignalCounts:
 def _return_figures(returns: pd.Series, plans: PlanSettings) -> ReturnFigures:
     values = returns.to_numpy(dtype=float)
     count = len(values)
+    if not count:
+        return ReturnFigures(0, False, *[None] * 7)
+    low_tail, high_tail = np.quantile(values, [plans.tail_share, 1 - plans.tail_share])
     return ReturnFigures(
         trades=count,
         enough_trades=count >= plans.min_trades,
-        gain_share=float((without_rounding_errors(values) > 0).mean()) if count else None,
-        mean_return=float(values.mean()) if count else None,
-        median_return=float(np.median(values)) if count else None,
+        gain_share=float((without_rounding_errors(values) > 0).mean()),
+        mean_return=float(values.mean()),
+        median_return=float(np.median(values)),
+        worst=float(values.min()),
+        best=float(values.max()),
+        low_tail=float(low_tail),
+        high_tail=float(high_tail),
     )
 
 
 def _trade_figures(trades: pd.DataFrame, plans: PlanSettings) -> TradeFigures:
     returns = _return_figures(trades["return"], plans)
     if trades.empty:
-        nothing = dict.fromkeys(
-            [
-                "mean_r",
-                "mean_sessions",
-                "median_sessions",
-                "worst",
-                "best",
-                "low_tail",
-                "high_tail",
-            ]
-        )
+        nothing = dict.fromkeys(["mean_r", "mean_sessions", "median_sessions"])
         return TradeFigures(**vars(returns), **nothing, exit_shares={})
     multiples = trades["r_multiple"]
-    low_tail, high_tail = trades["return"].quantile([plans.tail_share, 1 - plans.tail_share])
     shares = trades["reason"].value_counts(normalize=True)
     return TradeFigures(
         **vars(returns),
@@ -177,8 +178,4 @@ def _trade_figures(trades: pd.DataFrame, plans: PlanSettings) -> TradeFigures:
         mean_sessions=float(trades["sessions"].mean()),
         median_sessions=float(trades["sessions"].median()),
         exit_shares={reason: float(shares[reason]) for reason in ExitReason if reason in shares},
-        worst=float(trades["return"].min()),
-        best=float(trades["return"].max()),
-        low_tail=float(low_tail),
-        high_tail=float(high_tail),
     )

@@ -22,6 +22,7 @@ from stock_scanner.plans.texts import (
     OPEN_TRADES_NOTE,
     backtest_lines,
     backtest_notes,
+    comparison_text,
 )
 from tests.helpers import bars_from_closes, tune
 from tests.plan_helpers import QUIET, Bar, ohlc, signal_on
@@ -59,9 +60,13 @@ def short_trade(settings: Settings, *after: Bar) -> pd.Series:
         ([QUIET, (101, 103, 100, 102)], 103, ExitReason.TARGET, 2),
         # The open is above the target already.
         ([QUIET, (105, 106, 104, 105)], 105, ExitReason.TARGET, 2),
-        # Both in one session: the stop counts, even after an open above the target.
+        # Both in one session after an open between them: the stop counts.
         ([QUIET, (100, 104, 98, 103)], 98.5, ExitReason.STOP, 2),
-        ([QUIET, (105, 106, 98, 105)], 98.5, ExitReason.STOP, 2),
+        # The open comes first: above or at the target it is sold there, whatever follows.
+        ([QUIET, (105, 106, 98, 105)], 105, ExitReason.TARGET, 2),
+        ([QUIET, (103, 104, 98, 99)], 103, ExitReason.TARGET, 2),
+        # And below the stop it is sold there, although the target is reached later.
+        ([QUIET, (95, 104, 94, 103)], 95, ExitReason.STOP, 2),
         # The session of the entry counts.
         ([(100, 101, 98, 99)], 98.5, ExitReason.STOP, 1),
         ([(100, 104, 99, 103)], 103, ExitReason.TARGET, 1),
@@ -213,10 +218,14 @@ def test_simulation_agrees_with_a_plain_loop(settings: Settings) -> None:
             window = bars.loc[trade.entry_day :].iloc[:limit]
             expected = (bars["close"].iloc[-1], ExitReason.OPEN)
             for number, bar in enumerate(window.itertuples(), start=1):
-                if bar.low <= trade.stop:
-                    expected = (min(bar.open, trade.stop), ExitReason.STOP)
+                if bar.open <= trade.stop:
+                    expected = (bar.open, ExitReason.STOP)
+                elif bar.open >= trade.target:
+                    expected = (bar.open, ExitReason.TARGET)
+                elif bar.low <= trade.stop:
+                    expected = (trade.stop, ExitReason.STOP)
                 elif bar.high >= trade.target:
-                    expected = (max(bar.open, trade.target), ExitReason.TARGET)
+                    expected = (trade.target, ExitReason.TARGET)
                 elif number == limit:
                     expected = (bar.close, ExitReason.TIME_LIMIT)
                 else:
@@ -293,6 +302,13 @@ def test_figures_by_hand(settings: Settings) -> None:
     assert comparison.holding.mean_return == pytest.approx(0.05)
     assert comparison.holding.median_return == pytest.approx(0.05)
     assert comparison.holding.gain_share == 0.75
+    # Sorted, holding returned -10%, 4%, 6%, 20% and the plan -5%, -2%, 10%, 30%.
+    holding, plan = comparison.holding, comparison.plan
+    assert (holding.worst, holding.best) == (-0.10, 0.20)
+    assert holding.low_tail == pytest.approx(-0.10 + 0.15 * 0.14)
+    assert holding.high_tail == pytest.approx(0.20 - 0.15 * 0.14)
+    assert (plan.worst, plan.best) == (-0.05, 0.30)
+    assert plan.low_tail == pytest.approx(-0.05 + 0.15 * 0.03)
 
 
 def test_enough_trades(settings: Settings) -> None:
@@ -405,5 +421,24 @@ def test_backtest_as_text(two_years: PlanBacktest) -> None:
     ) in lines
     assert "    50.0% at the sell level, 50.0% at the stop-loss" in lines
     assert "Entered in 2021" in lines
+    assert "  No purchase is old enough yet to compare the plan with holding 10 sessions." in lines
     assert lines[-len(BACKTEST_NOTES) :] == BACKTEST_NOTES
     assert OPEN_TRADES_NOTE in backtest_notes(LONG)
+
+
+def test_comparison_as_a_sentence(settings: Settings, two_years: PlanBacktest) -> None:
+    def sentence(trades: int, plan: float, holding: float) -> str:
+        row = ("AAA", "2020-01-02", ExitReason.TIME_LIMIT, 10, plan, 1.0, holding)
+        figures = simulation_figures(made_up([row] * trades), settings.plans)
+        return comparison_text(figures.comparison, two_years)
+
+    assert sentence(1200, 0.0107, 0.0305) == (
+        "Over 1,200 purchases, the plan returned +1.07% on average, against +3.05% for holding "
+        "10 sessions. The worst 5% of the results were at or below +1.1% with the plan, and at or "
+        "below +3.1% with holding."
+    )
+    assert "the plan returned +2.00% on average, against -1.00%" in sentence(30, 0.02, -0.01)
+    assert "too few" not in sentence(30, 0.02, -0.01)
+    few = sentence(1, -0.02, 0.01)
+    assert few.startswith("Over 1 purchase, the plan returned -2.00% on average")
+    assert few.endswith("These are fewer than 30 trades, too few to judge by.")
