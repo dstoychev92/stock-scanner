@@ -7,7 +7,12 @@ import pytest
 from stock_scanner.config import Settings
 from stock_scanner.eligibility import is_eligible
 from stock_scanner.prices.adjust import adjusted_bars
-from stock_scanner.signals.definitions import SIGNALS, TICKER_SIGNALS
+from stock_scanner.signals.definitions import (
+    SIGNALS,
+    TICKER_SIGNALS,
+    TICKER_WARNINGS,
+    WARNINGS,
+)
 from stock_scanner.signals.engine import (
     DETAIL_COLUMNS,
     compute_signals,
@@ -133,7 +138,8 @@ def test_universe_with_odd_histories(settings: Settings) -> None:
 
     dates = long.index.union(late.index)
     assert list(result.active) == list(SIGNALS)
-    for frame in [*result.active.values(), result.eligible]:
+    assert list(result.warnings) == list(WARNINGS)
+    for frame in [*result.active.values(), *result.warnings.values(), result.eligible]:
         assert frame.index.equals(dates)
         assert list(frame.columns) == list(bars)
         assert all(pd.api.types.is_bool_dtype(dtype) for dtype in frame.dtypes)
@@ -152,6 +158,9 @@ def test_universe_with_odd_histories(settings: Settings) -> None:
         for signal in TICKER_SIGNALS:
             column = result.active[signal].loc[raw.index, ticker]
             assert column.to_list() == single.active[signal].to_list()
+        for sign in TICKER_WARNINGS:
+            column = result.warnings[sign].loc[raw.index, ticker]
+            assert column.to_list() == single.warnings[sign].to_list()
         assert details.loc[ticker, "rsi"] == single.details["rsi"].iloc[-1]
 
 
@@ -193,13 +202,16 @@ def test_empty_universe(settings: Settings) -> None:
 
 
 def test_no_look_ahead_for_one_ticker(settings: Settings) -> None:
-    seen = dict.fromkeys([*TICKER_SIGNALS, "eligible", "below swing low"], False)
+    names = [*TICKER_SIGNALS, *TICKER_WARNINGS, "eligible", "below swing low"]
+    seen = dict.fromkeys(names, False)
     for seed in range(4):
         bars = adjusted_bars(random_bars(seed))
         full = compute_signals(bars, settings)
         eligible = is_eligible(bars, settings.universe.filters)
         for signal in TICKER_SIGNALS:
             seen[signal] |= full.active[signal].any()
+        for sign in TICKER_WARNINGS:
+            seen[sign] |= full.warnings[sign].any()
         seen["eligible"] |= eligible.any()
         lower = full.details["low_since_swing_low"] < full.details["swing_low"]
         seen["below swing low"] |= lower.any()
@@ -208,6 +220,9 @@ def test_no_look_ahead_for_one_ticker(settings: Settings) -> None:
             cut = compute_signals(past, settings)
             pd.testing.assert_frame_equal(
                 cut.active.iloc[-1:], full.active.iloc[end - 1 : end], check_freq=False
+            )
+            pd.testing.assert_frame_equal(
+                cut.warnings.iloc[-1:], full.warnings.iloc[end - 1 : end], check_freq=False
             )
             pd.testing.assert_frame_equal(
                 cut.details.iloc[-1:],
@@ -225,6 +240,7 @@ def test_no_look_ahead_for_the_universe(settings: Settings) -> None:
     benchmark = random_bars(99)
     full = compute_universe_signals(bars, benchmark, settings)
     assert full.active["R1"].any(axis=None)
+    assert full.warnings["W7"].any(axis=None)
     for end in range(260, 701, 40):
         cut = compute_universe_signals(
             {ticker: raw.iloc[:end] for ticker, raw in bars.items()},
@@ -233,4 +249,6 @@ def test_no_look_ahead_for_the_universe(settings: Settings) -> None:
         )
         for signal in SIGNALS:
             assert cut.active[signal].iloc[-1].equals(full.active[signal].iloc[end - 1])
+        for sign in WARNINGS:
+            assert cut.warnings[sign].iloc[-1].equals(full.warnings[sign].iloc[end - 1])
         assert cut.eligible.iloc[-1].equals(full.eligible.iloc[end - 1])

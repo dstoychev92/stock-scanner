@@ -1,10 +1,20 @@
-"""The registry of buy signals: id, group, name and a plain description.
+"""The registries of buy signals and of warning signs: id, name and a plain description.
+
+Two registries, because warning signs are only shown. Whatever rates, groups, compares or learns
+from "the signals" goes through `SIGNALS` and so cannot meet a warning sign by mistake.
 
 The descriptions name no periods or thresholds, because those are settings.
 """
 
 from dataclasses import dataclass
 from enum import StrEnum
+
+
+class SignKind(StrEnum):
+    """What a sign claims: a buy signal is a good sign, the other kind is a warning sign."""
+
+    GOOD = "good"
+    WARNING = "warning"
 
 
 class SignalGroup(StrEnum):
@@ -142,3 +152,63 @@ SIGNALS: dict[str, SignalDefinition] = {signal.id: signal for signal in _DEFINIT
 # This signal compares stocks with each other, so it needs the whole universe.
 UNIVERSE_SIGNAL = "R1"
 TICKER_SIGNALS: list[str] = [signal for signal in SIGNALS if signal != UNIVERSE_SIGNAL]
+
+
+@dataclass(frozen=True)
+class WarningDefinition:
+    """What a warning sign is called and what it means. It belongs to no signal group."""
+
+    id: str
+    name: str
+    description: str
+
+
+# Each is the mirror image of a buy signal, with the settings of that signal. They were fixed
+# before their backtest was seen.
+_WARNING_DEFINITIONS = [
+    WarningDefinition(
+        "W1",
+        "Downtrend",
+        "The price is below its medium-term average, which is below a falling long-term average.",
+    ),
+    WarningDefinition(
+        "W2",
+        "Death cross",
+        "The medium-term average recently crossed below the long-term average and is still below.",
+    ),
+    WarningDefinition(
+        "W3",
+        "Weekly downtrend",
+        "On the weekly chart the price is below its long-term average, and that average is "
+        "falling.",
+    ),
+    WarningDefinition(
+        "W4",
+        "Breakdown",
+        "The price closed below its lowest close of recent months on clearly higher volume than "
+        "usual.",
+    ),
+    WarningDefinition(
+        "W5",
+        "New 52-week low",
+        "The price closed lower than on any day of the past year.",
+    ),
+    WarningDefinition(
+        "W6",
+        "Selling volume dominates",
+        "In recent months clearly more shares changed hands on down days than on up days.",
+    ),
+    WarningDefinition(
+        "W7",
+        "Relative weakness",
+        "The stock is among the weakest of the universe over six months and did worse than the "
+        "market over three.",
+    ),
+]
+
+WARNINGS: dict[str, WarningDefinition] = {sign.id: sign for sign in _WARNING_DEFINITIONS}
+
+YEAR_LOW_WARNING = "W5"
+# Like the relative strength it needs the whole universe.
+UNIVERSE_WARNING = "W7"
+TICKER_WARNINGS: list[str] = [sign for sign in WARNINGS if sign != UNIVERSE_WARNING]

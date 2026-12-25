@@ -36,7 +36,7 @@ from stock_scanner.config import Settings
 from stock_scanner.market_conditions import MARKET_COLUMNS
 from stock_scanner.rating import group_scores, signs_ratings
 from stock_scanner.scan import run_scan
-from stock_scanner.signals.definitions import SIGNALS
+from stock_scanner.signals.definitions import SIGNALS, WARNINGS
 from stock_scanner.signals.engine import UniverseSignals
 from stock_scanner.storage import app_store
 from stock_scanner.storage.app_store import AppStore, no_backtest_text
@@ -83,6 +83,7 @@ def tiny_analysis(
     active = dict.fromkeys(SIGNALS, frame({}))
     active |= {"T1": frame({"A": [0, 2, 4], "B": [0, 3]}), "B1": frame({"B": [3]})}
     eligible = ~frame({"B": [3]})
+    warnings = dict.fromkeys(WARNINGS, frame({}))
     groups = group_scores(active)
     return UniverseAnalysis(
         preset="tiny",
@@ -90,7 +91,7 @@ def tiny_analysis(
         as_of=DATES[-1].date(),
         bars={ticker: bars_from_closes(closes) for ticker, closes in stocks.items()},
         benchmark_bars=bars_from_closes(INDEX),
-        signals=UniverseSignals(active, eligible, pd.DataFrame(), frame({}), frame({}), frame({})),
+        signals=UniverseSignals(active, eligible, pd.DataFrame(), frame({}), frame({}), warnings),
         groups=groups,
         signs=signs_ratings(active, eligible, settings.strategies),
         conditions=pd.DataFrame({"score": SCORES}, index=DATES),

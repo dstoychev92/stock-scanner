@@ -1,1 +1,1 @@
-"""Buy signals: their definitions, their rules and the engine that computes them."""
+"""Buy signals and warning signs: their definitions, their rules and the engine for both."""
