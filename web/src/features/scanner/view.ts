@@ -15,7 +15,7 @@ export interface ScannerView {
   /** A part of a ticker or company name. */
   search: string
   sector: string | null
-  /** Only stocks with an active signal of this group. Not together with `warning`. */
+  /** Only stocks with an active signal of this group. Not together with the next two. */
   group: SignalGroup | null
   /** Only stocks with this warning sign, by its id. */
   warning: string | null
@@ -74,7 +74,7 @@ export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {
   const column = (sortBy as SortColumn | null) ?? "rating"
   const group =
     meta.signal_groups.find(({ id }) => id === params.get("group"))?.id ?? null
-  const withoutWarnings = params.get("warnings") === "none"
+  const withoutWarnings = group === null && params.get("warnings") === "none"
   const warning = meta.signals.find(
     ({ id, kind }) => kind === "warning" && id === params.get("warning")
   )
@@ -88,7 +88,7 @@ export function viewFromUrl(params: URLSearchParams, meta: Meta): ScannerView {
     search: params.get("q") ?? "",
     sector: params.get("sector"),
     group,
-    // An address may ask for what the toolbar cannot: the choices exclude each other.
+    // The three are choices of one filter, so of an address with several only one counts.
     warning: group === null && !withoutWarnings ? (warning?.id ?? null) : null,
     withoutWarnings,
     bestStrategy:

@@ -1,4 +1,4 @@
-import { Search } from "lucide-react"
+import { Search, X } from "lucide-react"
 
 import type { Meta } from "@/api/types"
 import { Choice } from "@/components/Choice"
@@ -22,6 +22,8 @@ import { rankedBy, type ScannerView, strategyFilters } from "./view"
 
 // The select needs a value for "no filter", and no sector or group is called this.
 const ALL = "*"
+// Beside the ids of the signal groups and of the warning signs.
+const WITHOUT_WARNINGS = "none"
 
 interface ToolbarProps {
   meta: Meta
@@ -128,32 +130,27 @@ export function Toolbar({
             name,
             options:
               id === "warning"
-                ? meta.signals.filter(({ kind }) => kind === id)
+                ? [
+                    { id: WITHOUT_WARNINGS, name: "No warning signs" },
+                    ...meta.signals.filter(({ kind }) => kind === id),
+                  ]
                 : meta.signal_groups,
           }))}
-          value={view.group ?? view.warning}
+          value={
+            view.withoutWarnings
+              ? WITHOUT_WARNINGS
+              : (view.group ?? view.warning)
+          }
           onChange={(chosen) => {
             const group = meta.signal_groups.find(({ id }) => id === chosen)
-            onChange(
-              group || chosen === null
-                ? { group: group?.id ?? null, warning: null }
-                : { group: null, warning: chosen, withoutWarnings: false }
-            )
-          }}
-        />
-      )}
-      {!view.showExcluded && (
-        <FilterToggle
-          pressed={view.withoutWarnings}
-          onChange={(withoutWarnings) => {
+            const withoutWarnings = chosen === WITHOUT_WARNINGS
             onChange({
+              group: group?.id ?? null,
+              warning: group || withoutWarnings ? null : chosen,
               withoutWarnings,
-              warning: withoutWarnings ? null : view.warning,
             })
           }}
-        >
-          No warning signs
-        </FilterToggle>
+        />
       )}
       {!view.showExcluded && (
         <FilterSelect
@@ -167,14 +164,17 @@ export function Toolbar({
         />
       )}
       {!view.showExcluded && (
-        <FilterToggle
+        <Toggle
+          size="sm"
+          variant="outline"
           pressed={view.withExplanation}
-          onChange={(withExplanation) => {
+          onPressedChange={(withExplanation) => {
             onChange({ withExplanation })
           }}
+          className="font-normal text-muted-foreground data-[state=on]:font-medium data-[state=on]:text-foreground"
         >
           Explained
-        </FilterToggle>
+        </Toggle>
       )}
       {/* Together, so that the count never wraps to a line of its own. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
@@ -205,36 +205,17 @@ export function Toolbar({
         )}
         {isFiltered && (
           <Button
-            size="sm"
+            size="icon-sm"
             variant="ghost"
             aria-label="Clear filters"
+            title="Clear filters"
             onClick={onClear}
           >
-            Clear
+            <X aria-hidden />
           </Button>
         )}
       </div>
     </section>
-  )
-}
-
-interface FilterToggleProps {
-  pressed: boolean
-  onChange: (pressed: boolean) => void
-  children: string
-}
-
-function FilterToggle({ pressed, onChange, children }: FilterToggleProps) {
-  return (
-    <Toggle
-      size="sm"
-      variant="outline"
-      pressed={pressed}
-      onPressedChange={onChange}
-      className="font-normal text-muted-foreground data-[state=on]:font-medium data-[state=on]:text-foreground"
-    >
-      {children}
-    </Toggle>
   )
 }
 
@@ -266,7 +247,10 @@ function FilterSelect<T extends string>({
       <SelectTrigger
         size="sm"
         aria-label={label}
-        className="max-w-52 text-[13px]"
+        // The full name of a choice that is cut off.
+        title={options.find(({ id }) => id === value)?.name}
+        // So narrow that the toolbar stays on one row at 1600 px with a filter set.
+        className="max-w-36 text-[13px]"
       >
         {/* A sector from an old link may not be in this scan. */}
         <SelectValue placeholder={value} />

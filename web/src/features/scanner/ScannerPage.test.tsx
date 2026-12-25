@@ -502,26 +502,29 @@ describe("the filters", () => {
       within(part)
         .getAllByRole("option")
         .map((option) => option.textContent)
-    ).toEqual(["Downtrend", "Breakdown"])
+    ).toEqual(["No warning signs", "Downtrend", "Breakdown"])
     await user.click(within(part).getByRole("option", { name: "Downtrend" }))
     expect(tickers()).toEqual(["CCC", "BRK.B"])
     await expectAddress("?warning=W1")
 
-    // The two exclude each other.
-    const toggle = screen.getByRole("button", { name: "No warning signs" })
-    await user.click(toggle)
+    // One filter: each choice replaces the one before.
+    const filter = screen.getByRole("combobox", { name: "Signals" })
+    await choose("Signals", "No warning signs")
     expect(tickers()).toEqual(["AAA", "BBB"])
+    expect(filter).toHaveTextContent("No warning signs")
     await expectAddress("?warnings=none")
-    expect(screen.getByRole("combobox", { name: "Signals" })).toHaveTextContent(
-      "Any signals"
-    )
     await choose("Signals", "Trend")
-    expect(tickers()).toEqual(["AAA"])
-    await expectAddress("?group=trend&warnings=none")
+    expect(tickers()).toEqual(["AAA", "CCC"])
+    await expectAddress("?group=trend")
+    await choose("Signals", "No warning signs")
     await choose("Signals", "Breakdown")
     expect(tickers()).toEqual(["BRK.B"])
-    expect(toggle).toHaveAttribute("aria-pressed", "false")
     await expectAddress("?warning=W2")
+    await choose("Signals", "No warning signs")
+    await choose("Signals", "Any signals")
+    expect(tickers()).toHaveLength(4)
+    await expectAddress("")
+    await choose("Signals", "No warning signs")
     await user.click(screen.getByRole("button", { name: "Clear filters" }))
     expect(tickers()).toHaveLength(4)
     await expectAddress("")
@@ -529,10 +532,16 @@ describe("the filters", () => {
 
   it("read the warning signs from the address", async () => {
     await open("?warnings=none&warning=W1")
-    expect(
-      screen.getByRole("button", { name: "No warning signs" })
-    ).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("combobox", { name: "Signals" })).toHaveTextContent(
+      "No warning signs"
+    )
     expect(tickers()).toEqual(["AAA", "BBB"])
+    cleanup()
+    await open("?group=trend&warnings=none")
+    expect(screen.getByRole("combobox", { name: "Signals" })).toHaveTextContent(
+      "Trend"
+    )
+    expect(tickers()).toEqual(["AAA", "CCC"])
     cleanup()
     // A good sign is no choice of its own.
     await open("?warning=T1")
