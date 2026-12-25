@@ -453,6 +453,84 @@ class BacktestSettings(_Section):
         return self
 
 
+class ChanceColorSettings(_Section):
+    """The chances of gain at the red and the green end of the colour scale."""
+
+    red: float = Field(ge=0, le=100)
+    green: float = Field(ge=0, le=100)
+
+    @model_validator(mode="after")
+    def _red_is_lower(self) -> "ChanceColorSettings":
+        if self.red >= self.green:
+            raise ValueError("red must be below green")
+        return self
+
+
+class ChanceFeatureSettings(_Section):
+    """Periods of the values that the chance of gain is estimated from."""
+
+    return_sessions: list[Annotated[int, Field(ge=1)]] = Field(min_length=1)
+    volatility_sessions: int = Field(ge=2)
+    base_sessions: int = Field(ge=2)
+    long_range_sessions: int = Field(ge=2)
+
+    @model_validator(mode="after")
+    def _periods_make_sense(self) -> "ChanceFeatureSettings":
+        if self.return_sessions != sorted(set(self.return_sessions)):
+            raise ValueError("return_sessions must be increasing")
+        if self.base_sessions >= self.long_range_sessions:
+            raise ValueError("base_sessions must be below long_range_sessions")
+        return self
+
+
+class ChanceCheckSettings(_Section):
+    """The check of the chance of gain on later years."""
+
+    min_good_years: float = Field(gt=0, le=1)
+    tail_share: float = Field(gt=0, le=0.5)
+    band_width: int = Field(ge=1, le=100)
+
+    @model_validator(mode="after")
+    def _bands_cover_the_scale(self) -> "ChanceCheckSettings":
+        if 100 % self.band_width:
+            raise ValueError("band_width must divide 100")
+        return self
+
+
+class BaseBreakoutSettings(_Section):
+    """What counts as a breakout from a long low base."""
+
+    max_base_position: float = Field(ge=0, le=1)
+
+
+class ChanceSettings(_Section):
+    """The chance of gain."""
+
+    horizons: list[Annotated[int, Field(ge=1)]] = Field(min_length=4, max_length=4)
+    default_horizon: int
+    case_steps: list[Annotated[int, Field(ge=1)]]
+    ranges: int = Field(ge=2)
+    typical_effect: float = Field(gt=0)
+    independent_stocks: float = Field(gt=0)
+    min_training_sessions: int = Field(ge=1)
+    refit_days: int = Field(ge=1)
+    min_edge_points: float = Field(ge=0)
+    color: ChanceColorSettings
+    features: ChanceFeatureSettings
+    check: ChanceCheckSettings
+    base_breakout: BaseBreakoutSettings
+
+    @model_validator(mode="after")
+    def _horizons_fit_together(self) -> "ChanceSettings":
+        if self.horizons != sorted(set(self.horizons)):
+            raise ValueError("horizons must be increasing")
+        if self.default_horizon not in self.horizons:
+            raise ValueError(f"default_horizon {self.default_horizon} is not one of the horizons")
+        if len(self.case_steps) != len(self.horizons):
+            raise ValueError("case_steps needs one number per horizon")
+        return self
+
+
 class ExplanationModelSettings(_Section):
     """One AI model that can write explanations. Prices are in USD per million tokens."""
 
@@ -625,6 +703,7 @@ class Settings(_Section):
     market_conditions: MarketConditionSettings
     scan: ScanSettings
     backtest: BacktestSettings
+    chance: ChanceSettings
     explain: ExplainSettings
     check: CheckSettings
     history: HistorySettings
