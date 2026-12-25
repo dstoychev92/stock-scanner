@@ -1,0 +1,240 @@
+"""What the portfolio says to the user, and what every display of it must say.
+
+The sentences about what cannot be recorded never contain a number of shares or an amount.
+"""
+
+from collections.abc import Sequence
+from datetime import date
+from decimal import Decimal
+from fractions import Fraction
+
+from stock_scanner.config import Settings
+from stock_scanner.plans.rule_texts import money
+from stock_scanner.portfolio.money import plain_number, rounded_decimal
+
+# The notes under every display
+
+RECORD_NOTE = (
+    "The app only records what you typed in. It is connected to no broker and places no orders."
+)
+DIVIDENDS_NOTE = "Dividends are not counted, neither for a stock nor for the index."
+CURRENT_PRICE_NOTE = (
+    "The current price is the newest cached close of the stock, of the date beside it. It is no "
+    "live price."
+)
+COST_NOTE = (
+    "Shares are sold at the average cost of the position. The fees of a purchase are part of its "
+    "cost, those of a sale lower what it brought."
+)
+FACTS_NOTE = (
+    "Whether a level was reached is a fact about past prices by fixed rules. It is no advice."
+)
+
+
+def portfolio_notes(settings: Settings) -> list[str]:
+    """Return the notes that every display of the portfolio must show."""
+    benchmark = settings.universe.benchmark
+    index_note = (
+        f"The index comparison puts the same money, fees included, into {benchmark} at its close "
+        "of the same days and counts prices only."
+    )
+    currency_note = f"All amounts are in {settings.market.currency}. Nothing is converted."
+    return [
+        RECORD_NOTE,
+        DIVIDENDS_NOTE,
+        currency_note,
+        CURRENT_PRICE_NOTE,
+        COST_NOTE,
+        index_note,
+        FACTS_NOTE,
+    ]
+
+
+# What cannot be recorded
+
+PRICE_FIELD = "The price"
+SHARES_FIELD = "The number of shares"
+AMOUNT_FIELD = "The amount"
+FEES_FIELD = "The fees"
+
+FUTURE_TEXT = "The date is in the future."
+SHARES_OR_AMOUNT_TEXT = "Give either the number of shares or the amount of money, not both."
+SMALL_AMOUNT_TEXT = "The amount is too small to buy a part of a share at this price."
+STRATEGY_OF_SALE_TEXT = "A strategy can only be named for a purchase."
+NO_TICKER_TEXT = "Give a ticker."
+
+
+def no_number_text(field: str) -> str:
+    """Return that a value is no number."""
+    return f"{field} must be a number."
+
+
+def too_small_text(field: str, *, zero: bool) -> str:
+    """Return that a number is negative, or zero where that is not allowed."""
+    return f"{field} must be zero or more." if zero else f"{field} must be above zero."
+
+
+def too_large_text(field: str) -> str:
+    """Return that a number is larger than any that makes sense."""
+    return f"{field} is too large."
+
+
+def too_precise_text(field: str, decimals: int) -> str:
+    """Return that a number has more decimals than can be stored."""
+    return f"{field} can have at most {decimals} decimals."
+
+
+def unknown_ticker_text(ticker: str) -> str:
+    """Return why a stock that the app has never seen cannot be recorded, and what helps."""
+    return (
+        f"{ticker} is not known: it is in no member list and no price of it is cached. Look at the "
+        "spelling. If it is right, check the stock first, which downloads its prices."
+    )
+
+
+def unknown_transaction_text(transaction_id: int) -> str:
+    """Return that there is no such transaction."""
+    return f"There is no transaction {transaction_id}."
+
+
+def unknown_position_text(position_id: int) -> str:
+    """Return that there is no such position."""
+    return f"There is no position {position_id}. It may have been changed or deleted."
+
+
+def oversold_text(ticker: str, day: date) -> str:
+    """Return on which day more shares are sold than are held."""
+    return f"On {day} more shares of {ticker} would be sold than were held."
+
+
+def broken_history_text(ticker: str, day: date) -> str:
+    """Return why the stored transactions of a stock give no position."""
+    return (
+        f"The records of {ticker} do not add up: on {day} more shares are sold than are held. This "
+        "can happen when a split becomes known after a sale was recorded. Correct or delete one of "
+        "the transactions."
+    )
+
+
+# About a position
+
+NO_PRICE_TEXT = (
+    "No price is cached for this stock, so its value is not known and no split is applied."
+)
+NO_RESULT_TEXT = "The stock has no current price to compare with the index."
+NOT_RATED_NOW_TEXT = "Not rated in the newest scan."
+
+
+def split_text(day: date, ratio: Fraction, *, is_plain: bool) -> str:
+    """Return that a split was applied to the transactions before it, and whether it is odd."""
+    if is_plain:
+        return (
+            f"Split of {day}: {ratio.numerator} new for {ratio.denominator} old shares. Earlier "
+            "transactions are shown in new shares."
+        )
+    size = plain_number(rounded_decimal(Decimal(ratio.numerator) / ratio.denominator, 4))
+    return (
+        f"On {day} the price source reports {size} new shares for one old share, and earlier "
+        "transactions are shown in new shares. Such a ratio can be a spin-off, in which the number "
+        "of your shares did not change. Compare it with your broker."
+    )
+
+
+def early_purchase_text(first_day: date) -> str:
+    """Return that splits before the cached prices are not known."""
+    return f"The cached prices start on {first_day}. A split before that day is not applied."
+
+
+def no_index_price_text(benchmark: str, day: date) -> str:
+    """Return why a position cannot be compared with the index."""
+    return f"The index comparison is not known: no close of {benchmark} up to {day} is cached."
+
+
+def left_out_text(what: str, tickers: Sequence[str]) -> str:
+    """Return which stocks a total leaves out.
+
+    Args:
+        what: The figures and the verb, for example "The current value leaves".
+        tickers: The stocks.
+    """
+    return f"{what} out: {', '.join(tickers)}."
+
+
+# The plan and the invalidation level since a purchase
+
+
+def no_price_before_text(day: date) -> str:
+    """Return why there can be no plan for a purchase."""
+    return f"The plan is not known: no price from before {day} is cached."
+
+
+def reached_text(name: str, price: float, reached: date | None, bought: date) -> str:
+    """Return whether the price reached a level since the purchase."""
+    level = f"{name} {money(price)}"
+    if reached is None:
+        return f"{level}: not reached."
+    if reached == bought:
+        return (
+            f"{level}: reached on {reached}, the day of the purchase. Daily prices do not say "
+            "whether that was before or after it."
+        )
+    return f"{level}: reached on {reached}."
+
+
+def session_text(session: int, max_sessions: int | None, passed: date | None) -> str:
+    """Return which session it is, and whether the time limit has passed."""
+    if session == 0:
+        return "No price since the purchase is cached yet."
+    if max_sessions is None:
+        return f"Session {session} since the purchase. This plan has no time limit."
+    if passed is None:
+        return f"Session {session} of {max_sessions}: the time limit has not passed."
+    return f"Session {session}: the time limit of {max_sessions} sessions passed on {passed}."
+
+
+def exit_level_text(price: float, until: date | None, below: date | None) -> str:
+    """Return the moving exit level and whether a close was below that of its day."""
+    level = f"Exit level {money(price)}" + ("" if until is None else f" on {until}")
+    if below is None:
+        return f"{level}: no close has been below it."
+    return f"{level}: the close of {below} was the first below the level of its day."
+
+
+def invalidation_status_text(price: float, name: str, below: date | None, *, waiting: bool) -> str:
+    """Return whether the price closed below the invalidation level stored with a purchase.
+
+    Args:
+        price: The level.
+        name: What it was taken from.
+        below: The first day that closed below it.
+        waiting: Whether there is no close yet that could have.
+    """
+    level = f"Invalidation level stored with the purchase, {money(price)} ({name})"
+    if waiting:
+        return f"{level}: no later close is cached yet."
+    if below is None:
+        return f"{level}: no close has been below it."
+    return f"{level}: closed below it first on {below}."
+
+
+def ended_text(day: date, how: str) -> str:
+    """Return how the plan ended first; `how` is one of the `EXIT_NAMES`."""
+    return f"By the rules of its test, the plan ended on {day}, {how}."
+
+
+def snapshot_date_text(scan_date: date, bought: date) -> str | None:
+    """Return that a snapshot knows more than the buyer did; None if its scan is from before.
+
+    A purchase that is recorded later has the snapshot of the day on which it was typed in.
+    """
+    if scan_date < bought:
+        return None
+    if scan_date == bought:
+        return (
+            f"The ratings include the close of {bought}, the day of the purchase, which was not "
+            "known yet when the shares were bought."
+        )
+    return (
+        f"Recorded after the fact: the ratings are those of {scan_date}, not of the purchase on "
+        f"{bought}."
+    )
