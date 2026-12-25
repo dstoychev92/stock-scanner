@@ -1,6 +1,6 @@
 """The daily pipeline and its background job, with a fake price provider."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import closing
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -22,12 +22,15 @@ from stock_scanner.pipeline import (
     preset_tickers,
     run_pipeline,
 )
+from stock_scanner.plans.backtest import PlanBacktest
 from stock_scanner.prices.provider import PriceBatch, PriceProvider, PriceProviderError
 from stock_scanner.prices.updater import UpdateReport
 from stock_scanner.scan import ScanResult
 from stock_scanner.signals.engine import UniverseSignals, compute_universe_signals
 from stock_scanner.storage.app_store import AppStore
 from stock_scanner.storage.company_store import CompanyStore
+from stock_scanner.storage.plan_store import PlanStore
+from stock_scanner.strategies import Strategy
 from tests.company_helpers import SOUND, FakeCompanyProvider, earnings_on, news_item, with_metrics
 from tests.helpers import FRIDAY, FakeProvider, scan_bars
 
@@ -57,6 +60,9 @@ class Recorder(PipelineObserver):
 
     def backtest_stored(self, run_id: int) -> None:
         self.events.append(f"backtest {run_id}")
+
+    def plans_tested(self, tests: Mapping[Strategy, PlanBacktest]) -> None:
+        self.events.append(f"plans {' '.join(tests)}")
 
     def noticed(self, notice: str) -> None:
         self.events.append(notice)
@@ -101,6 +107,8 @@ def test_pipeline_updates_scans_and_saves(small: Settings, tmp_path: Path) -> No
         "scan 1",
         JobPhase.BACKTESTING,
         "backtest 1",
+        JobPhase.TESTING_PLANS,
+        "plans short_term medium_term long_term",
         JobPhase.RECORDING_HISTORY,
     ]
     assert result.notices == []
@@ -110,15 +118,34 @@ def test_pipeline_updates_scans_and_saves(small: Settings, tmp_path: Path) -> No
         assert store.latest_backtest() == result.backtest
     assert result.backtest_run_id == 1
     assert result.backtest.as_of == result.scan.scan_date
+    with closing(PlanStore(small.storage.app_db)) as plans:
+        assert plans.tests_of(1) == result.plan_tests
+        assert plans.tests_of(2) == {}
+
+
+def test_a_failed_test_of_the_plans_does_not_stop_a_run(
+    small: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object) -> None:
+        raise RuntimeError("no luck")
+
+    monkeypatch.setattr("stock_scanner.pipeline.run_plan_tests", fail)
+    result = run_pipeline(small, FakeProvider(scan_bars()), directory=tmp_path)
+    assert result.plan_tests is None
+    [notice] = result.notices
+    assert notice.startswith("The plans were not tested on the past prices: ")
+    with closing(PlanStore(small.storage.app_db)) as plans:
+        assert plans.tests_of(result.backtest_run_id) == {}
 
 
 def test_backtest_without_a_scan(small: Settings, tmp_path: Path) -> None:
     with pytest.raises(ScanError):
         backtest_cached_prices(small, directory=tmp_path)
     pipeline = run_pipeline(small, FakeProvider(scan_bars()), directory=tmp_path)
-    run_id, backtest = backtest_cached_prices(small, directory=tmp_path)
+    run_id, backtest, plan_tests = backtest_cached_prices(small, directory=tmp_path)
     assert run_id == 2
     assert backtest.statistics == pipeline.backtest.statistics
+    assert plan_tests == pipeline.plan_tests
     with closing(AppStore(small.storage.app_db)) as store:
         assert store.latest_backtest() == backtest
         assert len(store.scan_runs()) == 1
@@ -298,6 +325,8 @@ def test_company_phases_in_order(
         "scan 1",
         JobPhase.BACKTESTING,
         "backtest 1",
+        JobPhase.TESTING_PLANS,
+        "plans short_term medium_term long_term",
         JobPhase.REFRESHING_FIGURES,
         (1, 4),
         (2, 4),

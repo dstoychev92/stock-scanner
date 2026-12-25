@@ -8,6 +8,7 @@ Company quality is known for today only, so it joins one stock at a time (`strat
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TypeVar
 
 import pandas as pd
 
@@ -20,6 +21,8 @@ from stock_scanner.config import (
 from stock_scanner.numeric import weighted_average, weighted_parts
 from stock_scanner.signals.definitions import SIGNALS, SignalGroup
 from stock_scanner.strategies import Strategy
+
+Rating = TypeVar("Rating", float, pd.DataFrame)
 
 MAX_RATING = 100.0
 
@@ -153,12 +156,22 @@ def best_strategy(ratings: Mapping[str, float], min_rating: float) -> Strategy |
     }
     # `max` returns the first of equal ones, and the shortest strategy comes first.
     best = max(known, key=known.__getitem__, default=None)
-    return best if best is not None and known[best] >= min_rating else None
+    return best if best is not None and fits(known[best], min_rating) else None
 
 
-def comparable(rating: float) -> float:
-    """Return a rating without rounding errors, so that equal ratings compare as equal."""
+def comparable(rating: Rating) -> Rating:
+    """Return ratings without rounding errors, so that equal ratings compare as equal."""
     return round(rating, _EQUAL_DECIMALS)
+
+
+def fits(rating: Rating, min_rating: float) -> bool | pd.DataFrame:
+    """Return whether a strategy with this rating fits a stock; never without a rating (NaN).
+
+    Args:
+        rating: One rating, or a frame of them.
+        min_rating: The rating from which on a strategy fits (`[strategies] min_rating`).
+    """
+    return comparable(rating) >= min_rating
 
 
 @dataclass(frozen=True)

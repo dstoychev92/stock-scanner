@@ -122,6 +122,18 @@ export const META: Meta = {
     ],
     notes: ["The chance is a statistic of the past."],
   },
+  plans: {
+    plans: [
+      {
+        id: "short_term",
+        name: "Short-term plan",
+        test_notes: ["Past prices."],
+      },
+    ],
+    levels: [{ id: "buy_limit", name: "Buy limit" }],
+    exit_reasons: [{ id: "stop", name: "Stop-loss" }],
+    notes: ["No advice."],
+  },
   rating: {
     description: "A checklist of good signs.",
     parts: "Signs and quality.",
