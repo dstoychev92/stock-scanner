@@ -172,3 +172,18 @@ def test_weekly_values_with_a_holiday_and_a_partial_week() -> None:
 def test_a_week_belongs_to_one_calendar_week_across_new_year() -> None:
     dates = pd.DatetimeIndex(["2024-12-30", "2025-01-02", "2025-01-05", "2025-01-06"])
     assert np.array_equal(indicators.week_numbers(dates), [0, 0, 0, 1])
+
+
+def test_average_true_range_by_hand() -> None:
+    bars = pd.DataFrame(
+        {
+            "high": series(11, 12, 15, 11, 12),
+            "low": series(9, 10, 13, 10, 8),
+            "close": series(10, 11, 14, 10, 9),
+        }
+    )
+    # The true ranges after the first bar: 12 - 10 = 2; 15 - 11 = 4, from the close before;
+    # 14 - 10 = 4, down from the close before; 12 - 8 = 4.
+    # The mean of the first two is 3, then (3 + 4) / 2 = 3.5 and (3.5 + 4) / 2 = 3.75.
+    assert_values(indicators.average_true_range(bars, 2), NAN, NAN, 3, 3.5, 3.75)
+    assert indicators.average_true_range(bars.iloc[:2], 2).isna().all()

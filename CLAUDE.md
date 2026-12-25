@@ -310,6 +310,17 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   followed breakouts from a long low base (not part of the model), `texts.py` names and the notes
   that every display must show. The settings under `[chance]` were fixed before any result was
   seen: never tune them on the test years. A horizon that is not confirmed is always marked.
+- `stock_scanner/plans/`: "how to act", one plan per strategy (`PlanId`): fixed rules for a buy
+  limit, a stop-loss, a sell level and a time limit, for the long term a moving exit level, and the
+  test of the same rules on past prices. No AI model. `rules.py` every level, for many days at once:
+  the shown plan and the simulation both take theirs from it, `plan.py` the plan of one stock on one
+  day in dollars as traded that day, `rule_texts.py` the rule of each level as a sentence with its
+  numbers, `simulation.py` the trades after an entry signal (one at a time per stock; what a daily
+  bar leaves open goes against the trade), `figures.py` their figures, `backtest.py` the test
+  overall and per entry year, compared with just holding and with the same rules in any stock,
+  `texts.py` names and the notes that every display must show. Figures whose `enough_trades` is
+  false are shown, but marked. The settings under `[plans]` were fixed before the rules were first
+  run on real prices: never tune them on the results.
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
 - `stock_scanner/pipeline.py`: the daily pipeline and the names of its phases, used by
   `scan run` and by the background job. Outcomes are filled in before the explanations,

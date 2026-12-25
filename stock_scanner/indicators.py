@@ -227,3 +227,20 @@ def completed_weekly_average(close: pd.Series, weeks: int, weeks_back: int) -> p
 def _of_earlier_week(weekly: pd.Series, close: pd.Series, weeks_back: int) -> pd.Series:
     numbers = week_numbers(pd.DatetimeIndex(close.index))
     return pd.Series(weekly.shift(weeks_back).to_numpy()[numbers], index=close.index)
+
+
+def average_true_range(bars: pd.DataFrame, sessions: int) -> pd.Series:
+    """Return the average true range with Wilder's smoothing.
+
+    The true range of a day goes from the lower of its low and the close before to the higher
+    of its high and the close before. The first value, at bar `sessions` counted from 0, is a
+    simple mean, as in `relative_strength_index`.
+
+    Args:
+        bars: Bars with `high`, `low` and `close`.
+        sessions: The period of the average.
+    """
+    previous_close = bars["close"].shift(1)
+    highest = np.maximum(bars["high"], previous_close)
+    lowest = np.minimum(bars["low"], previous_close)
+    return _wilder_average(highest - lowest, sessions)
