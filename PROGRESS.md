@@ -223,6 +223,34 @@ Design decisions taken by the lead for stage 8c (2026-12-25):
 - The chance values of a stock are stored in the history log from now on, so that
   they can be scored against what happened.
 
+What the check of the chance model showed, and what the user decided (2026-12-25):
+
+- The model failed its check at all four horizons: on the test years 2020 to
+  2026 its Brier score was 0.08% to 0.11% worse than always stating the share of
+  gains of the training data, and among the stocks of one day it ranked no better
+  than chance (within-day AUC 0.47 to 0.50). Higher stated chances did not come
+  true more often. Shuffled outcomes gave zero skill and a planted leak was
+  detected, so the check itself works. Nothing was tuned on the results.
+- The user's idea, a breakout from a long low base (breakout signal active, no
+  close of the 120 sessions before above the level, their mean close in the lower
+  half of the two-year range; about 7,200 cases): gains in 48.8% of cases after 5
+  sessions against 53.0% for all stock-days, 50.3% against 54.4% after 20, 52.2%
+  against 56.4% after 60, 60.2% against 60.8% after 252. One definition, fixed
+  before outcomes were seen.
+- The user decided: the chance model is kept as evidence only. It is no rating,
+  no column and no sort order. Its check gets a page, its figures appear in the
+  details of a stock marked "not confirmed", and they are logged daily and scored
+  against the outcomes. It is fitted again regularly on everything known by then
+  and the check is repeated each time, so that it can show if it ever holds up
+  (the user: "the model should keep track of when those hold up and train
+  itself").
+- The user's design for the time span instead: three ratings per stock from 0 to
+  100, one per strategy (short-, medium- and long-term), each a checklist of good
+  signs for that kind of trade, checked in the backtest at its own time span. The
+  main row of the table shows the strategy that fits the stock best and its
+  rating; the row can be expanded to show all three. These replace the two
+  ratings "All groups" and "Best entry".
+
 Design decisions taken by the lead:
 
 - Two database files. `data/prices.sqlite` is the price cache and can always be
