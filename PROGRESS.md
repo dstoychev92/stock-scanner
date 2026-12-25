@@ -16,12 +16,13 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
-| 9 to 14 | See "Build stages" in the brief | Not started |
+| 8c | Chance of gain: a rating that is a probability, with its time span (added by the user on 2026-12-24) | In progress (started 2026-12-25) |
+| 9 | Portfolio | Paused before it was started; its answers are recorded below |
+| 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the user approved stage 8 and said "Start stage 9", then asked on
-2026-12-24 for a change of the rating itself (see "Requested by the user on
-2026-12-24" below). Stage 9 is paused until that is decided: nothing of it is
-built, its two answers are recorded below. Stage 9b (alerts) follows stage 9.
+Next step: stage 8c in two pull requests: the model, its check on later years
+and the scan (engine and API), then the screens. After the user's approval of
+8c: stage 9 (portfolio), then stage 9b (alerts).
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -174,18 +175,53 @@ Answers from the user for stage 9 (2026-12-24, stage not started):
   preset is added to every daily run as an extra row (rated, explained, logged,
   marked as held) and does not enter the backtest statistics.
 
-Requested by the user on 2026-12-24 (under discussion, nothing built):
+Requested by the user on 2026-12-24, decided on 2026-12-25 (stage 8c):
 
-- "We need to set the '0-100' rating for a stock based on the probability that
-  it will go up (make a profit)", and a column that says in short whether the
-  prediction is about a short profit or one that may take longer.
-- What the stored backtest says about this today (scan of 2026-12-21): the share
-  of past cases with a gain is 52.6% after 5 sessions, 54.2% after 20 and 56.3%
-  after 60 for all stock-days. By combination of active signal groups the
-  20-session share of today's 1,320 stocks lies between 50.9% and 73.1%, for 8
-  of 10 stocks between 52.9% and 56.7%, with only 34 different values. A rating
-  that is this share would rank poorly; a finer estimate needs a model fitted on
-  the indicator values and tested on later years.
+- The request: "We need to set the '0-100' rating for a stock based on the
+  probability that it will go up (make a profit)", and a column that says in
+  short whether the prediction is about a short profit or one that may take
+  longer.
+- What the stored backtest said (scan of 2026-12-21): the share of past cases
+  with a gain is 52.6% after 5 sessions, 54.2% after 20 and 56.3% after 60 for
+  all stock-days. By combination of active signal groups the 20-session share of
+  the 1,320 rated stocks lies between 50.9% and 73.1%, for 8 of 10 stocks between
+  52.9% and 56.7%, with only 34 different values. That cannot rank stocks.
+- The user's answers:
+  - The chance is estimated by a model fitted in code on the indicator values
+    of the past and tested on later years; no AI model.
+  - The table shows two ratings: "Good signs" (the Best entry buy rating) and
+    "Chance of gain" with its time span. The All groups rating moves into the
+    details.
+  - The time span is short (about a week), medium (about a month), long (about
+    three months) or very long (a year and more, asked for by the user).
+  - It is built now, before the portfolio.
+
+Design decisions taken by the lead for stage 8c (2026-12-25):
+
+- The chance of a horizon is the probability that the close that many sessions
+  later is above today's close, on adjusted prices, as the outlooks and the
+  outcomes of the history log define it. Horizons: 5, 20, 60 and 252 sessions, a
+  setting of their own; the horizons of the backtest stay 5, 20 and 60.
+- The model is a scorecard: every indicator value falls into one of a few ranges
+  and each range adds or takes away a fixed amount (a logistic regression on
+  binned, scale-free values). So the app can show what raises and what lowers the
+  chance of a stock. One model per horizon.
+- It is checked by walking forward: fitted on the years before a year, with a gap
+  so that no outcome reaches into it, and judged on that year. The check compares
+  it with always saying the plain share of gains, and shows whether stated
+  chances came true (calibration). A horizon whose check fails is still shown,
+  marked as not confirmed.
+- The time span of a stock is the horizon at which its chance is furthest above
+  the normal chance of that horizon; none when no horizon stands out. The rating
+  shows the chance at that horizon and its distance from normal beside it.
+- The fitted model is stored and reused; it is fitted again when it is older than
+  a setting. Daily runs only apply it, so a number means the same on every day
+  until the next fit.
+- The written explanations and the AI outlooks are not changed in this stage: the
+  base rate beside an outlook stays that of the same signal groups. Whether the
+  model's chance should replace it is decided after the check on later years.
+- The chance values of a stock are stored in the history log from now on, so that
+  they can be scored against what happened.
 
 Design decisions taken by the lead:
 
