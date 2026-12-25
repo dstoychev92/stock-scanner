@@ -58,7 +58,7 @@ async function open(
 const section = (name = "Why this rating") =>
   screen.getByRole("region", { name })
 const loaded = (text: string | RegExp) => within(section()).findByText(text)
-const table = () => screen.getByRole("grid", { name: "Rated stocks" })
+const table = () => screen.getByRole("treegrid", { name: "Rated stocks" })
 const tickers = () =>
   within(table())
     .getAllByRole("row")
@@ -278,7 +278,7 @@ describe("the invalidation level", () => {
     expect(section()).toHaveTextContent(
       "Invalidation level: 450.00 (Swing low)"
     )
-    await user.click(within(table()).getByText("BBB"))
+    await user.click(screen.getByRole("button", { name: "More about BBB" }))
     expect(section()).toHaveTextContent(
       "Invalidation level: There is no level."
     )
@@ -315,7 +315,7 @@ describe("in the table", () => {
 
   it("can be filtered for, also in the address", async () => {
     await open("")
-    const filter = screen.getByRole("button", { name: "With explanation" })
+    const filter = screen.getByRole("button", { name: "Explained" })
     expect(filter).toHaveAttribute("aria-pressed", "false")
     await user.click(filter)
     expect(tickers()).toEqual(["AAA", "CCC"])
@@ -330,9 +330,10 @@ describe("in the table", () => {
   it("starts filtered from the address", async () => {
     await open("?explained=1&q=copper")
     expect(tickers()).toEqual(["CCC"])
-    expect(
-      screen.getByRole("button", { name: "With explanation" })
-    ).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Explained" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
   })
 })
 

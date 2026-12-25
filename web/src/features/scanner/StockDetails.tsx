@@ -3,6 +3,7 @@ import { useState } from "react"
 import { useExplanation } from "@/api/queries"
 import type { Meta, Scan, ScanRow } from "@/api/types"
 import { DefinitionRows } from "@/components/DefinitionRows"
+import { StockChanceSection } from "@/features/chance/StockChanceSection"
 import { formatDetail, formatPrice, formatSessionDate } from "@/lib/format"
 
 import { AssessmentSections } from "./AssessmentSections"
@@ -66,8 +67,8 @@ export function StockDetails({
       <AssessmentSections row={row} meta={meta} answer={answer} error={error} />
       <StrategyRatings
         row={row}
+        scan={scan}
         meta={meta}
-        sessions={scan.change_sessions}
         // Otherwise it is among the reasons above.
         withInvalidation={isOfAnotherDay(answer)}
       />
@@ -79,6 +80,11 @@ export function StockDetails({
       <ChartSection ticker={row.ticker} meta={meta} />
       <RatingBreakdown row={row} meta={meta} />
       <CompanyQuality row={row} meta={meta} explanation={explanation} />
+      <StockChanceSection
+        ticker={row.ticker}
+        scanDate={scan.scan_date}
+        meta={meta}
+      />
       <EarningsSection earnings={row.earnings} meta={meta} />
       <NewsSection ticker={row.ticker} meta={meta} explanation={explanation} />
       <SimilarCases

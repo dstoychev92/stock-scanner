@@ -13,11 +13,10 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Toggle } from "@/components/ui/toggle"
-import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
 import { formatCount } from "@/lib/format"
 
 import { MinRatingInput } from "./MinRatingInput"
-import { rankedBy, type ScannerView } from "./view"
+import { rankedBy, type ScannerView, strategyFilters } from "./view"
 
 // The select needs a value for "no filter", and no sector or group is called this.
 const ALL = "*"
@@ -86,7 +85,7 @@ export function Toolbar({
         </div>
       )}
       {/* The first to give way when the row gets tight. */}
-      <div className="relative max-w-52 min-w-32 flex-[1_1_8rem]">
+      <div className="relative max-w-52 min-w-24 flex-[1_1_6rem]">
         <Search
           aria-hidden
           className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -129,6 +128,17 @@ export function Toolbar({
         />
       )}
       {!view.showExcluded && (
+        <FilterSelect
+          label="Best strategy"
+          all="Any strategy"
+          options={strategyFilters(meta)}
+          value={view.bestStrategy}
+          onChange={(bestStrategy) => {
+            onChange({ bestStrategy })
+          }}
+        />
+      )}
+      {!view.showExcluded && (
         <Toggle
           size="sm"
           variant="outline"
@@ -138,7 +148,7 @@ export function Toolbar({
           }}
           className="font-normal text-muted-foreground data-[state=on]:font-medium data-[state=on]:text-foreground"
         >
-          With explanation
+          Explained
         </Toggle>
       )}
       {/* Together, so that the count never wraps to a line of its own. */}
@@ -168,12 +178,14 @@ export function Toolbar({
               : `${formatCount(signsOnlyCount)} ${signsOnlyName.toLowerCase()}`}
           </Hint>
         )}
-        {!view.showExcluded && view.rankBy !== "best" && (
-          <RatingCheckMark strategy={view.rankBy} />
-        )}
         {isFiltered && (
-          <Button size="sm" variant="ghost" onClick={onClear}>
-            Clear filters
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="Clear filters"
+            onClick={onClear}
+          >
+            Clear
           </Button>
         )}
       </div>

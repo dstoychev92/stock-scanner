@@ -2,7 +2,7 @@ import type { Earnings, Meta } from "@/api/types"
 import { formatSessionDate, formatSessionsAway } from "@/lib/format"
 
 import { EarningsTag } from "./EarningsTag"
-import { SelectedRowContext } from "./selectedRow"
+import { CurrentRowContext } from "./currentRow"
 
 interface EarningsSectionProps {
   earnings: Earnings | null
@@ -46,9 +46,9 @@ function NextReport({ earnings, meta }: EarningsSectionProps) {
         </time>
         , {formatSessionsAway(earnings.sessions)}
       </span>
-      <SelectedRowContext value>
+      <CurrentRowContext value>
         <EarningsTag earnings={earnings} meta={meta} />
-      </SelectedRowContext>
+      </CurrentRowContext>
     </p>
   )
 }

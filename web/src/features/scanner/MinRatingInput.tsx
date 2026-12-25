@@ -24,7 +24,7 @@ export function MinRatingInput({ value, onChange }: MinRatingInputProps) {
         max={100}
         step={5}
         placeholder="0"
-        className="h-7 w-16 text-[13px] text-foreground tabular-nums md:text-[13px]"
+        className="h-7 w-14 text-[13px] text-foreground tabular-nums md:text-[13px]"
         value={text}
         onChange={(event) => {
           const rating = parseMinRating(event.target.value)

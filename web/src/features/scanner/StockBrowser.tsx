@@ -21,10 +21,12 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
   const hasRoom = useMediaQuery(WIDE_WINDOW)
   const tableRef = useRef<HTMLTableElement>(null)
 
-  // Remembered so that the arrow keys go on from there after closing the details.
+  // The row that the keys act on. It follows the selection, and stays after closing the details.
+  const [current, setCurrent] = useState(view.selected)
   const [lastSelected, setLastSelected] = useState(view.selected)
-  if (view.selected !== null && view.selected !== lastSelected) {
+  if (view.selected !== lastSelected) {
     setLastSelected(view.selected)
+    if (view.selected !== null) setCurrent(view.selected)
   }
 
   const rated = useMemo(
@@ -55,7 +57,10 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
     view.search !== "" ||
     view.sector !== null ||
     (!view.showExcluded &&
-      (view.group !== null || view.minRating > 0 || view.withExplanation))
+      (view.group !== null ||
+        view.bestStrategy !== null ||
+        view.minRating > 0 ||
+        view.withExplanation))
   const clear = () => {
     onChange(NO_FILTERS)
   }
@@ -107,7 +112,8 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
               rows={excluded}
               view={view}
               onChange={onChange}
-              lastSelected={lastSelected}
+              current={current}
+              onCurrent={setCurrent}
               tableRef={tableRef}
               empty={empty}
             />
@@ -118,7 +124,8 @@ export function StockBrowser({ scan, meta }: { scan: Scan; meta: Meta }) {
               rows={rated}
               view={view}
               onChange={onChange}
-              lastSelected={lastSelected}
+              current={current}
+              onCurrent={setCurrent}
               tableRef={tableRef}
               empty={empty}
             />
