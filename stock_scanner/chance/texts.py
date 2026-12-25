@@ -119,10 +119,10 @@ def check_text(check: HorizonCheck, settings: ChanceSettings) -> str:
     share = rounded(100 * settings.check.tail_share)
     text = (
         f"{confirmation_name(confirmed=check.confirmed)}: over {_count(years, 'test year')}, "
-        f"the error of the chances was {error} that of always stating the normal chance. It was smaller in "
-        f"{check.skilled_years} of {years} years, and the {share:.0f}% of cases with the highest "
-        f"chances rose more often than the {share:.0f}% with the lowest in "
-        f"{check.separated_years} of {years}."
+        f"the error of the chances was {error} that of always stating the normal chance. "
+        f"It was smaller in {check.skilled_years} of {years} years, and the "
+        f"{share:.0f}% of cases with the highest chances rose more often than "
+        f"the {share:.0f}% with the lowest in {check.separated_years} of {years}."
     )
     periods = rounded(check.separate_periods)
     return f"{text} The test years hold about {_count(int(periods), 'separate period')}."
