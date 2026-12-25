@@ -25,6 +25,9 @@ from stock_scanner.history.entry import LogSource
 from stock_scanner.jobs import JobState
 from stock_scanner.market_conditions import FigureKind
 from stock_scanner.pipeline import JobPhase
+from stock_scanner.plans.plan import LevelId
+from stock_scanner.plans.rules import NoPlanReason, StopAdjustment
+from stock_scanner.plans.simulation import ExitReason
 from stock_scanner.signals.definitions import SignalGroup
 from stock_scanner.signals.engine import DetailKind
 from stock_scanner.strategies import ListOrder, Strategy
@@ -251,6 +254,26 @@ class ChanceInfo(DescribedName):
     notes: list[str]
 
 
+class PlanInfo(NamedItem):
+    """The plan of a strategy. `test_notes` belong to every display of its test on past prices."""
+
+    id: Strategy
+    test_notes: list[str]
+
+
+class PlansInfo(BaseModel):
+    """The names and fixed texts of the plans.
+
+    `levels` names the prices of a plan and `exit_reasons` how trades of the test ended.
+    `notes` belong to every display of a plan.
+    """
+
+    plans: list[PlanInfo]
+    levels: list[NamedItem]
+    exit_reasons: list[NamedItem]
+    notes: list[str]
+
+
 class DetailInfo(BaseModel):
     """A value behind the signals, in the `details` of a stock."""
 
@@ -276,6 +299,7 @@ class MetaResponse(BaseModel):
     default_order: ListOrder
     rating: RatingInfo
     chance: ChanceInfo
+    plans: PlansInfo
     quality: DescribedName
     company_figures: list[CompanyFigureInfo]
     figure_scopes: list[NamedItem]
@@ -1630,3 +1654,179 @@ class ChanceResponse(BaseModel):
     fits: ChanceFitsOut
     scoring: ChanceScoringOut
     base_breakouts: BaseBreakoutsOut
+
+
+# The plans: how to act on a stock
+
+
+class PlanLevelOut(BaseModel):
+    """A price of a plan in dollars, for a line in the chart too.
+
+    `change` is from the reference price, as a fraction. `rule` says where the price comes from.
+    """
+
+    id: LevelId
+    name: str
+    price: float
+    change: float
+    rule: str
+
+
+class ReturnFiguresOut(BaseModel):
+    """The returns of some trades after costs, as fractions; null without a trade.
+
+    `low_tail` is the return that the worst trades did not exceed and `high_tail` the one that the
+    best reached; how many count is the `tail_share` of the test. With `enough_trades` false the
+    figures are shown, but marked with the `too_few` text of the test.
+    """
+
+    trades: int
+    enough_trades: bool
+    gain_share: float | None
+    mean_return: float | None
+    median_return: float | None
+    worst: float | None
+    best: float | None
+    low_tail: float | None
+    high_tail: float | None
+
+
+class TradeFiguresOut(ReturnFiguresOut):
+    """More about trades that have ended.
+
+    `mean_r` is the mean result as a multiple of the risk, null for a plan without a stop-loss.
+    `exit_shares` has the share of the trades by the reason that ended them, without those that
+    ended none.
+    """
+
+    mean_r: float | None
+    mean_sessions: float | None
+    median_sessions: float | None
+    exit_shares: dict[ExitReason, float]
+
+
+class HoldingComparisonOut(BaseModel):
+    """The plan against just holding, for the same purchases. `text` says it as a sentence."""
+
+    text: str
+    plan: ReturnFiguresOut
+    holding: ReturnFiguresOut
+
+
+class PlanTestSummaryOut(BaseModel):
+    """The test of a plan in short: all years, after the entry signal.
+
+    `entry` says on which days the test buys, `holding_sessions` after how many sessions "just
+    holding" sells. `tail_share` is the share of the trades beyond the tail figures.
+    """
+
+    first_day: date | None
+    as_of: date | None
+    entry: str
+    holding_sessions: int
+    tail_share: float
+    too_few: str
+    closed: TradeFiguresOut
+    comparison: HoldingComparisonOut
+
+
+class StockPlanOut(BaseModel):
+    """The plan of a stock for one strategy, made after the close of `day` for the next session.
+
+    Without a plan `no_plan` and `no_plan_text` say why, and there are no levels. `rating`, `color`
+    and `fits` are those of the newest scan and null for a stock without a rating. `risk` and
+    `reward` are fractions of the reference price. `stop_adjustment` tells that the stop-loss was
+    moved to the smallest or largest risk allowed, `target_at_high` that the sell level is an
+    earlier high. `test` is null if none is stored.
+    """
+
+    strategy: Strategy
+    name: str
+    rating: float | None
+    color: str | None
+    fits: bool | None
+    day: date
+    reference_price: float
+    no_plan: NoPlanReason | None
+    no_plan_text: str | None
+    levels: list[PlanLevelOut]
+    stop_adjustment: StopAdjustment | None
+    target_at_high: bool
+    max_sessions: int | None
+    time_limit_rule: str | None
+    risk: float | None
+    reward: float | None
+    reward_to_risk: float | None
+    test: PlanTestSummaryOut | None
+
+
+class StockPlansResponse(BaseModel):
+    """The plans of a stock as of the newest scan, one per strategy.
+
+    `old_prices` warns that the last price is from before the scan date. `no_test` says why the
+    plans have no `test`.
+    """
+
+    ticker: str
+    scan_date: date
+    old_prices: str | None
+    no_test: str | None
+    plans: list[StockPlanOut]
+
+
+class SignalCountsOut(BaseModel):
+    """What became of the entry signals; the numbers after `signals` add up to it."""
+
+    signals: int
+    trades: int
+    ran_away: int
+    no_plan: int
+    ignored: int
+    waiting: int
+
+
+class PlanFiguresOut(BaseModel):
+    """The figures of simulated trades. `open` are those that have not ended, at the last close."""
+
+    counts: SignalCountsOut
+    stocks: int
+    entry_days: int
+    closed: TradeFiguresOut
+    open: ReturnFiguresOut
+    comparison: HoldingComparisonOut
+
+
+class PlanPeriodOut(BaseModel):
+    """The trades entered in one year; `year` is null for all years together.
+
+    `chosen` are those after the entry signal, `any_stock` those by the same rules in every stock.
+    """
+
+    year: int | None
+    chosen: PlanFiguresOut
+    any_stock: PlanFiguresOut
+
+
+class PlanTestOut(BaseModel):
+    """The whole test of the plan of one strategy. `notes` belong to every display of it."""
+
+    strategy: Strategy
+    name: str
+    first_day: date | None
+    as_of: date | None
+    holding_sessions: int
+    cost_per_side: float
+    tail_share: float
+    min_trades: int
+    min_rating: float
+    too_few: str
+    overall: PlanPeriodOut
+    years: list[PlanPeriodOut]
+    notes: list[str]
+
+
+class PlansResponse(BaseModel):
+    """The tests of the plans that are stored with the newest backtest."""
+
+    created_at: AwareDatetime
+    tests: list[PlanTestOut]

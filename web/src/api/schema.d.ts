@@ -286,6 +286,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plan Tests
+         * @description Return how the plans of the strategies did on past prices, overall and per year.
+         */
+        get: operations["plan_tests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stocks/{ticker}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plans Of Stock
+         * @description Return how to act on a stock by the rules of each strategy, as of the newest scan.
+         */
+        get: operations["plans_of_stock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stocks/{ticker}/check": {
         parameters: {
             query?: never;
@@ -1432,6 +1472,12 @@ export interface components {
             reasons: string[];
         };
         /**
+         * ExitReason
+         * @description Why a trade ended; `OPEN` if it has not.
+         * @enum {string}
+         */
+        ExitReason: "target" | "stop" | "time_limit" | "moving_exit" | "open";
+        /**
          * ExplainedInvalidationOut
          * @description What is written about the invalidation level, and the level as it was then.
          *
@@ -1792,6 +1838,16 @@ export interface components {
             outcomes: components["schemas"]["HorizonOutcomeOut"][];
         };
         /**
+         * HoldingComparisonOut
+         * @description The plan against just holding, for the same purchases. `text` says it as a sentence.
+         */
+        HoldingComparisonOut: {
+            /** Text */
+            text: string;
+            plan: components["schemas"]["ReturnFiguresOut"];
+            holding: components["schemas"]["ReturnFiguresOut"];
+        };
+        /**
          * HorizonChanceOut
          * @description The chance of a gain at one time span, in percent.
          *
@@ -1870,7 +1926,7 @@ export interface components {
          * @description What a running pipeline is doing, in this order.
          * @enum {string}
          */
-        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "fitting_chance" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "refreshing_profiles";
+        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "testing_plans" | "fitting_chance" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "refreshing_profiles";
         /**
          * JobState
          * @description Where a job stands.
@@ -1895,6 +1951,12 @@ export interface components {
             /** Change */
             change: number | null;
         };
+        /**
+         * LevelId
+         * @description The prices that a plan can have; the names of the fields of `Plan` that hold them.
+         * @enum {string}
+         */
+        LevelId: "buy_limit" | "stop" | "target" | "exit_level";
         /**
          * LevelsOut
          * @description The price levels known on the last bar.
@@ -2053,6 +2115,7 @@ export interface components {
             default_order: components["schemas"]["ListOrder"];
             rating: components["schemas"]["RatingInfo"];
             chance: components["schemas"]["ChanceInfo"];
+            plans: components["schemas"]["PlansInfo"];
             quality: components["schemas"]["DescribedName"];
             /** Company Figures */
             company_figures: components["schemas"]["CompanyFigureInfo"][];
@@ -2197,6 +2260,12 @@ export interface components {
             link: string | null;
         };
         /**
+         * NoPlanReason
+         * @description Why there is no plan for a stock on a day.
+         * @enum {string}
+         */
+        NoPlanReason: "short_history" | "below_long_average" | "too_stretched";
+        /**
          * NotCounted
          * @description Why an outlook does not count for an AI model.
          * @enum {string}
@@ -2284,6 +2353,143 @@ export interface components {
          * @enum {string}
          */
         OutlookState: "waiting" | "came_true" | "not_true" | "unavailable";
+        /**
+         * PlanFiguresOut
+         * @description The figures of simulated trades. `open` are those that have not ended, at the last close.
+         */
+        PlanFiguresOut: {
+            counts: components["schemas"]["SignalCountsOut"];
+            /** Stocks */
+            stocks: number;
+            /** Entry Days */
+            entry_days: number;
+            closed: components["schemas"]["TradeFiguresOut"];
+            open: components["schemas"]["ReturnFiguresOut"];
+            comparison: components["schemas"]["HoldingComparisonOut"];
+        };
+        /**
+         * PlanInfo
+         * @description The plan of a strategy. `test_notes` belong to every display of its test on past prices.
+         */
+        PlanInfo: {
+            id: components["schemas"]["Strategy"];
+            /** Name */
+            name: string;
+            /** Test Notes */
+            test_notes: string[];
+        };
+        /**
+         * PlanLevelOut
+         * @description A price of a plan in dollars, for a line in the chart too.
+         *
+         *     `change` is from the reference price, as a fraction. `rule` says where the price comes from.
+         */
+        PlanLevelOut: {
+            id: components["schemas"]["LevelId"];
+            /** Name */
+            name: string;
+            /** Price */
+            price: number;
+            /** Change */
+            change: number;
+            /** Rule */
+            rule: string;
+        };
+        /**
+         * PlanPeriodOut
+         * @description The trades entered in one year; `year` is null for all years together.
+         *
+         *     `chosen` are those after the entry signal, `any_stock` those by the same rules in every stock.
+         */
+        PlanPeriodOut: {
+            /** Year */
+            year: number | null;
+            chosen: components["schemas"]["PlanFiguresOut"];
+            any_stock: components["schemas"]["PlanFiguresOut"];
+        };
+        /**
+         * PlanTestOut
+         * @description The whole test of the plan of one strategy. `notes` belong to every display of it.
+         */
+        PlanTestOut: {
+            strategy: components["schemas"]["Strategy"];
+            /** Name */
+            name: string;
+            /** First Day */
+            first_day: string | null;
+            /** As Of */
+            as_of: string | null;
+            /** Holding Sessions */
+            holding_sessions: number;
+            /** Cost Per Side */
+            cost_per_side: number;
+            /** Tail Share */
+            tail_share: number;
+            /** Min Trades */
+            min_trades: number;
+            /** Min Rating */
+            min_rating: number;
+            /** Too Few */
+            too_few: string;
+            overall: components["schemas"]["PlanPeriodOut"];
+            /** Years */
+            years: components["schemas"]["PlanPeriodOut"][];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * PlanTestSummaryOut
+         * @description The test of a plan in short: all years, after the entry signal.
+         *
+         *     `entry` says on which days the test buys, `holding_sessions` after how many sessions "just
+         *     holding" sells. `tail_share` is the share of the trades beyond the tail figures.
+         */
+        PlanTestSummaryOut: {
+            /** First Day */
+            first_day: string | null;
+            /** As Of */
+            as_of: string | null;
+            /** Entry */
+            entry: string;
+            /** Holding Sessions */
+            holding_sessions: number;
+            /** Tail Share */
+            tail_share: number;
+            /** Too Few */
+            too_few: string;
+            closed: components["schemas"]["TradeFiguresOut"];
+            comparison: components["schemas"]["HoldingComparisonOut"];
+        };
+        /**
+         * PlansInfo
+         * @description The names and fixed texts of the plans.
+         *
+         *     `levels` names the prices of a plan and `exit_reasons` how trades of the test ended.
+         *     `notes` belong to every display of a plan.
+         */
+        PlansInfo: {
+            /** Plans */
+            plans: components["schemas"]["PlanInfo"][];
+            /** Levels */
+            levels: components["schemas"]["NamedItem"][];
+            /** Exit Reasons */
+            exit_reasons: components["schemas"]["NamedItem"][];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * PlansResponse
+         * @description The tests of the plans that are stored with the newest backtest.
+         */
+        PlansResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Tests */
+            tests: components["schemas"]["PlanTestOut"][];
+        };
         /**
          * QualityOut
          * @description The company quality of a stock. `figures` holds all of them, by id.
@@ -2506,6 +2712,34 @@ export interface components {
             today_name: string;
         };
         /**
+         * ReturnFiguresOut
+         * @description The returns of some trades after costs, as fractions; null without a trade.
+         *
+         *     `low_tail` is the return that the worst trades did not exceed and `high_tail` the one that the
+         *     best reached; how many count is the `tail_share` of the test. With `enough_trades` false the
+         *     figures are shown, but marked with the `too_few` text of the test.
+         */
+        ReturnFiguresOut: {
+            /** Trades */
+            trades: number;
+            /** Enough Trades */
+            enough_trades: boolean;
+            /** Gain Share */
+            gain_share: number | null;
+            /** Mean Return */
+            mean_return: number | null;
+            /** Median Return */
+            median_return: number | null;
+            /** Worst */
+            worst: number | null;
+            /** Best */
+            best: number | null;
+            /** Low Tail */
+            low_tail: number | null;
+            /** High Tail */
+            high_tail: number | null;
+        };
+        /**
          * ScanCountsOut
          * @description Totals of a scan. A stock excluded for two reasons counts under both.
          */
@@ -2662,6 +2896,24 @@ export interface components {
             finished_at: string | null;
         };
         /**
+         * SignalCountsOut
+         * @description What became of the entry signals; the numbers after `signals` add up to it.
+         */
+        SignalCountsOut: {
+            /** Signals */
+            signals: number;
+            /** Trades */
+            trades: number;
+            /** Ran Away */
+            ran_away: number;
+            /** No Plan */
+            no_plan: number;
+            /** Ignored */
+            ignored: number;
+            /** Waiting */
+            waiting: number;
+        };
+        /**
          * SignalGroup
          * @description The groups that signals are combined in.
          * @enum {string}
@@ -2767,6 +3019,81 @@ export interface components {
             /** Empty */
             empty: string | null;
         };
+        /**
+         * StockPlanOut
+         * @description The plan of a stock for one strategy, made after the close of `day` for the next session.
+         *
+         *     Without a plan `no_plan` and `no_plan_text` say why, and there are no levels. `rating`, `color`
+         *     and `fits` are those of the newest scan and null for a stock without a rating. `risk` and
+         *     `reward` are fractions of the reference price. `stop_adjustment` tells that the stop-loss was
+         *     moved to the smallest or largest risk allowed, `target_at_high` that the sell level is an
+         *     earlier high. `test` is null if none is stored.
+         */
+        StockPlanOut: {
+            strategy: components["schemas"]["Strategy"];
+            /** Name */
+            name: string;
+            /** Rating */
+            rating: number | null;
+            /** Color */
+            color: string | null;
+            /** Fits */
+            fits: boolean | null;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Reference Price */
+            reference_price: number;
+            no_plan: components["schemas"]["NoPlanReason"] | null;
+            /** No Plan Text */
+            no_plan_text: string | null;
+            /** Levels */
+            levels: components["schemas"]["PlanLevelOut"][];
+            stop_adjustment: components["schemas"]["StopAdjustment"] | null;
+            /** Target At High */
+            target_at_high: boolean;
+            /** Max Sessions */
+            max_sessions: number | null;
+            /** Time Limit Rule */
+            time_limit_rule: string | null;
+            /** Risk */
+            risk: number | null;
+            /** Reward */
+            reward: number | null;
+            /** Reward To Risk */
+            reward_to_risk: number | null;
+            test: components["schemas"]["PlanTestSummaryOut"] | null;
+        };
+        /**
+         * StockPlansResponse
+         * @description The plans of a stock as of the newest scan, one per strategy.
+         *
+         *     `old_prices` warns that the last price is from before the scan date. `no_test` says why the
+         *     plans have no `test`.
+         */
+        StockPlansResponse: {
+            /** Ticker */
+            ticker: string;
+            /**
+             * Scan Date
+             * Format: date
+             */
+            scan_date: string;
+            /** Old Prices */
+            old_prices: string | null;
+            /** No Test */
+            no_test: string | null;
+            /** Plans */
+            plans: components["schemas"]["StockPlanOut"][];
+        };
+        /**
+         * StopAdjustment
+         * @description How a stop-loss was moved to keep the risk within its bounds.
+         * @enum {string}
+         */
+        StopAdjustment: "min_risk" | "max_risk";
         /**
          * StoredCheckResponse
          * @description The newest stored check of a stock. Without one, `empty` says so.
@@ -2902,6 +3229,44 @@ export interface components {
             model: string;
             base_rate: components["schemas"]["DescribedName"];
             too_few_cases: components["schemas"]["DescribedName"];
+        };
+        /**
+         * TradeFiguresOut
+         * @description More about trades that have ended.
+         *
+         *     `mean_r` is the mean result as a multiple of the risk, null for a plan without a stop-loss.
+         *     `exit_shares` has the share of the trades by the reason that ended them, without those that
+         *     ended none.
+         */
+        TradeFiguresOut: {
+            /** Trades */
+            trades: number;
+            /** Enough Trades */
+            enough_trades: boolean;
+            /** Gain Share */
+            gain_share: number | null;
+            /** Mean Return */
+            mean_return: number | null;
+            /** Median Return */
+            median_return: number | null;
+            /** Worst */
+            worst: number | null;
+            /** Best */
+            best: number | null;
+            /** Low Tail */
+            low_tail: number | null;
+            /** High Tail */
+            high_tail: number | null;
+            /** Mean R */
+            mean_r: number | null;
+            /** Mean Sessions */
+            mean_sessions: number | null;
+            /** Median Sessions */
+            median_sessions: number | null;
+            /** Exit Shares */
+            exit_shares: {
+                [key: string]: number;
+            };
         };
         /** ValidationError */
         ValidationError: {
@@ -3390,6 +3755,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StockChanceResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_tests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlansResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    plans_of_stock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockPlansResponse"];
                 };
             };
             /** @description Not Found */

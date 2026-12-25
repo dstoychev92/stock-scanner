@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 from stock_scanner.about import DISCLAIMER
 from stock_scanner.api.convert_chance import chance_info
+from stock_scanner.api.convert_plans import plans_info
 from stock_scanner.api.schemas import (
     AdjustedRatingOut,
     BacktestDefinitionOut,
@@ -227,6 +228,7 @@ def meta_response(settings: Settings) -> MetaResponse:
         default_order=DEFAULT_ORDER,
         rating=_rating_info(),
         chance=chance_info(settings),
+        plans=plans_info(settings),
         quality=DescribedName(name=QUALITY_NAME, description=QUALITY_TEXT),
         company_figures=[CompanyFigureInfo(**asdict(figure)) for figure in FIGURES.values()],
         figure_scopes=_named(SCOPE_NAMES),
