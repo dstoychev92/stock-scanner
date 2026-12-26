@@ -494,6 +494,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portfolio/splits/{ticker}/{day}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Edit Split
+         * @description Store whether a split changed the number of the user's shares.
+         */
+        put: operations["edit_split"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portfolio/prefill/{ticker}": {
         parameters: {
             query?: never;
@@ -786,7 +806,7 @@ export interface components {
         };
         /**
          * BrokenHistoryOut
-         * @description A stock whose records give no position, with the transactions to correct.
+         * @description A stock whose records give no position, with what to correct: a transaction or a split.
          */
         BrokenHistoryOut: {
             /** Ticker */
@@ -795,6 +815,8 @@ export interface components {
             problem: string;
             /** Transactions */
             transactions: components["schemas"]["TransactionOut"][];
+            /** Splits */
+            splits: components["schemas"]["SplitOut"][];
         };
         /**
          * CalibrationBandOut
@@ -2834,6 +2856,9 @@ export interface components {
          * PortfolioTotalsOut
          * @description The whole portfolio. `left_out` says which figures leave out which stocks.
          *
+         *     `waiting_splits` says which stocks have doubtful splits that the user has not decided on. Both
+         *     must be shown.
+         *
          *     `value` and the unrealised result are those of the shares with a current price.
          */
         PortfolioTotalsOut: {
@@ -2854,6 +2879,8 @@ export interface components {
             without_price: string[];
             /** Left Out */
             left_out: string[];
+            /** Waiting Splits */
+            waiting_splits: string[];
         };
         /**
          * PositionOut
@@ -2861,7 +2888,8 @@ export interface components {
          *
          *     `id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no
          *     cached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.
-         *     `realised` is the result of its sales so far. `notices` must be shown.
+         *     `realised` is the result of its sales so far. `splits` are all since its first purchase, applied
+         *     or not. `notices` must be shown.
          */
         PositionOut: {
             /** Id */
@@ -2905,6 +2933,8 @@ export interface components {
             /** Purchases */
             purchases: components["schemas"]["PurchaseOut"][];
             ratings_now: components["schemas"]["RatingsNowOut"] | null;
+            /** Splits */
+            splits: components["schemas"]["SplitOut"][];
             /** Notices */
             notices: string[];
         };
@@ -3543,6 +3573,45 @@ export interface components {
          */
         SnapshotState: "rated" | "excluded" | "not_in_scan" | "no_scan";
         /**
+         * SplitDecision
+         * @description Whether a split changed the number of the user's shares.
+         */
+        SplitDecision: {
+            /** Applied */
+            applied: boolean;
+        };
+        /**
+         * SplitOut
+         * @description A split that the price source reports, and whether the user's transactions count it.
+         *
+         *     `new_shares` for `old_shares` is its ratio in lowest terms. A split is doubtful if companies do
+         *     not split by such a ratio; it is not applied unless the user decides so. `is_waiting`: it is
+         *     doubtful and there is no decision yet. `decided_by_user` is false while the default counts.
+         */
+        SplitOut: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** New Shares */
+            new_shares: number;
+            /** Old Shares */
+            old_shares: number;
+            /** Ratio Text */
+            ratio_text: string;
+            /** Is Doubtful */
+            is_doubtful: boolean;
+            /** Applied */
+            applied: boolean;
+            /** Decided By User */
+            decided_by_user: boolean;
+            /** Is Waiting */
+            is_waiting: boolean;
+            /** Sentence */
+            sentence: string;
+        };
+        /**
          * StatisticOut
          * @description The figures of one subject; returns, drops and shares are fractions.
          *
@@ -3886,7 +3955,7 @@ export interface components {
          * @description A stored purchase or sale as it was typed, and in today's shares.
          *
          *     `money` is what was paid with the fees, or received after them. `split_adjusted_shares` and
-         *     `split_adjusted_price` count the splits after its date.
+         *     `split_adjusted_price` count the splits after its date that are applied.
          */
         TransactionOut: {
             /** Id */
@@ -4955,6 +5024,60 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticker: string;
+                day: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SplitDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitOut"];
+                };
             };
             /** @description Not Found */
             404: {

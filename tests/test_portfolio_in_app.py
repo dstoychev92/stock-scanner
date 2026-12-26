@@ -74,7 +74,9 @@ def test_the_sample_in_the_api(small: Settings, tmp_path: Path) -> None:
     assert abc["index"]["figures"]["value"] == 10094.625
     assert (xyz["realised"], xyz["valuation"], xyz["closed_on"]) == (-87.5, None, "2024-05-06")
     assert found["totals"]["realised"] == 404
-    assert "Split of 2024-03-01" in abc["notices"][0]
+    (split,) = abc["splits"]
+    assert (split["date"], split["ratio_text"], split["applied"]) == ("2024-03-01", "4:1", True)
+    assert (split["is_doubtful"], split["decided_by_user"]) == (False, False)
 
 
 def test_record_change_and_delete(client: TestClient) -> None:
@@ -160,9 +162,48 @@ def test_a_rated_stock_in_the_api(world: CheckWorld) -> None:
     assert "after the fact" in early["snapshot"]["date_note"]
 
 
+@pytest.fixture
+def spin_off(small: Settings, tmp_path: Path) -> TestClient:
+    """The app with 4 shares of HON from before a doubtful split."""
+    cache(small, "SPY", {"2024-01-02": 10.0, "2024-06-14": 12.5})
+    cache(small, "HON", {"2024-01-02": 250.0, "2024-06-14": 234.0}, splits={"2024-06-14": 0.9535})
+    record(small, "HON", BUY, filled_form("2024-01-02", "254", "4"))
+    return client_of(small, tmp_path)
+
+
+def test_a_decision_about_a_split(spin_off: TestClient) -> None:
+    route = "/api/portfolio/splits/HON/2024-06-14"
+
+    def state() -> tuple[object, ...]:
+        found = spin_off.get("/api/portfolio").json()
+        (position,) = found["open_positions"]
+        (split,) = position["splits"]
+        flags = split["applied"], split["decided_by_user"], split["is_waiting"]
+        return position["shares"], *flags, len(found["totals"]["waiting_splits"])
+
+    assert state() == (4, False, False, True, 1)
+    answer = spin_off.put(route, json={"applied": True})
+    assert answer.status_code == 200
+    split = answer.json()
+    assert (split["new_shares"], split["old_shares"], split["is_doubtful"]) == (1907, 2000, True)
+    assert state() == (3.814, True, True, False, 0)
+    rows = csv.DictReader(io.StringIO(spin_off.get("/api/portfolio/export/transactions.csv").text))
+    assert [row["applied_splits"] for row in rows] == ["2024-06-14 0.9535:1"]
+    assert spin_off.put(route, json={"applied": False}).is_success
+    assert state() == (4, False, True, False, 0)
+
+    unknown = spin_off.put("/api/portfolio/splits/HON/2024-06-13", json={"applied": True})
+    assert (unknown.status_code, "No split of HON" in unknown.json()["detail"]) == (404, True)
+    assert spin_off.put(route, json={"applied": "yes"}).status_code == 422
+    sale = body(ticker="HON", kind="sell", date="2024-06-14", price=234, shares=4)
+    assert spin_off.post(ROUTE, json=sale).status_code == 201
+    refused = spin_off.put(route, json={"applied": True})
+    assert (refused.status_code, "more shares of HON" in refused.json()["detail"]) == (409, True)
+
+
 def test_the_csv_routes(client: TestClient) -> None:
     client.post(ROUTE, json=body(note="a, b"))
-    for name, columns in (("transactions.csv", 12), ("positions.csv", 25)):
+    for name, columns in (("transactions.csv", 13), ("positions.csv", 25)):
         answer = client.get(f"/api/portfolio/export/{name}")
         assert answer.headers["content-type"] == "text/csv; charset=utf-8"
         assert answer.headers["content-disposition"] == f'attachment; filename="{name}"'
@@ -182,6 +223,8 @@ def test_the_content_of_the_csv_files(small: Settings) -> None:
     assert (first["kind"], first["date"]) == ("buy", "2024-01-10")
     assert (first["price"], first["shares"], first["fees"]) == ("400", "10", "5")
     assert (first["split_adjusted_shares"], first["split_adjusted_price"]) == ("40", "100")
+
+    assert (first["applied_splits"], rows[-1]["applied_splits"]) == ("2024-03-01 4:1", "")
 
     abc, xyz = csv.DictReader(io.StringIO(positions_csv(view, "SPY", 8)))
     assert (abc["status"], abc["shares"], abc["average_cost"]) == ("open", "75", "110.1600")
@@ -256,6 +299,22 @@ def test_the_commands(
     assert command("export", "--out", str(tmp_path / "files"))[0] == 0
     assert (tmp_path / "files" / "transactions.csv").read_text("utf-8").startswith("id,ticker")
     assert (tmp_path / "files" / "positions.csv").read_text("utf-8").startswith("ticker,")
+
+
+def test_the_split_command(command: Callable[..., tuple[int, str]], spin_off: TestClient) -> None:
+    split = ("split", "--ticker", "hon", "--date", "2024-06-14")
+    out = command("show")[1]
+    assert "1 split of HON was not applied; check it." in out
+    assert "until you decide" in command("position", "--ticker", "HON")[1]
+    code, out = command(*split, "--apply")
+    assert (code, "in new shares, as you decided." in out) == (0, True)
+    assert "3.814" in command("show")[1]
+    code, out = command(*split, "--ignore")
+    assert (code, "not applied, as you decided." in out) == (0, True)
+    code, out = command("split", "--ticker", "HON", "--date", "2024-06-13", "--apply")
+    assert (code, out) == (1, "No split of HON on 2024-06-13 is known.\n")
+    with pytest.raises(SystemExit):
+        command(*split)
 
 
 @pytest.mark.parametrize(

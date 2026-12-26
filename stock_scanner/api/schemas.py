@@ -8,7 +8,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, StrictBool
 
 from stock_scanner.backtest.result import BandMeasure, Regime
 from stock_scanner.backtest.subjects import SubjectKind
@@ -1881,11 +1881,36 @@ class TransactionRequest(TransactionValues):
     strategy: Strategy | None = None
 
 
+class SplitDecision(BaseModel):
+    """Whether a split changed the number of the user's shares."""
+
+    applied: StrictBool
+
+
+class SplitOut(BaseModel):
+    """A split that the price source reports, and whether the user's transactions count it.
+
+    `new_shares` for `old_shares` is its ratio in lowest terms. A split is doubtful if companies do
+    not split by such a ratio; it is not applied unless the user decides so. `is_waiting`: it is
+    doubtful and there is no decision yet. `decided_by_user` is false while the default counts.
+    """
+
+    date: date
+    new_shares: int
+    old_shares: int
+    ratio_text: str
+    is_doubtful: bool
+    applied: bool
+    decided_by_user: bool
+    is_waiting: bool
+    sentence: str
+
+
 class TransactionOut(BaseModel):
     """A stored purchase or sale as it was typed, and in today's shares.
 
     `money` is what was paid with the fees, or received after them. `split_adjusted_shares` and
-    `split_adjusted_price` count the splits after its date.
+    `split_adjusted_price` count the splits after its date that are applied.
     """
 
     id: int
@@ -2078,7 +2103,8 @@ class PositionOut(BaseModel):
 
     `id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no
     cached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.
-    `realised` is the result of its sales so far. `notices` must be shown.
+    `realised` is the result of its sales so far. `splits` are all since its first purchase, applied
+    or not. `notices` must be shown.
     """
 
     id: int
@@ -2100,19 +2126,24 @@ class PositionOut(BaseModel):
     index: IndexComparisonOut
     purchases: list[PurchaseOut]
     ratings_now: RatingsNowOut | None
+    splits: list[SplitOut]
     notices: list[str]
 
 
 class BrokenHistoryOut(BaseModel):
-    """A stock whose records give no position, with the transactions to correct."""
+    """A stock whose records give no position, with what to correct: a transaction or a split."""
 
     ticker: str
     problem: str
     transactions: list[TransactionOut]
+    splits: list[SplitOut]
 
 
 class PortfolioTotalsOut(BaseModel):
     """The whole portfolio. `left_out` says which figures leave out which stocks.
+
+    `waiting_splits` says which stocks have doubtful splits that the user has not decided on. Both
+    must be shown.
 
     `value` and the unrealised result are those of the shares with a current price.
     """
@@ -2126,6 +2157,7 @@ class PortfolioTotalsOut(BaseModel):
     index_difference: float | None
     without_price: list[str]
     left_out: list[str]
+    waiting_splits: list[str]
 
 
 class PortfolioResponse(BaseModel):

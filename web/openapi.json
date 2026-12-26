@@ -1143,6 +1143,86 @@
         }
       }
     },
+    "/api/portfolio/splits/{ticker}/{day}": {
+      "put": {
+        "summary": "Edit Split",
+        "description": "Store whether a split changed the number of the user's shares.",
+        "operationId": "edit_split",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          },
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/portfolio/prefill/{ticker}": {
       "get": {
         "summary": "Portfolio Prefill",
@@ -1793,16 +1873,24 @@
             },
             "type": "array",
             "title": "Transactions"
+          },
+          "splits": {
+            "items": {
+              "$ref": "#/components/schemas/SplitOut"
+            },
+            "type": "array",
+            "title": "Splits"
           }
         },
         "type": "object",
         "required": [
           "ticker",
           "problem",
-          "transactions"
+          "transactions",
+          "splits"
         ],
         "title": "BrokenHistoryOut",
-        "description": "A stock whose records give no position, with the transactions to correct."
+        "description": "A stock whose records give no position, with what to correct: a transaction or a split."
       },
       "CalibrationBandOut": {
         "properties": {
@@ -6940,6 +7028,13 @@
             },
             "type": "array",
             "title": "Left Out"
+          },
+          "waiting_splits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Waiting Splits"
           }
         },
         "type": "object",
@@ -6952,10 +7047,11 @@
           "index",
           "index_difference",
           "without_price",
-          "left_out"
+          "left_out",
+          "waiting_splits"
         ],
         "title": "PortfolioTotalsOut",
-        "description": "The whole portfolio. `left_out` says which figures leave out which stocks.\n\n`value` and the unrealised result are those of the shares with a current price."
+        "description": "The whole portfolio. `left_out` says which figures leave out which stocks.\n\n`waiting_splits` says which stocks have doubtful splits that the user has not decided on. Both\nmust be shown.\n\n`value` and the unrealised result are those of the shares with a current price."
       },
       "PositionOut": {
         "properties": {
@@ -7073,6 +7169,13 @@
               }
             ]
           },
+          "splits": {
+            "items": {
+              "$ref": "#/components/schemas/SplitOut"
+            },
+            "type": "array",
+            "title": "Splits"
+          },
           "notices": {
             "items": {
               "type": "string"
@@ -7102,10 +7205,11 @@
           "index",
           "purchases",
           "ratings_now",
+          "splits",
           "notices"
         ],
         "title": "PositionOut",
-        "description": "A position: all purchases and sales of a stock until no share is left.\n\n`id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no\ncached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.\n`realised` is the result of its sales so far. `notices` must be shown."
+        "description": "A position: all purchases and sales of a stock until no share is left.\n\n`id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no\ncached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.\n`realised` is the result of its sales so far. `splits` are all since its first purchase, applied\nor not. `notices` must be shown."
       },
       "PositionResponse": {
         "properties": {
@@ -8906,6 +9010,75 @@
         "title": "SnapshotState",
         "description": "What the newest stored scan had about the stock."
       },
+      "SplitDecision": {
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "title": "Applied"
+          }
+        },
+        "type": "object",
+        "required": [
+          "applied"
+        ],
+        "title": "SplitDecision",
+        "description": "Whether a split changed the number of the user's shares."
+      },
+      "SplitOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "new_shares": {
+            "type": "integer",
+            "title": "New Shares"
+          },
+          "old_shares": {
+            "type": "integer",
+            "title": "Old Shares"
+          },
+          "ratio_text": {
+            "type": "string",
+            "title": "Ratio Text"
+          },
+          "is_doubtful": {
+            "type": "boolean",
+            "title": "Is Doubtful"
+          },
+          "applied": {
+            "type": "boolean",
+            "title": "Applied"
+          },
+          "decided_by_user": {
+            "type": "boolean",
+            "title": "Decided By User"
+          },
+          "is_waiting": {
+            "type": "boolean",
+            "title": "Is Waiting"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "new_shares",
+          "old_shares",
+          "ratio_text",
+          "is_doubtful",
+          "applied",
+          "decided_by_user",
+          "is_waiting",
+          "sentence"
+        ],
+        "title": "SplitOut",
+        "description": "A split that the price source reports, and whether the user's transactions count it.\n\n`new_shares` for `old_shares` is its ratio in lowest terms. A split is doubtful if companies do\nnot split by such a ratio; it is not applied unless the user decides so. `is_waiting`: it is\ndoubtful and there is no decision yet. `decided_by_user` is false while the default counts."
+      },
       "StatisticOut": {
         "properties": {
           "subject": {
@@ -10007,7 +10180,7 @@
           "split_adjusted_price"
         ],
         "title": "TransactionOut",
-        "description": "A stored purchase or sale as it was typed, and in today's shares.\n\n`money` is what was paid with the fees, or received after them. `split_adjusted_shares` and\n`split_adjusted_price` count the splits after its date."
+        "description": "A stored purchase or sale as it was typed, and in today's shares.\n\n`money` is what was paid with the fees, or received after them. `split_adjusted_shares` and\n`split_adjusted_price` count the splits after its date that are applied."
       },
       "TransactionRequest": {
         "properties": {

@@ -186,7 +186,7 @@ from stock_scanner.portfolio.export import (
 from stock_scanner.portfolio.money import PER_SHARE_DECIMALS, plain_number, rounded_decimal
 from stock_scanner.portfolio.plan_status import level_sentence, plan_sentences
 from stock_scanner.portfolio.positions import Movement
-from stock_scanner.portfolio.record import local_day, record_transaction
+from stock_scanner.portfolio.record import decide_split, local_day, record_transaction
 from stock_scanner.portfolio.snapshot import PurchaseSnapshot, ShownRating
 from stock_scanner.portfolio.summary import Totals
 from stock_scanner.portfolio.transactions import (
@@ -526,6 +526,13 @@ def _add_portfolio_commands(portfolio: argparse.ArgumentParser) -> None:
                 help="the strategy that you bought it for; its plan is followed",
             )
         entry.set_defaults(command=_portfolio_record, kind=kind, strategy=None)
+    split = commands.add_parser("split", help="decide whether a split changed your shares")
+    split.add_argument("--ticker", required=True)
+    split.add_argument("--date", type=date.fromisoformat, required=True, help="YYYY-MM-DD")
+    decision = split.add_mutually_exclusive_group(required=True)
+    decision.add_argument("--apply", dest="applied", action="store_true", help="it did")
+    decision.add_argument("--ignore", dest="applied", action="store_false", help="it did not")
+    split.set_defaults(command=_portfolio_split)
     export = commands.add_parser("export", help="write everything to two CSV files")
     export.add_argument("--out", type=Path, required=True, help="folder for the files")
     export.set_defaults(command=_portfolio_export)
@@ -2196,6 +2203,16 @@ def _portfolio_record(settings: Settings, options: argparse.Namespace) -> int:
     return 0
 
 
+def _portfolio_split(settings: Settings, options: argparse.Namespace) -> int:
+    try:
+        split = decide_split(options.ticker, options.date, options.applied, settings, utc_now())
+    except TransactionError as error:
+        print(error)
+        return 1
+    print(portfolio_texts.split_text(split))
+    return 0
+
+
 def _portfolio_show(settings: Settings, options: argparse.Namespace) -> int:
     view = load_portfolio(settings, utc_now())
     if not view.positions and not view.broken:
@@ -2275,7 +2292,7 @@ def _print_totals(totals: Totals, benchmark: str) -> None:
             f"  Same money in {benchmark}: {_change(figures.result)}; "
             f"difference {_change(totals.index.difference)}"
         )
-    for text in totals.left_out:
+    for text in (*totals.left_out, *totals.waiting_splits):
         print(f"  {text}")
 
 
@@ -2283,7 +2300,12 @@ def _print_position_notices(view: PortfolioView) -> None:
     lines = [
         f"  {entry.position.ticker}: {notice}"
         for entry in view.positions
-        for notice in entry.notices
+        for notice in (*map(portfolio_texts.split_text, entry.position.splits), *entry.notices)
+    ]
+    lines += [
+        f"  {entry.ticker}: {portfolio_texts.split_text(split)}"
+        for entry in view.broken
+        for split in entry.splits
     ]
     if lines:
         print("\nAbout the positions")
@@ -2307,6 +2329,8 @@ def _portfolio_position(settings: Settings, options: argparse.Namespace) -> int:
                 f"  {typed.id}: {typed.kind} {typed.day}, {plain_number(typed.shares)} at "
                 f"{plain_number(typed.price)}"
             )
+        for split in entry.splits:
+            print(f"  {portfolio_texts.split_text(split)}")
     if not view.positions:
         if not view.broken:
             print(f"Nothing is recorded for {ticker}.")
@@ -2328,7 +2352,7 @@ def _print_position(entry: PositionView, settings: Settings) -> None:
         ["shares", "price", "fees", "money", "result", "shares after", "cost after", "average"],
         {_movement_name(own): _movement_cells(own) for own in position.movements},
     )
-    for notice in entry.notices:
+    for notice in (*map(portfolio_texts.split_text, position.splits), *entry.notices):
         print(f"  {notice}")
     index = entry.figures.index
     if index.figures is not None:

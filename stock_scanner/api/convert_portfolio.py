@@ -29,6 +29,7 @@ from stock_scanner.api.schemas import (
     ShownOutlookOut,
     ShownPlanOut,
     ShownRatingOut,
+    SplitOut,
     TransactionOut,
     TransactionValues,
     ValuationOut,
@@ -46,7 +47,7 @@ from stock_scanner.portfolio.plan_status import (
 )
 from stock_scanner.portfolio.positions import Movement, Valuation
 from stock_scanner.portfolio.snapshot import PurchaseSnapshot, ShownOutlook, ShownPlan, ShownRating
-from stock_scanner.portfolio.splits import AdjustedTransaction
+from stock_scanner.portfolio.splits import AdjustedTransaction, Split
 from stock_scanner.portfolio.summary import Totals
 from stock_scanner.portfolio.transactions import TransactionForm
 from stock_scanner.portfolio.view import (
@@ -85,6 +86,7 @@ def portfolio_response(view: PortfolioView, settings: Settings) -> PortfolioResp
                 ticker=entry.ticker,
                 problem=entry.problem,
                 transactions=[transaction_response(own) for own in entry.transactions],
+                splits=[split_response(split) for split in entry.splits],
             )
             for entry in view.broken
         ],
@@ -149,6 +151,21 @@ def transaction_response(entry: AdjustedTransaction) -> TransactionOut:
     )
 
 
+def split_response(split: Split) -> SplitOut:
+    """Return a split and whether it is applied."""
+    return SplitOut(
+        date=split.day,
+        new_shares=split.ratio.numerator,
+        old_shares=split.ratio.denominator,
+        ratio_text=texts.split_ratio_text(split.ratio),
+        is_doubtful=not split.is_plain,
+        applied=split.is_applied,
+        decided_by_user=split.decision is not None,
+        is_waiting=split.is_waiting,
+        sentence=texts.split_text(split),
+    )
+
+
 def _position(entry: PositionView, settings: Settings) -> PositionOut:
     position, index = entry.position, entry.figures.index
     return PositionOut(
@@ -177,6 +194,7 @@ def _position(entry: PositionView, settings: Settings) -> PositionOut:
         ),
         purchases=[_purchase(own, settings) for own in entry.purchases],
         ratings_now=_ratings_now(entry.ratings_now, settings),
+        splits=[split_response(split) for split in position.splits],
         notices=list(entry.notices),
     )
 
@@ -346,6 +364,7 @@ def _totals(totals: Totals) -> PortfolioTotalsOut:
         index_difference=_number(totals.index.difference),
         without_price=list(totals.without_price),
         left_out=list(totals.left_out),
+        waiting_splits=list(totals.waiting_splits),
     )
 
 

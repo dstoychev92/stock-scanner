@@ -40,6 +40,8 @@ from stock_scanner.api.schemas import (
     ScanRunOut,
     ScanRunRequest,
     ScanStatusResponse,
+    SplitDecision,
+    SplitOut,
     StockChanceResponse,
     StockHistoryResponse,
     StockPlansResponse,
@@ -80,9 +82,11 @@ from stock_scanner.portfolio.export import (
 )
 from stock_scanner.portfolio.positions import OversoldError
 from stock_scanner.portfolio.record import (
+    UnknownSplitError,
     UnknownStockError,
     UnknownTransactionError,
     change_transaction,
+    decide_split,
     delete_transaction,
     local_day,
     record_transaction,
@@ -128,10 +132,10 @@ def _csv_file(name: str, content: str) -> CsvResponse:
 def _refusal(error: TransactionError) -> HTTPException:
     """Return the answer to a transaction that is refused.
 
-    404 for a stock or a transaction that does not exist, 409 if more would be sold than held, 400
-    for a value that cannot be right.
+    404 for a stock, a split or a transaction that does not exist, 409 if more would be sold than
+    held, 400 for a value that cannot be right.
     """
-    if isinstance(error, UnknownStockError | UnknownTransactionError):
+    if isinstance(error, UnknownStockError | UnknownSplitError | UnknownTransactionError):
         return HTTPException(404, str(error))
     return HTTPException(409 if isinstance(error, OversoldError) else 400, str(error))
 
@@ -450,6 +454,18 @@ def api_router(
             delete_transaction(transaction_id, settings)
         except TransactionError as error:
             raise _refusal(error) from error
+
+    @router.put(
+        "/portfolio/splits/{ticker}/{day}",
+        responses={code: _REFUSED[code] for code in (404, 409)},
+    )
+    def edit_split(ticker: str, day: date, request: SplitDecision) -> SplitOut:
+        """Store whether a split changed the number of the user's shares."""
+        try:
+            split = decide_split(ticker, day, request.applied, settings, utc_now())
+        except TransactionError as error:
+            raise _refusal(error) from error
+        return convert_portfolio.split_response(split)
 
     @router.get("/portfolio/prefill/{ticker}", responses=_NOT_FOUND)
     def portfolio_prefill(ticker: str) -> PortfolioPrefillResponse:
