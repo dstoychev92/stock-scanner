@@ -19,7 +19,7 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26) |
 | 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | Done on 2026-12-26 (pull request 27) |
 | 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | Done on 2026-12-26 (pull requests 28 to 30) |
-| 10 | Learning from results: calibration feedback, monthly weight and lesson proposals with the user's approval | In progress (started 2026-12-26): the engine (branch `stage-10a-learning-engine`), then the screens |
+| 10 | Learning from results: calibration feedback, monthly weight and lesson proposals with the user's approval | In progress (started 2026-12-26): the engine is done (pull request 35), the screens are next |
 | 11 to 14 | See "Build stages" in the brief | Not started |
 
 Next step: stage 10 in two pull requests: the engine (monthly review, weight
@@ -1448,13 +1448,17 @@ the lead, all fixed before anything is run on real data:
   same on the cases of the newest stored backtest's analysis, overall and per
   year.
 - A proposal exists only if all hold: at least `min_cases` (20) live cases on
-  each side; the live difference and the backtest difference have the same sign;
-  the backtest difference has that sign in at least `min_good_years` (two
-  thirds) of its years. Then: raise or lower the weight by `weight_step` (0.25),
-  never below `min_weight` (0.5) or above `max_weight` (3.0), one step per part
-  and review. Everything else is shown with its figures and the reason why
-  nothing is proposed. Only such a proposal is "actionable"; the API refuses the
-  approval of anything else.
+  each side; at least `min_dates` (10) scan dates with cases on both sides; the
+  live difference, judged as the mean of the differences per scan date, is at
+  least `min_clear` (2) times its standard error over these dates; it has the
+  same sign as the backtest difference; the backtest difference has that sign in
+  at least `min_good_years` (two thirds) of at least `min_years` (5) years.
+  Then: raise or lower the weight by `weight_step` (0.25), never below
+  `min_weight` (0.5) or above `max_weight` (3.0). At most one proposal per
+  strategy and review, the part with the clearest live difference, and none for
+  `review_days` after a change of that strategy. Everything else is shown with
+  its figures and the reason why nothing is proposed. Only such a proposal is
+  "actionable"; the API refuses the approval of anything else.
 - The live cases are the logged stocks (top stocks, tracked and held ones), not
   the whole list: a part that is on for nearly all of them will lack "off" cases
   for a long time, and the review says so.
@@ -1482,11 +1486,70 @@ the lead, all fixed before anything is run on real data:
   date, and the instructions say to take it into account. Samples never count.
 - The history log records with every entry the versions of the weights and of
   the lessons and whether calibration feedback was given.
-- A review is due `review_days` (30) after the last one; the daily run does its
-  code part when due; a command and a button run it at any time. The model part
-  runs only with a real provider and inside its own cost limit.
+- A review is due `review_days` (30) after the last one that had a live case;
+  the first as soon as the outcome of a logged stock is known. The daily run
+  does its code part when due; a command and a button run it at any time. The
+  model part runs only with a real provider and inside its own cost limit.
 - No Claude API credit is spent in this stage: everything that needs the model
   is tested against fakes.
+
+### The engine (done on 2026-12-26, pull request 35)
+
+Built by a subagent in three rounds, reviewed by the lead: `stock_scanner/learning/`,
+`storage/learning_store.py` (migration 17 of `data/app.sqlite`), `explain/guidance.py`,
+`api/convert_learning.py`, the pipeline phase between the history log and the
+alerts, the `learn` commands, `/api/learning...`. `PROMPT_VERSION` 5,
+`CHECK_PROMPT_VERSION` 4, `LESSON_PROMPT_VERSION` 1.
+
+Corrections of the lead's first rule, made before any review of real outcomes
+(the real log has none) and without choosing a number by the trial replay. All
+make a proposal harder to reach:
+
+- First rule: any live difference with 20 cases a side counted. With 20 cases
+  that is a coin flip. Now it has to be clear (`min_clear`).
+- The uncertainty is measured over scan dates, not over cases: the stocks of one
+  date share the move of the market, so thousands of cases of 13 dates are 13
+  observations (`min_dates`).
+- One proposal per strategy and review, and a pause per strategy: weights count
+  only relative to the other parts of the strategy. Lowering all three
+  short-term parts by one step would have raised the share of the part with
+  weight 2 from 50% to 54%.
+- A review without a live case no longer puts off the next one.
+
+Verified: 1,843 Python tests, ruff, web type check, lint, 383 tests. The guard
+test records every read of the part weights while changes are approved and fails
+if a rating path reads a default. On the real data (backup
+`data/backups/app-before-stage-10.sqlite`): migration 16 to 17, `scan run
+--no-update --no-company` in 93 s, all 1,502 rows of the new scan equal those
+of the scan before in ratings, best strategy, signals and quality; no review
+was made (no outcome is known before 2026-12-29); weights and lessons at
+version 0. The new prompt version changed the fingerprints, so this run wrote
+the 42 sample texts again once and added 42 log entries for 2026-12-24 (327 in
+all). The subagent compared old and new code on copies: 34 command outputs and
+all stored scan rows, backtest lines and plan tests identical. In a trial replay
+on a copy (13 weekly scans, today's company figures, sample texts: machinery,
+not evidence) one approval changed the ratings of that strategy, the backtest
+and the plan test, and its undo restored them exactly; the figures of one part
+were recomputed by hand from the log and the price cache.
+
+Not verified: anything with a real model (its lessons, whether it follows the
+new sections of the instructions, the cost, whether the API accepts the lessons
+schema).
+
+Open points for the user:
+
+- With daily scans, 10 scan dates in a row cover almost the same sessions, so
+  the uncertainty is still understated, most of all at 20 and 60 sessions. A
+  note says so on every display. Counting only dates one horizon apart would be
+  exact but would make a long-term proposal take years. Every change needs the
+  user's approval and moves a weight by 0.25.
+- In the backtest 8 of the 10 parts did worse where they were on than where
+  they were off. That is the same finding as the unconfirmed ratings of the
+  Backtest page, seen per part.
+- After an approval the alert "Rating fell" can compare ratings made with
+  different weights; a note says so.
+- Live returns run from the close of the scan date, those of the backtest from
+  the next open.
 
 ## Known issues and notes for later stages
 
