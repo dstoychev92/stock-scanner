@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 
 from stock_scanner.company.enrich import select_top_stocks
@@ -10,6 +10,7 @@ from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.refresh import Clock, utc_now
 from stock_scanner.config import Settings
 from stock_scanner.explain.base_rate import BaseRate
+from stock_scanner.explain.guidance import given_guidance
 from stock_scanner.explain.inputs import RATING_DECIMALS, numbered_news
 from stock_scanner.history.entry import (
     NOT_IN_SCAN,
@@ -185,6 +186,7 @@ class _EntryBuilder:
             self._settings,
             explanation=None if written is None else _logged_explanation(written),
             headlines=self._headlines(row.ticker, written) if top_group or held or written else (),
+            **({} if written is None else asdict(given_guidance(written.input_document))),
             **self._about_the_run(top_group, held),
         )
 
@@ -198,6 +200,7 @@ class _EntryBuilder:
             "top_group": top_group,
             "held": held,
             "market_score": self._scan.market.score,
+            "weights_version": self._scan.weights_version,
         }
 
     def _explanation(self, row: ScanRow) -> ExplanationRecord | None:

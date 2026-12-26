@@ -1,4 +1,4 @@
-"""What the AI models wrote and cost, from the two tables that record their answers."""
+"""What the AI models wrote and cost, from the tables that record their answers."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -7,7 +7,7 @@ from typing import Literal
 
 from stock_scanner.explain.provider import Usage
 
-AnswerTable = Literal["explanations", "checks"]
+AnswerTable = Literal["explanations", "checks", "lesson_answers"]
 
 
 @dataclass(frozen=True)

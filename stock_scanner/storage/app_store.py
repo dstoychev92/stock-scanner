@@ -4,7 +4,7 @@ Unlike the price cache, this file cannot be rebuilt by downloading again. `AppSt
 the scans and backtests; in the same file, the company data belongs to `CompanyStore`, the
 company profiles to `ProfileStore`, the written explanations to `ExplanationStore`, the checks on
 demand to `CheckStore`, the history log to `HistoryStore`, the models of the chance of gain to
-`ChanceStore` and the tests of the plans to `PlanStore`.
+`ChanceStore`, the tests of the plans to `PlanStore` and what was learned to `LearningStore`.
 """
 
 import json
@@ -471,6 +471,127 @@ ALTER TABLE scan_results ADD COLUMN outside_list INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE history_log ADD COLUMN held INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE history_log ADD COLUMN held_only INTEGER NOT NULL DEFAULT 0;
 """,
+    # Learning from results (`LearningStore`). Reviews, proposals and decisions are only ever added.
+    # `fewest_cases` is the smaller number of cases that a proposal rests on. That nothing from
+    # fewer than 20 cases, and no sample, can be approved is a rule of the application, so the
+    # database enforces it too, whatever code or person writes here. A version of the weights holds
+    # all weights that differ from the settings file, a version of the lessons all lessons.
+    # Version 0 of both is the state without any and has no row. `lesson_answers` are the
+    # requests to a model.
+    # The rows of scans, backtests and the log from before this step used version 0 of everything.
+    """
+CREATE TABLE learning_reviews (
+    id INTEGER PRIMARY KEY,
+    reviewed_at TEXT NOT NULL,
+    document TEXT NOT NULL
+);
+
+CREATE TABLE learning_proposals (
+    id INTEGER PRIMARY KEY,
+    review_id INTEGER NOT NULL REFERENCES learning_reviews (id),
+    kind TEXT NOT NULL,
+    actionable INTEGER NOT NULL,
+    is_sample INTEGER NOT NULL,
+    fewest_cases INTEGER NOT NULL,
+    document TEXT NOT NULL,
+    CHECK (NOT actionable OR (fewest_cases >= 20 AND NOT is_sample))
+);
+
+CREATE TABLE learning_decisions (
+    id INTEGER PRIMARY KEY,
+    proposal_id INTEGER NOT NULL UNIQUE REFERENCES learning_proposals (id),
+    decided_at TEXT NOT NULL,
+    decision TEXT NOT NULL,
+    review_id INTEGER REFERENCES learning_reviews (id)
+);
+
+CREATE TABLE weight_versions (
+    version INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    action TEXT NOT NULL,
+    proposal_id INTEGER NOT NULL REFERENCES learning_proposals (id),
+    undoes INTEGER UNIQUE REFERENCES weight_versions (version),
+    strategy TEXT NOT NULL,
+    part TEXT NOT NULL,
+    old_weight REAL NOT NULL,
+    new_weight REAL NOT NULL,
+    weights TEXT NOT NULL
+);
+
+CREATE TABLE lesson_versions (
+    version INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    action TEXT NOT NULL,
+    proposal_id INTEGER NOT NULL REFERENCES learning_proposals (id),
+    lessons TEXT NOT NULL
+);
+
+CREATE TABLE lesson_answers (
+    id INTEGER PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    effort TEXT NOT NULL,
+    answered_by TEXT,
+    prompt_version TEXT NOT NULL,
+    input TEXT NOT NULL,
+    answer TEXT,
+    failure TEXT,
+    attempts INTEGER NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL NOT NULL,
+    CHECK ((answer IS NULL) <> (failure IS NULL))
+);
+
+CREATE TRIGGER learning_decisions_only_actionable BEFORE INSERT ON learning_decisions
+WHEN NEW.decision = 'approved' AND NOT EXISTS (
+    SELECT 1 FROM learning_proposals WHERE id = NEW.proposal_id AND actionable
+)
+BEGIN SELECT RAISE(ABORT, 'this proposal cannot be approved'); END;
+
+CREATE TRIGGER weight_versions_only_approved BEFORE INSERT ON weight_versions
+WHEN NOT EXISTS (
+    SELECT 1 FROM learning_decisions
+    WHERE proposal_id = NEW.proposal_id AND decision = 'approved'
+)
+BEGIN SELECT RAISE(ABORT, 'a weight changes only with an approved proposal'); END;
+
+CREATE TRIGGER lesson_versions_only_approved BEFORE INSERT ON lesson_versions
+WHEN NOT EXISTS (
+    SELECT 1 FROM learning_decisions
+    WHERE proposal_id = NEW.proposal_id AND decision = 'approved'
+)
+BEGIN SELECT RAISE(ABORT, 'a lesson counts only with an approved proposal'); END;
+"""
+    + "".join(
+        f"""
+CREATE TRIGGER {table}_no_update BEFORE UPDATE ON {table}
+BEGIN SELECT RAISE(ABORT, 'what was learned is append-only'); END;
+
+CREATE TRIGGER {table}_no_delete BEFORE DELETE ON {table}
+BEGIN SELECT RAISE(ABORT, 'what was learned is append-only'); END;
+
+CREATE TRIGGER {table}_no_replace BEFORE INSERT ON {table}
+WHEN EXISTS (SELECT 1 FROM {table} WHERE {key} = NEW.{key})
+BEGIN SELECT RAISE(ABORT, 'what was learned is append-only'); END;
+"""
+        for table, key in (
+            ("learning_reviews", "id"),
+            ("learning_proposals", "id"),
+            ("learning_decisions", "id"),
+            ("weight_versions", "version"),
+            ("lesson_versions", "version"),
+            ("lesson_answers", "id"),
+        )
+    )
+    + """
+ALTER TABLE scan_runs ADD COLUMN weights_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE backtest_runs ADD COLUMN weights_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE history_log ADD COLUMN weights_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE history_log ADD COLUMN lessons_version INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE history_log ADD COLUMN own_record_given INTEGER NOT NULL DEFAULT 0;
+""",
 ]
 
 
@@ -495,6 +616,7 @@ class ScanRun:
     market: MarketDay
     change_sessions: int
     min_rating: float | None
+    weights_version: int
 
 
 @dataclass(frozen=True)
@@ -555,6 +677,7 @@ class AppStore:
             "market": _to_json(asdict(result.market)),
             "change_sessions": result.change_sessions,
             "min_rating": result.min_rating,
+            "weights_version": result.weights_version,
         }
         with self._connection as connection:
             run_id = int(insert_rows(connection, "scan_runs", [run]) or 0)
@@ -771,6 +894,7 @@ class AppStore:
                 min_cases=run["min_cases"],
                 market_threshold=run["market_threshold"],
                 benchmark=run["benchmark"],
+                weights_version=run["weights_version"],
             ),
             statistics=[_to_statistic(row) for row in rows],
         )
@@ -797,6 +921,7 @@ class AppStore:
             rows=[row for row in rated if row.unranked is None],
             excluded=[_to_excluded(stock) for stock in stocks if not stock["eligible"]],
             unranked=[row for row in rated if row.unranked is not None],
+            weights_version=run.weights_version,
         )
 
 
@@ -888,6 +1013,7 @@ def _to_run(row: sqlite3.Row) -> ScanRun:
         market=MarketDay(**json.loads(row["market"])),
         change_sessions=row["change_sessions"],
         min_rating=row["min_rating"],
+        weights_version=row["weights_version"],
     )
 
 

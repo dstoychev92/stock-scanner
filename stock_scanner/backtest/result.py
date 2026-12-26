@@ -37,6 +37,8 @@ class BacktestDefinition:
         min_cases: Figures based on fewer cases are not to be shown.
         market_threshold: Market conditions from which a day counts as `MARKET_HIGH`.
         benchmark: Ticker of the benchmark.
+        weights_version: Version of the weights behind the rating bands; 0 for those of the
+            settings files.
     """
 
     horizons: tuple[int, ...]
@@ -45,6 +47,7 @@ class BacktestDefinition:
     min_cases: int
     market_threshold: float
     benchmark: str
+    weights_version: int = 0
 
     @property
     def further_horizons(self) -> list[int]:
