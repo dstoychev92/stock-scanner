@@ -137,13 +137,23 @@ def _decide_condition(
 def _decide_event(
     rule: CheckedRule, own: Sequence[LoggedAlert], context: CheckContext, changes: Changes
 ) -> None:
-    """Let events age, and log those that are not too close to a logged one."""
+    """Let events age, and log the new ones that are not too close to a logged one.
+
+    Where each occurrence counts, only the same day is not logged again.
+    """
     for alert in own:
         if alert.is_current and (end := _aged(alert.happened_on, context)) is not None:
             changes.ended[alert.id] = end
     days = [alert.happened_on for alert in _counting(own)]
+
+    def is_logged(finding: Finding) -> bool:
+        day = finding.happened_on
+        if TRIGGERS[finding.trigger].each_counts:
+            return day in days
+        return any(context.is_repeat(earlier, day) for earlier in days)
+
     for finding in rule.findings:
-        if not any(context.is_repeat(day, finding.happened_on) for day in days):
+        if not is_logged(finding):
             days.append(finding.happened_on)
             changes.new.append(NewAlert(finding, _aged(finding.happened_on, context)))
 

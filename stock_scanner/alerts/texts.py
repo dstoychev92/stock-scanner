@@ -198,7 +198,10 @@ def duration_text(trigger: TriggerId, settings: Settings) -> str:
     if entry.stays:
         return "Current as long as the position is open."
     if entry.occurrence == "event":
-        return f"Current for {settings.alerts.event_sessions} sessions after its day."
+        text = f"Current for {settings.alerts.event_sessions} sessions after its day."
+        if entry.each_counts:
+            text += " Each one is an alert of its own, also soon after another."
+        return text
     return "Current as long as it holds."
 
 

@@ -101,6 +101,8 @@ class Trigger:
         stays: Whether an event stays current as long as the position is open. Any other event is
             current for a few sessions only.
         kind: Trouble, or an event of the plan.
+        each_counts: Whether every occurrence is an alert of its own. Any other trigger is not
+            logged again soon after its last alert (`repeat_after_sessions`).
     """
 
     name: str
@@ -110,6 +112,7 @@ class Trigger:
     action_text: str
     stays: bool = False
     kind: AlertKind = AlertKind.TROUBLE
+    each_counts: bool = False
 
 
 TRIGGERS: dict[TriggerId, Trigger] = {
@@ -151,6 +154,7 @@ TRIGGERS: dict[TriggerId, Trigger] = {
         ActionKind.TAKE_PRECAUTION,
         "Consider a precaution: look for the reason of the fall and decide at which price you "
         "would leave.",
+        each_counts=True,
     ),
     TriggerId.BELOW_AVERAGE_50: Trigger(
         "Below the {medium}-day average",

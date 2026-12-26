@@ -526,6 +526,6 @@ min_sessions_held = 20       # sessions after the first purchase before the inde
 weaker_than_index = 0.10     # by how much the return since the purchase is behind: 0.10 is 10 points
 market_low = 40.0            # market conditions below this are weak
 event_sessions = 5           # an event is current for this many sessions after its day
-repeat_after_sessions = 10   # the same alert is not logged again for a position within this many sessions
+repeat_after_sessions = 10   # the same alert is not logged again for a position within this many sessions; large falls always are
 after_sessions = [5, 20]     # sessions after an alert at which its log shows what the price did
 min_alerts = 30              # figures from fewer alerts are shown, but marked as too few to judge by

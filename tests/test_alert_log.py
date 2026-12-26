@@ -18,7 +18,7 @@ from stock_scanner.alerts.alert import (
     LoggedAlert,
     PositionCheck,
 )
-from stock_scanner.alerts.definitions import AlertLevel, FactId, TriggerId
+from stock_scanner.alerts.definitions import TRIGGERS, AlertLevel, FactId, TriggerId
 from stock_scanner.alerts.log import CheckContext, decide, end_all
 from stock_scanner.config import Settings
 from stock_scanner.market_calendar import MarketCalendar
@@ -29,6 +29,7 @@ from stock_scanner.storage.portfolio_store import PortfolioStore
 NOW = datetime(2024, 6, 15, 12, tzinfo=UTC)
 OPENED = date(2024, 5, 1)
 CONDITION, FALL = TriggerId.BELOW_AVERAGE_50, TriggerId.LARGE_FALL
+NEWS = TriggerId.NEWS_NEGATIVE
 STOP, SIGN = TriggerId.STOP_REACHED, TriggerId.NEW_WARNING_SIGN
 UNKNOWN = CheckedRule(not_checked="Not known.")
 
@@ -185,11 +186,24 @@ def test_an_event_of_long_ago_is_logged_with_its_day(log: Log) -> None:
 
 
 def test_an_event_is_not_repeated_within_ten_sessions(log: Log) -> None:
-    log.check(4, FALL, 4)
-    log.check(14, FALL, 4, 14)
+    log.check(4, NEWS, 4)
+    log.check(14, NEWS, 4, 14)
     assert len(log.entries) == 1
-    log.check(15, FALL, 4, 14, 15)
+    log.check(15, NEWS, 4, 14, 15)
     assert [entry[0] for entry in log.entries] == [session(4), session(15)]
+
+
+def test_each_large_fall_is_an_alert(log: Log) -> None:
+    assert [trigger for trigger, entry in TRIGGERS.items() if entry.each_counts] == [FALL]
+    log.check(4, FALL, 4)
+    for scan in (7, 7, 8):
+        log.check(scan, FALL, 4, 7)
+    assert log.entries == [(session(4), session(4), None), (session(7), session(7), None)]
+    # Three sessions after the first a condition would have to wait.
+    log.check(4, CONDITION, 4)
+    log.check(5, CONDITION)
+    log.check(7, CONDITION, 7)
+    assert [alert.trigger for alert in log.store.alerts()] == [FALL, FALL, CONDITION]
 
 
 def test_the_events_of_a_purchase_stay(log: Log) -> None:
