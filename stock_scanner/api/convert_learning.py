@@ -51,6 +51,7 @@ from stock_scanner.learning.texts import (
     RECORD_SECTION,
     REVIEW_IN_PROGRESS_TEXT,
     REVIEW_SECTION,
+    SAMPLE_MARK,
     STATUS_SECTION,
     VERDICT_NAMES,
     WAITING_SECTION,
@@ -204,6 +205,7 @@ def _texts(settings: Settings) -> LearningTexts:
         too_few_dates=_named((FEW_DATES_MARK, too_few_dates_text(rules))),
         changed_weight=_named(CHANGED_WEIGHT_MARK),
         look_again=_named(LOOK_AGAIN_MARK),
+        sample=_named(SAMPLE_MARK),
     )
 
 

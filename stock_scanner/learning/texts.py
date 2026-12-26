@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from stock_scanner.config import LearningSettings, Settings
 from stock_scanner.explain.guidance import NO_LESSONS_TEXT, OwnRecord
-from stock_scanner.explain.texts import usd
+from stock_scanner.explain.texts import SAMPLE_FLAG, usd
 from stock_scanner.learning.lessons import (
     ApprovedLesson,
     LessonAction,
@@ -86,6 +86,7 @@ JUDGED_DIFFERENCE = (
 )
 FEW_DATES_MARK = "too few dates"
 CHANGED_WEIGHT_MARK = ("changed", "This weight differs from the one of the settings file.")
+SAMPLE_MARK = (SAMPLE_FLAG.id, "Written by code, not by an AI model. It can never be approved.")
 LOOK_AGAIN_MARK = ("LOOK AGAIN", "The pattern behind this lesson no longer holds.")
 
 NO_REVIEW_TEXT = "There is no review yet, so nothing is proposed."
@@ -369,7 +370,7 @@ def _new_ratings_text(change: WeightProposal | WeightsVersion) -> str:
     name = STRATEGIES[change.strategy].name.lower()
     return (
         f"This changes the {name} ratings from the next scan run on. The ratings of the stored "
-        "scan stay as they are, but a check of a single stock uses the new weight at once."
+        "scan stay as they are, but a check of a single stock uses the changed weight at once."
     )
 
 

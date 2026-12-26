@@ -3081,6 +3081,7 @@ export interface components {
             too_few_dates: components["schemas"]["DescribedName"];
             changed_weight: components["schemas"]["DescribedName"];
             look_again: components["schemas"]["DescribedName"];
+            sample: components["schemas"]["DescribedName"];
         };
         /**
          * LearningYearOut

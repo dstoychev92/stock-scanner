@@ -599,7 +599,7 @@ def test_api_evidence_and_questions(small: Settings, client: TestClient) -> None
     question = first["approve_question"]
     assert question.startswith("Entry trigger, short-term: raise its weight from 2 to 2.25.")
     assert "short-term ratings from the next scan run on" in question
-    assert "a check of a single stock uses the new weight at once" in question
+    assert "a check of a single stock uses the changed weight at once" in question
     assert (second["id"], second["is_waiting"]) == (few, False)
     assert second["live"]["on"]["enough_cases"] is False
     [shown] = body["lesson_proposals"]

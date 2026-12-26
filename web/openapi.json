@@ -7396,6 +7396,9 @@
           },
           "look_again": {
             "$ref": "#/components/schemas/DescribedName"
+          },
+          "sample": {
+            "$ref": "#/components/schemas/DescribedName"
           }
         },
         "type": "object",
@@ -7414,7 +7417,8 @@
           "too_few_cases",
           "too_few_dates",
           "changed_weight",
-          "look_again"
+          "look_again",
+          "sample"
         ],
         "title": "LearningTexts",
         "description": "The names and explanations of the sections, of a column and of the marks."

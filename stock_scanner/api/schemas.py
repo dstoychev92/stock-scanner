@@ -2793,6 +2793,7 @@ class LearningTexts(BaseModel):
     too_few_dates: DescribedName
     changed_weight: DescribedName
     look_again: DescribedName
+    sample: DescribedName
 
 
 class LearningResponse(BaseModel):
