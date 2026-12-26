@@ -38,6 +38,20 @@ FACTS_NOTE = (
 )
 
 
+# In the forms for a purchase and a sale
+
+STRATEGY_NOTE = (
+    "The levels of the plan of this strategy are then followed from the price that you paid."
+)
+EDIT_NOTE = (
+    "The stock, the kind, the strategy and what the app showed at a purchase stay as they are. To "
+    "change one of them, delete the entry and record it again."
+)
+DELETE_NOTE = (
+    "This cannot be undone. What the app showed at a purchase is deleted together with it."
+)
+
+
 def portfolio_notes(settings: Settings) -> list[str]:
     """Return the notes that every display of the portfolio must show."""
     benchmark = settings.universe.benchmark
@@ -137,6 +151,9 @@ NO_PRICE_TEXT = (
 )
 NO_RESULT_TEXT = "The stock has no current price to compare with the index."
 NOT_RATED_NOW_TEXT = "Not rated in the newest scan."
+EXCLUDED_THEN_TEXT = "Excluded from the ratings of that scan."
+NOT_IN_SCAN_THEN_TEXT = "Not a stock of that scan."
+NO_SCAN_THEN_TEXT = "No scan was stored when the purchase was recorded."
 
 
 def split_ratio_text(ratio: Fraction) -> str:

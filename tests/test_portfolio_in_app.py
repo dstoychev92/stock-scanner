@@ -85,6 +85,7 @@ def test_record_change_and_delete(client: TestClient) -> None:
     stored = answer.json()
     assert stored["transaction"]["money"] == 51
     assert stored["snapshot"]["state"] == "no_scan"
+    assert stored["snapshot"]["message"] == texts.NO_SCAN_THEN_TEXT
     assert stored["snapshot"]["strategy"] == "short_term"
     number = stored["transaction"]["id"]
 
@@ -142,12 +143,34 @@ def test_prefill(client: TestClient) -> None:
     assert (member["price"], member["price_date"], member["shares_held"]) == (None, None, 0)
 
 
+def test_all_shares_can_be_sold_as_they_are_filled_in(small: Settings, tmp_path: Path) -> None:
+    cache(small, "SPY", {"2024-01-02": 10.0, "2024-06-14": 12.5})
+    cache(small, "ABC", {"2024-01-02": 10.0, "2024-06-14": 12.5}, splits={"2024-06-14": 1 / 3})
+    client = client_of(small, tmp_path)
+    client.post(ROUTE, json=body(shares=10))
+    held = client.get("/api/portfolio/prefill/ABC").json()["shares_held"]
+    assert held == 3.33333333
+    sale = body(kind="sell", date="2024-06-14", shares=str(held))
+    assert client.post(ROUTE, json=sale).status_code == 201
+    assert client.get("/api/portfolio").json()["open_positions"] == []
+
+
+def test_the_notes_of_the_forms(client: TestClient) -> None:
+    assert client.get("/api/meta").json()["portfolio"] == {
+        "record_note": texts.RECORD_NOTE,
+        "strategy_note": texts.STRATEGY_NOTE,
+        "edit_note": texts.EDIT_NOTE,
+        "delete_note": texts.DELETE_NOTE,
+    }
+
+
 def test_a_rated_stock_in_the_api(world: CheckWorld) -> None:
     client = client_of(world.settings, world.folder)
     snapshot = client.post(
         ROUTE, json=body(ticker="AAA", date="2024-06-14", price=400, strategy="long_term")
     ).json()["snapshot"]
     assert (snapshot["state"], snapshot["scan_date"]) == ("rated", "2024-06-14")
+    assert snapshot["message"] is None
     assert "the day of the purchase" in snapshot["date_note"]
     assert len(snapshot["ratings"]) == 3
     assert snapshot["outlook"]["is_sample"]
