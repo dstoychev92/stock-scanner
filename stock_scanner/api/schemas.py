@@ -2512,9 +2512,14 @@ class LearningPartOut(BaseModel):
     """What a review says about a part of a strategy.
 
     `part` is the id of a component of the strategy, or `quality` for company quality, which has
-    figures but never a proposal: then `weight` and `backtest` are null. `live_standard_error` is
-    the uncertainty of the live difference in percentage points, `live_is_clear` whether the
-    difference is large enough against it; both are null with fewer than two cases on a side.
+    figures but never a proposal: then `weight` and `backtest` are null.
+
+    `live` has the figures of all cases together. The rule goes by `live_judged_difference`: the
+    mean, over the `live_dates` scan dates with cases on both sides, of the difference of each date,
+    in percentage points; null without such a date. `live_standard_error` is its uncertainty, null
+    with fewer than two dates, and `live_is_clear` whether it is large enough against that, null
+    with too few dates to say so.
+
     `new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`
     says all of it in sentences, `verdict_text` only the proposal or why there is none.
     """
@@ -2526,6 +2531,8 @@ class LearningPartOut(BaseModel):
     horizon: int
     weight: float | None
     live: LearningFiguresOut
+    live_dates: int
+    live_judged_difference: float | None
     live_standard_error: float | None
     live_is_clear: bool | None
     backtest: LearningBacktestOut | None

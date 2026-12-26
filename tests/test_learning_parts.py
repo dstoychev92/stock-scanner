@@ -4,9 +4,9 @@ from collections import defaultdict
 from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from math import inf, sqrt
-from statistics import fmean
+from statistics import fmean, stdev
 
 import pytest
 
@@ -14,7 +14,8 @@ from stock_scanner.config import Settings
 from stock_scanner.history.entry import LogEntry
 from stock_scanner.history.outcomes import Outcome
 from stock_scanner.learning.parts import (
-    PartFigures,
+    DateDifferences,
+    LiveFigures,
     PartHistory,
     SideFigures,
     YearFigures,
@@ -40,6 +41,7 @@ from stock_scanner.learning.weights import (
     WeightsVersion,
     judge_part,
     next_version,
+    version_without,
     with_weights,
 )
 from stock_scanner.market_calendar import MarketCalendar
@@ -49,9 +51,19 @@ from stock_scanner.strategies import Strategy
 from tests.chance_helpers import random_market
 from tests.helpers import tune
 from tests.history_helpers import log_entry, outcome
-from tests.learning_helpers import NOW, backtest_of, figures, later, past, propose, weight_proposal
+from tests.learning_helpers import (
+    NOW,
+    backtest_of,
+    figures,
+    later,
+    live_figures_of,
+    past,
+    propose,
+    weight_proposal,
+)
 
 ON, OFF, VOLUME = ("M1",), ("T1",), ("V1",)
+DAYS = [date(2024, 6, 3) + timedelta(days=number) for number in range(10)]
 
 
 def test_the_live_figures_of_a_part_by_hand(settings: Settings) -> None:
@@ -72,18 +84,39 @@ def test_the_live_figures_of_a_part_by_hand(settings: Settings) -> None:
     ]
     parts = live_part_figures(entries, outcomes, Strategy.SHORT_TERM, settings)
     assert set(parts) == {"entry_trigger", "uptrend", "volume"}
-    assert parts["entry_trigger"] == PartFigures(
-        SideFigures(2, 1.0, 0.5, pytest.approx(sqrt(8))),
-        SideFigures(2, 0.25, 0.5, pytest.approx(sqrt(0.125))),
+    assert parts["entry_trigger"] == LiveFigures(
+        SideFigures(2, 1.0, 0.5), SideFigures(2, 0.25, 0.5), DateDifferences(1, 0.75, None)
     )
-    # The root of 8 / 2 + 0.125 / 2
-    assert parts["entry_trigger"].standard_error == pytest.approx(sqrt(4.0625))
-    assert parts["entry_trigger"].clearness == pytest.approx(0.75 / sqrt(4.0625))
-    assert parts["volume"].standard_error is None
+    assert parts["volume"].by_date == DateDifferences(0, None, None)
     assert parts["entry_trigger"].difference == 0.75
     assert parts["uptrend"].difference == -0.75
     assert parts["volume"].on == SideFigures(0, None, None)
     assert (parts["volume"].difference, parts["volume"].sign) == (None, 0)
+
+
+def test_the_live_difference_is_measured_over_the_scan_dates(settings: Settings) -> None:
+    returns = {  # Per date: where it was on, and where it was off.
+        date(2024, 6, 3): ((3.0, 1.0), (1.0,)),
+        date(2024, 6, 4): ((-1.0,), (0.0, 2.0, 1.0)),
+        date(2024, 6, 5): ((4.0,), (1.0,)),
+        date(2024, 6, 6): ((50.0, 60.0), ()),  # Only on one side, so it has no difference.
+    }
+    entries, outcomes = [], []
+    for day, sides in returns.items():
+        for signals, changes in zip((ON, OFF), sides, strict=True):
+            for number, change in enumerate(changes):
+                ticker = f"{signals[0]}{number}"
+                entries.append(log_entry(ticker, day, signals=signals))
+                outcomes.append(outcome(ticker, day, 5, change))
+    live = live_part_figures(entries, outcomes, Strategy.SHORT_TERM, settings)["entry_trigger"]
+    # The differences are 1, -2 and 3: mean 2/3, squares of the deviations 1/9 + 64/9 + 49/9.
+    assert live.by_date.dates == 3
+    assert live.by_date.mean == pytest.approx(2 / 3)
+    assert live.by_date.deviation == pytest.approx(sqrt(114 / 9 / 2))
+    assert live.by_date.standard_error == pytest.approx(sqrt(114 / 9 / 2 / 3))
+    assert live.by_date.clearness == pytest.approx(2 / 3 / sqrt(114 / 9 / 2 / 3))
+    # All cases together are for display.
+    assert (live.on.cases, live.off.cases, live.on.mean_return_percent) == (6, 5, 19.5)
 
 
 def test_every_strategy_is_judged_at_its_first_check_horizon(settings: Settings) -> None:
@@ -150,7 +183,7 @@ def test_the_backtest_figures_of_a_part_by_hand(settings: Settings) -> None:
 
 
 def judged(
-    settings: Settings, live: PartFigures, history: PartHistory | None = None, weight: float = 2.0
+    settings: Settings, live: LiveFigures, history: PartHistory | None = None, weight: float = 2.0
 ) -> WeightJudgement:
     return judge_part(weight, live, history or past(0.2), settings.learning)
 
@@ -167,7 +200,7 @@ def judged(
 def test_twenty_cases_on_either_side(
     settings: Settings, on: int, off: int, verdict: PartVerdict
 ) -> None:
-    judgement = judged(settings, figures(on, off, 0.5))
+    judgement = judged(settings, live_figures_of(on, off, 0.5))
     assert judgement.verdict is verdict
     assert judgement.new_weight == (2.25 if verdict is PartVerdict.PROPOSED else None)
 
@@ -192,7 +225,7 @@ def test_both_must_have_the_same_sign(
     settings: Settings, live: float, backtest: float, verdict: PartVerdict, weight: float | None
 ) -> None:
     history = past(backtest, (backtest,) * 6)
-    judgement = judged(settings, figures(20, 20, live), history)
+    judgement = judged(settings, live_figures_of(20, 20, live), history)
     assert (judgement.verdict, judgement.new_weight) == (verdict, weight)
 
 
@@ -209,14 +242,14 @@ def test_both_must_have_the_same_sign(
 def test_the_years_of_the_backtest(
     settings: Settings, years: tuple[float, ...], verdict: PartVerdict
 ) -> None:
-    assert judged(settings, figures(20, 20, 0.5), past(0.2, years)).verdict is verdict
+    assert judged(settings, live_figures_of(20, 20, 0.5), past(0.2, years)).verdict is verdict
 
 
 def test_a_year_with_cases_on_one_side_does_not_count(settings: Settings) -> None:
     history = past(0.2, (0.1,) * 5)
     one_sided = YearFigures(2026, figures(50, 0, 0.1))
     judgement = judged(
-        settings, figures(20, 20, 0.5), replace(history, years=(*history.years, one_sided))
+        settings, live_figures_of(20, 20, 0.5), replace(history, years=(*history.years, one_sided))
     )
     assert (judgement.good_years, judgement.years) == (5, 5)
 
@@ -238,7 +271,7 @@ def test_the_limits_of_a_weight(
     settings: Settings, weight: float, sign: int, expected: float | None
 ) -> None:
     judgement = judged(
-        settings, figures(20, 20, 0.5 * sign), past(0.2 * sign, (0.2 * sign,) * 6), weight
+        settings, live_figures_of(20, 20, 0.5 * sign), past(0.2 * sign, (0.2 * sign,) * 6), weight
     )
     assert judgement.new_weight == expected
     assert judgement.verdict is (PartVerdict.AT_LIMIT if expected is None else PartVerdict.PROPOSED)
@@ -263,34 +296,64 @@ def test_the_limits_of_a_weight(
 def test_the_live_difference_must_be_clear(
     settings: Settings, difference: float, deviation: float | None, verdict: PartVerdict
 ) -> None:
-    judgement = judged(settings, figures(20, 20, difference, deviation))
+    judgement = judged(settings, live_figures_of(20, 20, difference, deviation))
     assert judgement.verdict is verdict
     assert judgement.new_weight == (2.25 if verdict is PartVerdict.PROPOSED else None)
 
 
-def test_the_clearness_of_a_difference() -> None:
-    assert figures(20, 80, 0.5, 2.0).standard_error == pytest.approx(0.5)
-    assert figures(20, 80, -1.0, 2.0).clearness == pytest.approx(2.0)
-    assert (figures(20, 20, 0.5, 0.0).clearness, figures(20, 20, 0.0, 0.0).clearness) == (inf, 0)
-    unknown = figures(20, 20, 0.5, None)
-    assert (unknown.standard_error, unknown.clearness, unknown.is_clear(2.0)) == (None,) * 3
+def test_the_clearness_of_a_difference(settings: Settings) -> None:
+    assert DateDifferences(16, 0.5, 2.0).standard_error == pytest.approx(0.5)
+    assert DateDifferences(16, -1.0, 2.0).clearness == pytest.approx(2.0)
+    assert DateDifferences(16, 0.5, 0.0).clearness == inf
+    assert DateDifferences(16, 0.0, 0.0).clearness == 0
+    unknown = DateDifferences(1, 0.5, None)
+    assert (unknown.standard_error, unknown.clearness) == (None, None)
+    assert unknown.is_clear(settings.learning) is None
+    # With few dates nothing is said, however large the difference is.
+    assert DateDifferences(9, 0.5, 0.0).is_clear(settings.learning) is None
+    assert DateDifferences(10, 0.5, 0.0).is_clear(settings.learning) is True
+    assert DateDifferences(10, 0.5, 5.0).is_clear(settings.learning) is False
 
 
-def test_the_needed_clearness_is_above_zero(settings: Settings) -> None:
-    assert settings.learning.min_clear == 2.0
-    with pytest.raises(ValueError, match="greater than 0"):
-        type(settings.learning).model_validate({**settings.learning.model_dump(), "min_clear": 0})
+def test_the_limits_for_a_clear_difference(settings: Settings) -> None:
+    assert (settings.learning.min_dates, settings.learning.min_clear) == (10, 2.0)
+    for name, value, message in (
+        ("min_clear", 0, "greater than 0"),
+        ("min_dates", 1, "greater than or equal to 2"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            type(settings.learning).model_validate({**settings.learning.model_dump(), name: value})
+
+
+@pytest.mark.parametrize(
+    ("cases_a_side", "dates", "verdict"),
+    [
+        (20, 10, PartVerdict.PROPOSED),
+        (400, 9, PartVerdict.TOO_FEW_DATES),
+        (19, 9, PartVerdict.TOO_FEW_CASES),
+    ],
+)
+def test_ten_scan_dates(
+    settings: Settings, cases_a_side: int, dates: int, verdict: PartVerdict
+) -> None:
+    live = live_figures_of(cases_a_side, cases_a_side, 0.5, dates=dates)
+    assert judged(settings, live).verdict is verdict
+
+
+def test_figures_without_the_scan_dates_are_not_enough(settings: Settings) -> None:
+    pooled = figures(400, 400, 5.0)
+    assert judged(settings, LiveFigures(pooled.on, pooled.off)).verdict is PartVerdict.TOO_FEW_DATES
 
 
 # A whole review
 
 
 def cases(on: int, off: int, change: float = 1.0) -> tuple[list[LogEntry], list[Outcome]]:
-    """Short-term cases where the entry trigger is on and off; on is better by `change`."""
-    entries = [log_entry(f"ON{n}", signals=ON) for n in range(on)]
-    entries += [log_entry(f"OFF{n}", signals=OFF) for n in range(off)]
+    """Short-term cases over ten dates; where the entry trigger is on is better by `change`."""
+    entries = [log_entry(f"ON{n}", DAYS[n % 10], signals=ON) for n in range(on)]
+    entries += [log_entry(f"OFF{n}", DAYS[n % 10], signals=OFF) for n in range(off)]
     outcomes = [
-        outcome(entry.ticker, horizon=5, change=change if entry.signals == ON else 0.0)
+        outcome(entry.ticker, entry.scan_date, 5, change if entry.signals == ON else 0.0)
         for entry in entries
     ]
     return entries, outcomes
@@ -348,21 +411,27 @@ def two_passing(gap: float) -> tuple[list[LogEntry], list[Outcome]]:
     """Cases where the trigger is clearly better on, and the volume part `gap` points more so."""
     entries, outcomes = [], []
     for number in range(80):
-        trigger, volume = number % 2 == 0, number % 4 < 2
+        trigger, volume, day = number % 2 == 0, number % 4 < 2, number // 8
         signals = (*(ON if trigger else ()), *(VOLUME if volume else ()))
-        entries.append(log_entry(f"S{number}", signals=signals))
-        change = 1.0 * trigger + (1.0 + gap) * volume + 0.1 * (number // 4 % 2)
-        outcomes.append(outcome(f"S{number}", horizon=5, change=change))
+        entries.append(log_entry(f"S{number}", DAYS[day], signals=signals))
+        # Both differ from date to date by the same.
+        extra = 0.1 * (day % 2)
+        change = (1.0 + extra) * trigger + (1.0 + gap + extra) * volume
+        outcomes.append(outcome(f"S{number}", DAYS[day], 5, change))
     return entries, outcomes
 
 
 def short_term_parts(
-    settings: Settings, gap: float, waiting: Sequence[StoredProposal] = ()
+    settings: Settings,
+    gap: float,
+    waiting: Sequence[StoredProposal] = (),
+    versions: Sequence[WeightsVersion] = (),
+    moment: datetime = NOW,
 ) -> tuple[ReviewDraft, dict[str, PartReview]]:
     """Review these cases; return the review and its short-term parts."""
     draft = make_review(
-        *two_passing(gap), backtest_of(settings), [], [], 0, waiting, settings,
-        MarketCalendar(settings.market), NOW,
+        *two_passing(gap), backtest_of(settings), versions, [], 0, waiting, settings,
+        MarketCalendar(settings.market), moment,
     )  # fmt: skip
     own = [part for part in draft.review.parts if part.strategy is Strategy.SHORT_TERM]
     return draft, {part.part: part for part in own}
@@ -381,7 +450,7 @@ def test_one_proposal_per_strategy(settings: Settings, gap: float, first: str, s
     assert [own.part for own in draft.proposals] == [first]
     assert parts[first].verdict is PartVerdict.PROPOSED
     other = parts[second]
-    assert (other.verdict, other.first_part, other.new_weight) == (
+    assert (other.verdict, other.other_part, other.new_weight) == (
         PartVerdict.OTHER_PART_FIRST,
         first,
         None,
@@ -400,18 +469,67 @@ def test_a_waiting_proposal_blocks_the_others_of_its_strategy(small: Settings) -
     assert (draft.proposals, draft.outdated) == ((), ())
     assert parts["entry_trigger"].verdict is PartVerdict.WAITING
     assert parts["volume"].verdict is PartVerdict.OTHER_PART_FIRST
-    assert parts["volume"].first_part == "entry_trigger"
+    assert parts["volume"].other_part == "entry_trigger"
 
 
 def test_strategies_do_not_block_each_other(settings: Settings) -> None:
     entries, short = two_passing(0.5)
-    medium = [outcome(own.ticker, horizon=20, change=own.return_percent) for own in short]
+    medium = [outcome(own.ticker, own.scan_date, 20, own.return_percent) for own in short]
     draft = make_review(
         entries, [*short, *medium], backtest_of(settings), [], [], 0, [], settings,
         MarketCalendar(settings.market), NOW,
     )  # fmt: skip
     made = [own.strategy for own in draft.proposals]
     assert made == [Strategy.SHORT_TERM, Strategy.MEDIUM_TERM]
+
+
+def test_many_cases_of_few_moves_are_not_clear(settings: Settings) -> None:
+    """Clear if all cases were independent, but the difference changes its sign every date."""
+    entries, outcomes, sides = [], [], {True: [], False: []}
+    for number, day in enumerate(DAYS):
+        for stock in range(40):
+            on = stock < 20
+            change = (3.0 if number % 2 else -2.0) if on else 0.0
+            entries.append(log_entry(f"S{stock}", day, signals=ON if on else OFF))
+            outcomes.append(outcome(f"S{stock}", day, 5, change))
+            sides[on].append(change)
+    difference = fmean(sides[True]) - fmean(sides[False])
+    assert difference / sqrt(sum(stdev(own) ** 2 / 200 for own in sides.values())) > 2
+    draft = make_review(
+        entries, outcomes, backtest_of(settings), [], [], 0, [], settings,
+        MarketCalendar(settings.market), NOW,
+    )  # fmt: skip
+    trigger = draft.review.parts[0]
+    assert (trigger.part, trigger.live.fewest_cases) == ("entry_trigger", 200)
+    assert (trigger.verdict, draft.proposals) == (PartVerdict.NOT_CLEAR, ())
+
+
+def test_the_pause_is_that_of_the_strategy(small: Settings) -> None:
+    change = next_version(None, 1, weight_proposal(), NOW)
+    undone = version_without(change, change, later(20), is_first=True)
+    for versions, last in (([change], 0), ([undone, change], 20)):
+        settings = with_weights(small, versions[0])
+        for days, verdict in (
+            (last + 29, PartVerdict.CHANGED_RECENTLY),
+            (last + 30, PartVerdict.PROPOSED),
+        ):
+            draft, parts = short_term_parts(settings, 0.5, versions=versions, moment=later(days))
+            assert parts["volume"].verdict is verdict
+            assert len(draft.proposals) == (verdict is PartVerdict.PROPOSED)
+    draft, parts = short_term_parts(small, 0.5, versions=[change], moment=later(1))
+    assert parts["volume"].other_part == "entry_trigger"
+    assert "the weight of 'Entry trigger' was changed less than 30 days ago" in verdict_text(
+        parts["volume"], small.learning
+    )
+
+
+def test_nothing_waits_in_the_pause(small: Settings) -> None:
+    change = next_version(None, 1, weight_proposal(), NOW)
+    [number] = propose(small, weight_proposal(part="volume", old=1.0, new=1.25))
+    with closing(LearningStore(small.storage.app_db)) as store:
+        waiting = store.open_proposals()
+    draft, _ = short_term_parts(small, 0.5, waiting, [change], later(1))
+    assert (draft.proposals, draft.outdated) == ((), (number,))
 
 
 def test_no_proposal_soon_after_a_change(small: Settings) -> None:
@@ -436,15 +554,17 @@ def test_company_quality_has_figures_but_never_a_proposal(settings: Settings) ->
     )  # fmt: skip
     quality = [part for part in review.review.parts if part.part == QUALITY_PART]
     assert [part.strategy for part in quality] == [Strategy.MEDIUM_TERM, Strategy.LONG_TERM]
-    assert quality[0].live == PartFigures(
-        SideFigures(30, 2.0, 1.0, 0.0), SideFigures(30, 1.0, 1.0, 0.0)
+    assert quality[0].live == LiveFigures(
+        SideFigures(30, 2.0, 1.0), SideFigures(30, 1.0, 1.0), DateDifferences(1, 1.0, None)
     )
     assert quality[0].verdict is PartVerdict.LIVE_ONLY
     assert "Never a proposal" in part_text(quality[0], settings.learning)
 
 
 def test_the_sentences_of_a_part(settings: Settings) -> None:
-    live = PartFigures(SideFigures(212, 0.8, 0.6, 1.0), SideFigures(31, 0.3, 0.5, 1.0))
+    live = LiveFigures(
+        SideFigures(212, 0.8, 0.6), SideFigures(31, 0.3, 0.5), DateDifferences(16, 0.4, 0.8)
+    )
     history = past(0.2, (0.2,) * 8 + (-0.1,) * 3)
     part = PartReview(
         Strategy.SHORT_TERM, "entry_trigger", 5, 2.0, live, history,
@@ -452,12 +572,13 @@ def test_the_sentences_of_a_part(settings: Settings) -> None:
     )  # fmt: skip
     assert part_text(part, settings.learning) == (
         "Entry trigger, short-term: where it was on, stocks rose 0.8% on average over 5 sessions "
-        "(212 cases), where it was off, they rose 0.3% on average (31 cases). The live "
-        "difference is +0.5 points, with an uncertainty of 0.2 points. In the backtest the "
+        "(212 cases), where it was off, they rose 0.3% on average (31 cases). Over 16 "
+        "scan dates the live difference was +0.4 points on average, with an uncertainty of 0.2 "
+        "points. In the backtest the "
         "difference was +0.2 points and had this sign in 8 of 11 years. Proposed: raise its "
         "weight from 2 to 2.25."
     )
-    part = replace(part, first_part="volume")
+    part = replace(part, other_part="volume")
     for verdict in PartVerdict:
         assert verdict_text(replace(part, verdict=verdict), settings.learning).endswith(".")
         text = part_text(replace(part, verdict=verdict), settings.learning)
@@ -467,7 +588,7 @@ def test_the_sentences_of_a_part(settings: Settings) -> None:
 @pytest.mark.parametrize(
     ("difference", "deviation", "numbers"),
     [
-        # With 20 cases a side the uncertainty is the deviation times the root of 0.1.
+        # Over ten dates the uncertainty is the deviation times the root of 0.1.
         (-0.3, 0.5 / sqrt(0.1), ("-0.3", "0.5", "1.0")),
         (0.97, 0.5 / sqrt(0.1), ("+0.97", "0.50", "1.00")),
         (0.0199, 0.01 / sqrt(0.1), ("+0.020", "0.010", "0.020")),
@@ -476,14 +597,15 @@ def test_the_sentences_of_a_part(settings: Settings) -> None:
 def test_the_sentence_about_a_difference_that_is_not_clear(
     settings: Settings, difference: float, deviation: float, numbers: tuple[str, str, str]
 ) -> None:
-    live = figures(20, 20, difference, deviation)
+    live = live_figures_of(20, 20, difference, deviation)
     part = PartReview(
         Strategy.SHORT_TERM, "volume", 5, 1.0, live, past(0.2),
         judged(settings, live).verdict,
     )  # fmt: skip
     assert verdict_text(part, settings.learning) == (
-        "No proposal: the live difference of {} points is not clear: its uncertainty is {} "
-        "points, and the difference would have to be at least {}.".format(*numbers)
+        "No proposal: over 10 scan dates the live difference was {} points on average, which is "
+        "not clear: its uncertainty is {} points, and the difference would have to be at least "
+        "{}.".format(*numbers)
     )
 
 

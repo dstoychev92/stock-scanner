@@ -41,9 +41,9 @@ from tests.learning_helpers import (
     NOW,
     backtest_of,
     empty_review,
-    figures,
     later,
     lesson_proposal,
+    live_figures_of,
     log,
     propose,
     stored_proposal,
@@ -164,9 +164,9 @@ def test_a_stored_flag_alone_does_not_make_a_proposal_actionable(small: Settings
         {"new": 1.75},  # The wrong way.
         {"backtest": backtest_of(load_settings(REPO_ROOT / "config/defaults.toml"), -0.2)
          .parts[Strategy.SHORT_TERM]["volume"]},
-        {"live": figures(40, 40, -0.5)},
-        {"live": figures(40, 40, 0.5, 5.0)},  # Not clear.
-        {"live": figures(40, 40, 0.5, None)},  # Stored without the deviation of the returns.
+        {"live": live_figures_of(40, 40, -0.5)},
+        {"live": live_figures_of(40, 40, 0.5, 5.0)},  # Not clear.
+        {"live": live_figures_of(40, 40, 0.5, dates=9)},  # Too few scan dates.
     ],
 )  # fmt: skip
 def test_a_proposal_against_the_rule_is_not_actionable(
@@ -217,13 +217,58 @@ def test_changes_of_other_parts_stay(small: Settings) -> None:
         small, weight_proposal(), weight_proposal(part="volume", old=1.0, new=1.25)
     )
     approve(first, small, NOW)
-    approve(second, small, NOW)
-    undo_weight(1, small, NOW)
+    approve(second, small, later(30))
+    undo_weight(1, small, later(30))
     assert settings_in_effect(small).strategies.of(Strategy.SHORT_TERM).weights == {
         "entry_trigger": 2.0,
         "uptrend": 1.0,
         "volume": 1.25,
     }
+
+
+def test_one_change_of_a_strategy_at_a_time(small: Settings) -> None:
+    trigger, volume, other = propose(
+        small, weight_proposal(), weight_proposal(part="volume", old=1.0, new=1.25),
+        weight_proposal(strategy=Strategy.MEDIUM_TERM, part="uptrend"),
+    )  # fmt: skip
+    approve(trigger, small, NOW)
+    refusal = "'Entry trigger' in the same strategy was changed on 2024-09-02.*from 2024-10-02 on"
+    with pytest.raises(DecisionError, match=refusal):
+        approve(volume, small, later(29))
+    approve(other, small, NOW)  # Another strategy
+    # Taking a change back is always possible, and starts the pause again.
+    undo_weight(1, small, later(29))
+    with pytest.raises(DecisionError, match="from 2024-10-31 on"):
+        approve(volume, small, later(58))
+    assert "from 1 to 1.25" in approve(volume, small, later(59))
+
+
+def test_api_refuses_a_second_change_of_a_strategy(small: Settings, client: TestClient) -> None:
+    trigger, volume = propose(
+        small, weight_proposal(), weight_proposal(part="volume", old=1.0, new=1.25)
+    )
+    assert client.post(f"/api/learning/proposals/{trigger}/approve", json={}).status_code == 200
+    response = client.post(f"/api/learning/proposals/{volume}/approve", json={})
+    assert response.status_code == 409
+    assert "one change at a time" in response.text
+
+
+def test_a_stored_proposal_without_scan_dates_is_refused(
+    small: Settings, client: TestClient
+) -> None:
+    propose(small, weight_proposal())
+    with closing(sqlite3.connect(small.storage.app_db)) as connection:
+        connection.execute(
+            "INSERT INTO learning_proposals"
+            " (review_id, kind, actionable, is_sample, fewest_cases, document)"
+            " SELECT review_id, kind, actionable, is_sample, fewest_cases,"
+            " json_remove(document, '$.live.by_date') FROM learning_proposals"
+        )
+        connection.commit()
+    assert stored_proposal(small, 2).content.live.by_date.dates == 0
+    with pytest.raises(DecisionError, match="does not meet the rule"):
+        approve(2, small, NOW)
+    assert client.post("/api/learning/proposals/2/approve", json={}).status_code == 409
 
 
 def test_a_proposal_for_another_weight_than_the_one_in_effect(small: Settings) -> None:
@@ -476,6 +521,7 @@ def test_api_review(small: Settings, client: TestClient, tmp_path: Path) -> None
     assert "No logged stock has a known outcome" in trigger["text"].replace(
         "no logged", "No logged"
     )
+    assert (trigger["live_dates"], trigger["live_judged_difference"]) == (0, None)
     assert (trigger["live_standard_error"], trigger["live_is_clear"]) == (None, None)
     assert parts["long_term", "quality"]["backtest"] is None
     [lesson] = body["lesson_proposals"]

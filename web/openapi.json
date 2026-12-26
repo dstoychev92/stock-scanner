@@ -6838,6 +6838,21 @@
           "live": {
             "$ref": "#/components/schemas/LearningFiguresOut"
           },
+          "live_dates": {
+            "type": "integer",
+            "title": "Live Dates"
+          },
+          "live_judged_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Judged Difference"
+          },
           "live_standard_error": {
             "anyOf": [
               {
@@ -6906,6 +6921,8 @@
           "horizon",
           "weight",
           "live",
+          "live_dates",
+          "live_judged_difference",
           "live_standard_error",
           "live_is_clear",
           "backtest",
@@ -6916,7 +6933,7 @@
           "text"
         ],
         "title": "LearningPartOut",
-        "description": "What a review says about a part of a strategy.\n\n`part` is the id of a component of the strategy, or `quality` for company quality, which has\nfigures but never a proposal: then `weight` and `backtest` are null. `live_standard_error` is\nthe uncertainty of the live difference in percentage points, `live_is_clear` whether the\ndifference is large enough against it; both are null with fewer than two cases on a side.\n`new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`\nsays all of it in sentences, `verdict_text` only the proposal or why there is none."
+        "description": "What a review says about a part of a strategy.\n\n`part` is the id of a component of the strategy, or `quality` for company quality, which has\nfigures but never a proposal: then `weight` and `backtest` are null.\n\n`live` has the figures of all cases together. The rule goes by `live_judged_difference`: the\nmean, over the `live_dates` scan dates with cases on both sides, of the difference of each date,\nin percentage points; null without such a date. `live_standard_error` is its uncertainty, null\nwith fewer than two dates, and `live_is_clear` whether it is large enough against that, null\nwith too few dates to say so.\n\n`new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`\nsays all of it in sentences, `verdict_text` only the proposal or why there is none."
       },
       "LearningRequest": {
         "properties": {},
@@ -8751,6 +8768,7 @@
         "enum": [
           "proposed",
           "too_few_cases",
+          "too_few_dates",
           "no_difference",
           "not_clear",
           "disagree",

@@ -12,6 +12,8 @@ from stock_scanner.history.outcomes import Outcome
 from stock_scanner.learning.lessons import LessonProposal
 from stock_scanner.learning.parts import (
     BacktestParts,
+    DateDifferences,
+    LiveFigures,
     PartFigures,
     PartHistory,
     SideFigures,
@@ -31,23 +33,31 @@ NOW = datetime(2024, 9, 2, 12, tzinfo=UTC)
 FIRST_DAY = date(2024, 6, 14)
 
 
-def figures(on: int, off: int, difference: float, deviation: float | None = 0.2) -> PartFigures:
-    """Figures with these numbers of cases; a side without a case has no return.
-
-    With the usual deviation a difference of 0.5 points is clear from 20 cases a side on.
-    """
+def figures(on: int, off: int, difference: float) -> PartFigures:
+    """Figures with these numbers of cases; a side without a case has no return."""
 
     def side(cases: int, mean: float) -> SideFigures:
-        return SideFigures(cases, mean, 0.5, deviation) if cases else SideFigures(0, None, None)
+        return SideFigures(cases, mean, 0.5) if cases else SideFigures(0, None, None)
 
     return PartFigures(side(on, difference), side(off, 0.0))
+
+
+def live_figures_of(
+    on: int, off: int, difference: float, deviation: float | None = 0.2, dates: int = 10
+) -> LiveFigures:
+    """Such figures of logged stocks, with the same difference per scan date.
+
+    With the usual deviation over the usual ten dates a difference of 0.5 points is clear.
+    """
+    own = figures(on, off, difference)
+    return LiveFigures(own.on, own.off, DateDifferences(dates, difference, deviation))
 
 
 def past(difference: float, years: Sequence[float] = (0.2,) * 11) -> PartHistory:
     """A backtest with this difference overall and in each of its years."""
     return PartHistory(
-        figures(500, 500, difference, None),
-        tuple(YearFigures(2015 + n, figures(50, 50, own, None)) for n, own in enumerate(years)),
+        figures(500, 500, difference),
+        tuple(YearFigures(2015 + n, figures(50, 50, own)) for n, own in enumerate(years)),
     )
 
 
@@ -75,7 +85,7 @@ def weight_proposal(
         horizon=5,
         old_weight=old,
         new_weight=new,
-        live=figures(on, off, 0.5),
+        live=live_figures_of(on, off, 0.5),
         backtest=past(0.2),
         good_years=11,
         years=11,

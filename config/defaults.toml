@@ -535,9 +535,11 @@ min_alerts = 30              # figures from fewer alerts are shown, but marked a
 # the first review of real data. Do not tune it on the results.
 [learning]
 review_days = 30             # a scan run makes a review when the last one is this old; also how long
-                             # a part whose weight was changed gets no new proposal
+                             # a strategy gets no other change after a weight of it was changed
 min_cases = 20               # nothing is proposed from fewer cases; it cannot be set lower
-min_clear = 2.0              # the live difference has to be this many times its own standard error
+min_dates = 10               # nor from fewer scan dates with cases on both sides
+min_clear = 2.0              # the live difference has to be this many times its own standard error,
+                             # both measured over the scan dates
 part_on_score = 50.0         # a part of a strategy counts as on from this score on (0 to 100)
 min_good_years = 0.66        # the backtest agrees if this share of its years has the same sign ...
 min_years = 5                # ... out of at least this many years with cases on both sides

@@ -163,8 +163,10 @@ def _part(part: PartReview, settings: Settings) -> LearningPartOut:
         horizon=part.horizon,
         weight=part.weight,
         live=_figures(part.live),
-        live_standard_error=part.live.standard_error,
-        live_is_clear=part.live.is_clear(settings.learning.min_clear),
+        live_dates=part.live.by_date.dates,
+        live_judged_difference=part.live.by_date.mean,
+        live_standard_error=part.live.by_date.standard_error,
+        live_is_clear=part.live.by_date.is_clear(settings.learning),
         backtest=None
         if part.backtest is None
         else _backtest(part.backtest, part.good_years, part.years),

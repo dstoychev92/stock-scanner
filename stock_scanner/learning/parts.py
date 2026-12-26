@@ -20,7 +20,7 @@ import pandas as pd
 from stock_scanner.analysis import UniverseAnalysis
 from stock_scanner.backtest.cases import case_source
 from stock_scanner.backtest.stats import Summary, summarise
-from stock_scanner.config import Settings
+from stock_scanner.config import LearningSettings, Settings
 from stock_scanner.history.entry import LogEntry
 from stock_scanner.history.outcomes import Outcome, is_gain
 from stock_scanner.numeric import without_rounding_errors
@@ -41,14 +41,11 @@ class SideFigures:
         cases: Number of cases.
         mean_return_percent: Their mean return; None without a case, like the next.
         gain_share: Share of them with a return above zero, as a fraction.
-        return_deviation: The sample standard deviation of the returns, in percentage points. None
-            with fewer than two cases, and in the backtest, which is judged by its years.
     """
 
     cases: int
     mean_return_percent: float | None
     gain_share: float | None
-    return_deviation: float | None = None
 
 
 @dataclass(frozen=True)
@@ -73,40 +70,72 @@ class PartFigures:
     @property
     def sign(self) -> int:
         """1 if the difference is above zero, -1 if below, 0 if it is zero or unknown."""
-        if self.difference is None:
-            return 0
-        return int(np.sign(without_rounding_errors(self.difference)))
+        return _sign(self.difference)
+
+
+@dataclass(frozen=True)
+class DateDifferences:
+    """The live difference as it is judged: measured per scan date.
+
+    The stocks of one scan date share the move of the market, so every date is one observation. Its
+    difference is the mean return where a part was on less that where it was off. Only dates with
+    cases on both sides have one, and each counts the same.
+
+    Attributes:
+        dates: Number of these dates.
+        mean: The mean of their differences, in percentage points; None without a date.
+        deviation: Their sample standard deviation; None with fewer than two dates.
+    """
+
+    dates: int = 0
+    mean: float | None = None
+    deviation: float | None = None
+
+    @property
+    def sign(self) -> int:
+        """1 if the mean is above zero, -1 if below, 0 if it is zero or unknown."""
+        return _sign(self.mean)
 
     @property
     def standard_error(self) -> float | None:
-        """The uncertainty of the difference, in percentage points; None if it is not known.
+        """The uncertainty of the mean, in percentage points; None if it is not known.
 
-        It takes the cases as independent. Those of one stock on nearby days overlap, so the real
-        uncertainty is larger.
+        It takes the dates as independent. The outcomes of nearby dates cover mostly the same
+        sessions, so the real uncertainty is larger.
         """
-        on, off = self.on.return_deviation, self.off.return_deviation
-        if on is None or off is None:
-            return None
-        return sqrt(on**2 / self.on.cases + off**2 / self.off.cases)
+        return None if self.deviation is None else self.deviation / sqrt(self.dates)
 
     @property
     def clearness(self) -> float | None:
-        """The size of the difference as a multiple of its standard error; None if not known.
+        """The size of the mean as a multiple of its standard error; None if not known.
 
         Without any uncertainty every difference is infinitely clear, and no difference is not
         clear at all.
         """
         error = self.standard_error
-        if error is None or self.difference is None:
+        if error is None or self.mean is None:
             return None
         if not self.sign:
             return 0.0
-        return abs(self.difference) / error if error else inf
+        return abs(self.mean) / error if error else inf
 
-    def is_clear(self, min_clear: float) -> bool | None:
-        """Return whether the difference is clear enough (`[learning] min_clear`)."""
+    def is_clear(self, settings: LearningSettings) -> bool | None:
+        """Return whether the difference is clear; None with too few dates to say so."""
         clearness = self.clearness
-        return None if clearness is None else bool(without_rounding_errors(clearness) >= min_clear)
+        if clearness is None or self.dates < settings.min_dates:
+            return None
+        return bool(without_rounding_errors(clearness) >= settings.min_clear)
+
+
+@dataclass(frozen=True)
+class LiveFigures(PartFigures):
+    """What followed the logged stocks: all cases together, and the differences per scan date.
+
+    The rule for a proposal goes by `by_date`. The figures of all cases are for display, and their
+    number for the limit of cases.
+    """
+
+    by_date: DateDifferences = DateDifferences()
 
 
 @dataclass(frozen=True)
@@ -223,7 +252,7 @@ def first_live_day(entries: Iterable[LogEntry], outcomes: Iterable[Outcome]) -> 
 
 def live_figures(
     entries: Sequence[LogEntry], outcomes: Iterable[Outcome], horizon: int, is_on: IsOn
-) -> PartFigures:
+) -> LiveFigures:
     """Return what followed the logged stocks where something was on, and where it was off.
 
     Args:
@@ -234,17 +263,21 @@ def live_figures(
     """
     returns = known_returns(outcomes)
     sides: dict[bool, list[float]] = {True: [], False: []}
+    dates: dict[date, dict[bool, list[float]]] = {}
     for entry in entries:
         change = returns.get((entry.ticker, entry.scan_date, horizon))
         side = is_on(entry)
         if change is not None and side is not None:
             sides[side].append(change)
-    return PartFigures(_live_side(sides[True]), _live_side(sides[False]))
+            dates.setdefault(entry.scan_date, {True: [], False: []})[side].append(change)
+    return LiveFigures(
+        _live_side(sides[True]), _live_side(sides[False]), _date_differences(dates.values())
+    )
 
 
 def live_part_figures(
     entries: Sequence[LogEntry], outcomes: Sequence[Outcome], strategy: Strategy, settings: Settings
-) -> dict[str, PartFigures]:
+) -> dict[str, LiveFigures]:
     """Return the live figures of every part of a strategy, by its id.
 
     An entry holds no component scores. They are computed from its signals, by the function that
@@ -280,6 +313,21 @@ def quality_is_on(settings: Settings) -> IsOn:
     return is_on
 
 
+def _sign(difference: float | None) -> int:
+    return 0 if difference is None else int(np.sign(without_rounding_errors(difference)))
+
+
+def _date_differences(dates: Iterable[Mapping[bool, Sequence[float]]]) -> DateDifferences:
+    differences = [
+        fmean(sides[True]) - fmean(sides[False]) for sides in dates if sides[True] and sides[False]
+    ]
+    return DateDifferences(
+        len(differences),
+        fmean(differences) if differences else None,
+        stdev(differences) if len(differences) > 1 else None,
+    )
+
+
 def _live_side(returns: Sequence[float]) -> SideFigures:
     if not returns:
         return SideFigures(0, None, None)
@@ -287,5 +335,4 @@ def _live_side(returns: Sequence[float]) -> SideFigures:
         len(returns),
         fmean(returns),
         fmean(bool(is_gain(change)) for change in returns),
-        stdev(returns) if len(returns) > 1 else None,
     )

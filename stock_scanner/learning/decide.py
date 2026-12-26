@@ -14,6 +14,7 @@ from stock_scanner.learning import lessons as lesson_rules
 from stock_scanner.learning import weights as weight_rules
 from stock_scanner.learning.lessons import LessonProposal, LessonsVersion
 from stock_scanner.learning.proposals import DecisionKind, StoredProposal, is_actionable
+from stock_scanner.learning.review import next_review, pausing_change
 from stock_scanner.learning.texts import (
     CHANGED_MEANWHILE_TEXT,
     LESSONS_FILE_FAILED_TEXT,
@@ -24,6 +25,7 @@ from stock_scanner.learning.texts import (
     lessons_document,
     not_actionable_text,
     outdated_text,
+    pause_text,
     rejected_text,
     unknown_change_text,
     unknown_lesson_text,
@@ -55,8 +57,9 @@ def approve(proposal_id: int, settings: Settings, moment: datetime) -> str:
         moment: The current time.
 
     Raises:
-        DecisionError: If there is no such proposal (`UnknownItemError`), or if it is not
-            actionable, decided or outdated.
+        DecisionError: If there is no such proposal (`UnknownItemError`), if it is not
+            actionable, decided or outdated, or if a weight of the same strategy was changed less
+            than `[learning] review_days` ago.
     """
     with closing(LearningStore(settings.storage.app_db)) as store:
         proposal = _decidable(store, proposal_id, settings)
@@ -164,6 +167,9 @@ def _approve_weight(
     weight = weight_rules.current_weight(proposal.strategy, proposal.part, in_effect)
     if weight != proposal.old_weight:
         raise DecisionError(weight_moved_text(proposal, weight))
+    changed = pausing_change(store.weights_versions(), proposal.strategy, settings, moment)
+    if changed is not None:
+        raise DecisionError(pause_text(changed, next_review(changed.created_at, settings)))
     version = weight_rules.next_version(newest, stored.id, proposal, moment)
     store.approve_weight(stored.id, version)
     return weight_approved_text(version)

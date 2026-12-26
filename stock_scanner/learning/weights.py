@@ -12,7 +12,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from stock_scanner.config import LearningSettings, Settings
-from stock_scanner.learning.parts import PartFigures, PartHistory
+from stock_scanner.learning.parts import LiveFigures, PartHistory
 from stock_scanner.numeric import without_rounding_errors
 from stock_scanner.strategies import Strategy
 
@@ -25,6 +25,7 @@ class PartVerdict(StrEnum):
 
     PROPOSED = "proposed"
     TOO_FEW_CASES = "too_few_cases"
+    TOO_FEW_DATES = "too_few_dates"
     NO_DIFFERENCE = "no_difference"
     NOT_CLEAR = "not_clear"
     DISAGREE = "disagree"
@@ -82,7 +83,7 @@ class WeightProposal:
     horizon: int
     old_weight: float
     new_weight: float
-    live: PartFigures
+    live: LiveFigures
     backtest: PartHistory
     good_years: int
     years: int
@@ -123,13 +124,14 @@ class WeightsVersion:
 
 
 def judge_part(
-    weight: float, live: PartFigures, backtest: PartHistory, settings: LearningSettings
+    weight: float, live: LiveFigures, backtest: PartHistory, settings: LearningSettings
 ) -> WeightJudgement:
     """Return what the rule says about the weight of a part.
 
-    A change is proposed only if there are enough live cases on both sides, the live difference is
-    clear, it has the same sign as that of the backtest, and the backtest has it in enough of its
-    years. Which part of a strategy comes first is decided by the review.
+    A change is proposed only if there are enough live cases on both sides and enough scan dates,
+    the live difference over these dates is clear, it has the same sign as that of the backtest, and
+    the backtest has it in enough of its years. Which part of a strategy comes first, and whether
+    the strategy was changed recently, is decided by the review.
 
     Args:
         weight: The weight in effect.
@@ -146,11 +148,13 @@ def judge_part(
 
     if live.fewest_cases < settings.min_cases:
         return judged(PartVerdict.TOO_FEW_CASES)
-    if not live.sign or not sign:
+    if live.by_date.dates < settings.min_dates:
+        return judged(PartVerdict.TOO_FEW_DATES)
+    if not live.by_date.sign or not sign:
         return judged(PartVerdict.NO_DIFFERENCE)
-    if not live.is_clear(settings.min_clear):
+    if not live.by_date.is_clear(settings):
         return judged(PartVerdict.NOT_CLEAR)
-    if live.sign != sign:
+    if live.by_date.sign != sign:
         return judged(PartVerdict.DISAGREE)
     if len(counted) < settings.min_years:
         return judged(PartVerdict.TOO_FEW_YEARS)

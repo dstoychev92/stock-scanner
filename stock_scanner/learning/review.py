@@ -1,6 +1,6 @@
 """One review: how the parts and the outlooks did, and what follows from it by the rules. Pure."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -16,7 +16,7 @@ from stock_scanner.learning.lessons import (
 )
 from stock_scanner.learning.parts import (
     BacktestParts,
-    PartFigures,
+    LiveFigures,
     PartHistory,
     first_live_day,
     live_entries,
@@ -59,20 +59,21 @@ class PartReview:
         new_weight: The proposed weight, also that of an earlier proposal that still waits.
         good_years: Years of the backtest with the same sign as its difference over everything.
         years: Its years with cases on both sides.
-        first_part: For `OTHER_PART_FIRST` the part whose change is proposed or waits; else None.
+        other_part: For `OTHER_PART_FIRST` the part whose change is proposed or waits, for
+            `CHANGED_RECENTLY` the one whose weight was changed, also if it is this one; else None.
     """
 
     strategy: Strategy
     part: str
     horizon: int
     weight: float | None
-    live: PartFigures
+    live: LiveFigures
     backtest: PartHistory | None
     verdict: PartVerdict
     new_weight: float | None = None
     good_years: int = 0
     years: int = 0
-    first_part: str | None = None
+    other_part: str | None = None
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,26 @@ def next_review(last: datetime, settings: Settings) -> datetime:
     return last + timedelta(days=settings.learning.review_days)
 
 
+def pausing_change(
+    versions: Sequence[WeightsVersion], strategy: Strategy, settings: Settings, moment: datetime
+) -> WeightsVersion | None:
+    """Return the change after which a strategy gets no other one yet; None if there is none.
+
+    A change that was taken back counts like an approved one: the weights moved in both cases.
+
+    Args:
+        versions: All versions of the weights, in any order.
+        strategy: The strategy.
+        settings: How long the pause is.
+        moment: The current time.
+    """
+    own = [version for version in versions if version.strategy is strategy]
+    newest = max(own, key=lambda version: version.version, default=None)
+    if newest is None or moment >= next_review(newest.created_at, settings):
+        return None
+    return newest
+
+
 def make_review(
     entries: Sequence[LogEntry],
     outcomes: Sequence[Outcome],
@@ -207,10 +228,6 @@ def _review_weights(
     moment: datetime,
 ) -> tuple[list[PartReview], list[WeightProposal], list[int]]:
     """Return what the rule says about every weight, the new proposals and the outdated ones."""
-    changed_at: Mapping[tuple[Strategy, str], datetime] = {
-        (version.strategy, version.part): version.created_at
-        for version in sorted(versions, key=lambda entry: entry.version)
-    }
     open_weights = {
         (stored.content.strategy, stored.content.part): stored
         for stored in waiting
@@ -219,6 +236,7 @@ def _review_weights(
     parts, proposals, still_waiting = [], [], set()
     for strategy in Strategy:
         own = []
+        changed = pausing_change(versions, strategy, settings, moment)
         for part, live in live_part_figures(cases, outcomes, strategy, settings).items():
             history = backtest.parts[strategy][part]
             weight = settings.strategies.of(strategy).weights[part]
@@ -226,15 +244,15 @@ def _review_weights(
             verdict = judged.verdict
             if verdict is PartVerdict.PROPOSED:
                 earlier = open_weights.get((strategy, part))
-                changed = changed_at.get((strategy, part))
-                if earlier is not None and (weight, judged.new_weight) == (
+                # Nothing can be approved in the pause, so nothing goes on waiting either.
+                if changed is not None:
+                    verdict = PartVerdict.CHANGED_RECENTLY
+                elif earlier is not None and (weight, judged.new_weight) == (
                     earlier.content.old_weight,
                     earlier.content.new_weight,
                 ):
                     verdict = PartVerdict.WAITING
                     still_waiting.add(earlier.id)
-                elif changed is not None and moment < next_review(changed, settings):
-                    verdict = PartVerdict.CHANGED_RECENTLY
             has_weight = verdict in (PartVerdict.PROPOSED, PartVerdict.WAITING)
             own.append(
                 PartReview(
@@ -248,6 +266,7 @@ def _review_weights(
                     new_weight=judged.new_weight if has_weight else None,
                     good_years=judged.good_years,
                     years=judged.years,
+                    other_part=changed.part if verdict is PartVerdict.CHANGED_RECENTLY else None,
                 )
             )
         own = _one_change(own)
@@ -267,14 +286,14 @@ def _one_change(parts: list[PartReview]) -> list[PartReview]:
     waiting = [part for part in parts if part.verdict is PartVerdict.WAITING]
     if not passing:
         return parts
-    clearest = max(passing, key=lambda part: without_rounding_errors(part.live.clearness))
+    clearest = max(passing, key=lambda part: without_rounding_errors(part.live.by_date.clearness))
     first = waiting[0] if waiting else clearest
     return [
         replace(
             part,
             verdict=PartVerdict.OTHER_PART_FIRST,
             new_weight=None,
-            first_part=first.part,
+            other_part=first.part,
         )
         if part.verdict is PartVerdict.PROPOSED and part is not first
         else part

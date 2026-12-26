@@ -655,6 +655,7 @@ class LearningSettings(_Section):
 
     review_days: int = Field(ge=1)
     min_cases: int = Field(ge=20)
+    min_dates: int = Field(ge=2)
     min_clear: float = Field(gt=0)
     part_on_score: float = Field(gt=0, le=100)
     min_good_years: float = Field(gt=0, le=1)

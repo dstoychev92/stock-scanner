@@ -5,6 +5,7 @@ import sys
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -33,7 +34,15 @@ from stock_scanner.strategies import Strategy
 from tests.chance_helpers import brief
 from tests.check_helpers import FRIDAY_EVENING, CheckWorld
 from tests.helpers import FRIDAY, FakeProvider, scan_bars
-from tests.learning_helpers import NOW, lesson_proposal, log, outlooks, propose, weight_proposal
+from tests.learning_helpers import (
+    NOW,
+    later,
+    lesson_proposal,
+    log,
+    outlooks,
+    propose,
+    weight_proposal,
+)
 from tests.portfolio_helpers import BUY, filled_form, record
 
 pytestmark = pytest.mark.usefixtures("restore_logging")
@@ -49,10 +58,10 @@ def run(settings: Settings, folder: Path, *, explain: bool = False) -> PipelineR
     )
 
 
-def approve_weight(settings: Settings, **changes: object) -> int:
+def approve_weight(settings: Settings, moment: datetime = NOW, **changes: object) -> int:
     """Approve a hand-made proposal and return its id."""
-    [number] = propose(settings, weight_proposal(**changes))
-    approve(number, settings, NOW)
+    [number] = propose(settings, weight_proposal(**changes), moment=moment)
+    approve(number, settings, moment)
     return number
 
 
@@ -199,8 +208,16 @@ def test_every_path_that_rates_uses_the_weights_in_effect(
     record(settings, "DDD", BUY, filled_form("2024-06-03", "50", "10"), moment=FRIDAY_EVENING)
     # Every weight is changed, so that no list of weights is that of the settings file.
     for strategy in Strategy:
-        for part, weight in settings.strategies.of(strategy).weights.items():
-            approve_weight(settings, strategy=strategy, part=part, old=weight, new=weight + 0.25)
+        # A strategy gets one change a month.
+        for month, (part, weight) in enumerate(settings.strategies.of(strategy).weights.items()):
+            approve_weight(
+                settings,
+                later(30 * month),
+                strategy=strategy,
+                part=part,
+                old=weight,
+                new=weight + 0.25,
+            )
     effective = settings_in_effect(settings)
     reads.seen.clear()
 

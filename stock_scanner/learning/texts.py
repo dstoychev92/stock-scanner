@@ -12,7 +12,13 @@ from stock_scanner.learning.lessons import (
     LessonProposal,
     LessonsVersion,
 )
-from stock_scanner.learning.parts import PartFigures, PartHistory, SideFigures
+from stock_scanner.learning.parts import (
+    DateDifferences,
+    LiveFigures,
+    PartFigures,
+    PartHistory,
+    SideFigures,
+)
 from stock_scanner.learning.proposals import DecisionKind, StoredProposal
 from stock_scanner.learning.review import QUALITY_PART, PartReview, Review, next_review
 from stock_scanner.learning.summary import CATEGORY_NAMES
@@ -64,12 +70,15 @@ CHANGE_NOTE = (
     "a fallen rating, are then not made the same way. It can be taken back at any time."
 )
 UNCERTAINTY_NOTE = (
-    "The uncertainty of a live difference is its standard error, as if all cases were independent. "
-    "Cases of one stock on nearby days overlap, so the real uncertainty is larger."
+    "The live difference that is judged is the average over the scan dates with cases on both "
+    "sides. Every date counts the same, because the stocks of one date share the move of the "
+    "market. Its uncertainty is its standard error over these dates. Outcomes of nearby scan dates "
+    "cover mostly the same sessions, so the real uncertainty is larger still."
 )
 ONE_CHANGE_NOTE = (
-    "A review proposes one change per strategy at most: weights count relative to each other "
-    "within a strategy, so two changes at once would partly cancel."
+    "A review proposes one change per strategy at most, and none for some time after a weight of "
+    "that strategy was changed: weights count relative to each other within a strategy, so two "
+    "changes at once would partly cancel."
 )
 HELD_NOTE = "Stocks that were logged only because you hold them are left out."
 LEARNING_NOTES = [
@@ -108,6 +117,7 @@ DECISION_TEXTS = {
 VERDICT_NAMES = {
     PartVerdict.PROPOSED: "Change proposed",
     PartVerdict.TOO_FEW_CASES: "Too few live cases",
+    PartVerdict.TOO_FEW_DATES: "Too few scan dates",
     PartVerdict.NO_DIFFERENCE: "No difference",
     PartVerdict.NOT_CLEAR: "Live difference not clear",
     PartVerdict.DISAGREE: "Live and backtest disagree",
@@ -116,7 +126,7 @@ VERDICT_NAMES = {
     PartVerdict.AT_LIMIT: "Weight at its limit",
     PartVerdict.OTHER_PART_FIRST: "Another part comes first",
     PartVerdict.WAITING: "An earlier proposal waits",
-    PartVerdict.CHANGED_RECENTLY: "Changed recently",
+    PartVerdict.CHANGED_RECENTLY: "Strategy changed recently",
     PartVerdict.LIVE_ONLY: "Figures only",
 }
 
@@ -144,13 +154,13 @@ def live_text(live: PartFigures, horizon: int) -> str:
     )
 
 
-def live_difference_text(live: PartFigures, settings: LearningSettings) -> str | None:
-    """Return the live difference with its uncertainty; None with too few cases for one."""
-    if live.fewest_cases < settings.min_cases or live.standard_error is None:
+def live_difference_text(live: LiveFigures, settings: LearningSettings) -> str | None:
+    """Return the judged live difference with its uncertainty; None with too few cases for one."""
+    if live.fewest_cases < settings.min_cases or live.by_date.standard_error is None:
         return None
     return (
-        f"The live difference is {_points(live.difference)} points, with an uncertainty of "
-        f"{_size(live.standard_error)} points."
+        f"{_upper_first(_difference_text(live.by_date))}, with an uncertainty of "
+        f"{_size(live.by_date.standard_error)} points."
     )
 
 
@@ -193,14 +203,19 @@ def verdict_text(review: PartReview, settings: LearningSettings) -> str:
                 if side.cases < settings.min_cases
             ]
             return f"No proposal: only {' and '.join(few)}; {settings.min_cases} are needed."
+        case PartVerdict.TOO_FEW_DATES:
+            return (
+                f"No proposal: only {live.by_date.dates} scan dates have live cases on both sides; "
+                f"{settings.min_dates} are needed."
+            )
         case PartVerdict.NO_DIFFERENCE:
             return "No proposal: there is no difference between on and off to go by."
         case PartVerdict.NOT_CLEAR:
-            return f"No proposal: {_not_clear_text(live, settings.min_clear)}"
+            return f"No proposal: {_not_clear_text(live.by_date, settings.min_clear)}"
         case PartVerdict.DISAGREE:
             return (
-                f"No proposal: live the difference is {_points(live.difference)} points, with an "
-                f"uncertainty of {_size(live.standard_error)}, in the backtest "
+                f"No proposal: {_difference_text(live.by_date)}, with an uncertainty of "
+                f"{_size(live.by_date.standard_error)}, but in the backtest it was "
                 f"{_points(review.backtest.overall.difference)}, so the two disagree."
             )
         case PartVerdict.TOO_FEW_YEARS:
@@ -220,7 +235,7 @@ def verdict_text(review: PartReview, settings: LearningSettings) -> str:
             )
         case PartVerdict.OTHER_PART_FIRST:
             return (
-                f"No proposal: the change of '{part_name(review.strategy, review.first_part)}' "
+                f"No proposal: the change of '{part_name(review.strategy, review.other_part)}' "
                 "comes first. Weights count relative to each other within a strategy, so two "
                 "changes at once would partly cancel."
             )
@@ -230,7 +245,11 @@ def verdict_text(review: PartReview, settings: LearningSettings) -> str:
                 "still waits for you."
             )
         case PartVerdict.CHANGED_RECENTLY:
-            return f"No proposal: its weight was changed less than {settings.review_days} days ago."
+            return (
+                f"No proposal: the weight of '{part_name(review.strategy, review.other_part)}' was "
+                f"changed less than {settings.review_days} days ago. A strategy gets one change "
+                "at a time."
+            )
         case PartVerdict.LIVE_ONLY:
             return (
                 "Never a proposal: the quality of companies in the past is not known, so no "
@@ -238,24 +257,25 @@ def verdict_text(review: PartReview, settings: LearningSettings) -> str:
             )
 
 
-def _not_clear_text(live: PartFigures, min_clear: float) -> str:
+def _difference_text(live: DateDifferences, decimals: int = 1) -> str:
+    return (
+        f"over {live.dates} scan dates the live difference was {_points(live.mean, decimals)} "
+        "points on average"
+    )
+
+
+def _not_clear_text(live: DateDifferences, min_clear: float) -> str:
     error = live.standard_error
-    if error is None:
-        return "how far the live returns differ from each other is not known."
     needed = min_clear * error
     # More decimals where the difference would otherwise read as if it were large enough.
     decimals = next(
-        (
-            digits
-            for digits in (1, 2)
-            if rounded(abs(live.difference), digits) < rounded(needed, digits)
-        ),
+        (digits for digits in (1, 2) if rounded(abs(live.mean), digits) < rounded(needed, digits)),
         3,
     )
     return (
-        f"the live difference of {_points(live.difference, decimals)} points is not clear: its "
-        f"uncertainty is {_size(error, decimals)} points, and the difference would have to be at "
-        f"least {_size(needed, decimals)}."
+        f"{_difference_text(live, decimals)}, which is not clear: its uncertainty is "
+        f"{_size(error, decimals)} points, and the difference would have to be at least "
+        f"{_size(needed, decimals)}."
     )
 
 
@@ -476,6 +496,15 @@ def earlier_change_text(version: int, later: int) -> str:
     return f"Change {later} of the same part came after change {version}. Take that one back first."
 
 
+def pause_text(change: WeightsVersion, until: datetime) -> str:
+    """Return that a strategy was changed too recently for another change."""
+    return (
+        f"The weight of '{part_name(change.strategy, change.part)}' in the same strategy was "
+        f"changed on {change.created_at:%Y-%m-%d}. Weights count relative to each other, so there "
+        f"is one change at a time: the next one can be approved from {until:%Y-%m-%d} on."
+    )
+
+
 def weight_moved_text(proposal: WeightProposal, weight: float | None) -> str:
     """Return that a proposal was made for another weight than the one in effect."""
     now = "the part no longer exists" if weight is None else f"it is {weight:g} now"
@@ -568,6 +597,10 @@ def _moved(side: SideFigures) -> str:
 
 def _cases(side: SideFigures) -> str:
     return "1 case" if side.cases == 1 else f"{side.cases:,} cases"
+
+
+def _upper_first(text: str) -> str:
+    return text[0].upper() + text[1:]
 
 
 def _points(difference: float, decimals: int = 1) -> str:
