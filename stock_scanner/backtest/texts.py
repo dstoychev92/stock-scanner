@@ -109,10 +109,7 @@ def sign_past_text(result: BacktestResult, subject: Subject, horizon: int) -> st
     if own is None or usual is None:
         return None
     if not (own.enough_cases and usual.enough_cases):
-        return (
-            f"In the past there were {too_few_cases_text(result.definition)} of this sign, too few "
-            "to say what followed it."
-        )
+        return _too_few_signs_text(result.definition)
     verb, move = _movement(own.summary.mean_return)
     usual_verb, usual_move = _movement(usual.summary.mean_return)
     after = f"In the past, stocks {verb}{move} on average in the {horizon} sessions after this sign"
@@ -121,23 +118,40 @@ def sign_past_text(result: BacktestResult, subject: Subject, horizon: int) -> st
     return f"{after}, while all stocks {usual_verb}{usual_move}."
 
 
-def sign_cases_text(result: BacktestResult, subject: Subject, horizon: int) -> str | None:
-    """Return from how many cases `sign_past_text` speaks, and how deep the price fell on the way.
+def sign_past_line(result: BacktestResult, subject: Subject, horizon: int) -> str | None:
+    """Return what followed a sign in one short line, with the largest drop on the way.
+
+    It says the same as `sign_past_text` and is for places where many signs stand together.
 
     Returns:
-        The sentence; None where there are no figures, or too few cases to say anything.
+        The line; None if the backtest has no figures for the sign.
     """
     own = result.statistic(subject, horizon, Regime.ALL)
     usual = result.statistic(BASELINE, horizon, Regime.ALL)
-    if own is None or usual is None or not (own.enough_cases and usual.enough_cases):
+    if own is None or usual is None:
         return None
-    drop, usual_drop = (
-        f"{abs(rounded(100 * found.summary.mean_drop, _RETURN_DECIMALS)):.{_RETURN_DECIMALS}f}%"
-        for found in (own, usual)
+    if not (own.enough_cases and usual.enough_cases):
+        return _too_few_signs_text(result.definition)
+    returns, drops = (
+        [rounded(100 * value, _RETURN_DECIMALS) for value in values]
+        for values in (
+            (own.summary.mean_return, usual.summary.mean_return),
+            (own.summary.mean_drop, usual.summary.mean_drop),
+        )
     )
+    after, usual_after = (f"{value:+.{_RETURN_DECIMALS}f}%" for value in returns)
+    drop, usual_drop = (f"{abs(value):.{_RETURN_DECIMALS}f}%" for value in drops)
     return (
-        f"That is the mean of {own.summary.cases:,} cases. The largest drop on the way was "
-        f"{drop} on average, against {usual_drop} for all stocks."
+        f"In the past, on average over the {horizon} sessions after this sign: {after} (all stocks "
+        f"{usual_after}), largest drop {drop} (all stocks {usual_drop}), {own.summary.cases:,} "
+        "cases."
+    )
+
+
+def _too_few_signs_text(definition: BacktestDefinition) -> str:
+    return (
+        f"In the past there were {too_few_cases_text(definition)} of this sign, too few to say "
+        "what followed it."
     )
 
 

@@ -19,11 +19,11 @@ import pytest
 from stock_scanner import cli
 from stock_scanner.about import DISCLAIMER
 from stock_scanner.alerts import evaluate, notify, texts
-from stock_scanner.alerts.alert import EndReason, LoggedAlert
-from stock_scanner.alerts.definitions import AlertLevel, TriggerId
+from stock_scanner.alerts.alert import EndReason, LoggedAlert, PositionCheck
+from stock_scanner.alerts.definitions import ACTION_NAMES, AlertLevel, TriggerId
 from stock_scanner.alerts.evaluate import AlertReport, check_after_change, check_alerts
 from stock_scanner.alerts.notify import make_notifier
-from stock_scanner.alerts.view import current_alerts
+from stock_scanner.alerts.view import CurrentAlerts, NotChecked, NotCheckedForAll, current_alerts
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.config import Settings
 from stock_scanner.explain.prompt import system_prompt
@@ -206,7 +206,8 @@ def test_a_sold_position_has_no_alerts(watch: Watch) -> None:
     assert watch.triggers() == []
     assert watch.ends() == {EndReason.SOLD}
     view = current_alerts(watch.settings)
-    assert (view.empty_text, view.not_checked) == (texts.NOTHING_HELD_TEXT, ())
+    assert (view.has_positions, view.empty_text) == (False, texts.NOTHING_HELD_TEXT)
+    assert view.not_checked == ()
     # Bought again: a new position with alerts of its own.
     watch.buy(WEDNESDAY)
     watch.check(changed=True)
@@ -309,6 +310,32 @@ def test_records_that_do_not_add_up(watch: Watch) -> None:
     assert watch.triggers() == current
     [left] = current_alerts(watch.settings).not_checked
     assert left.reason == texts.BROKEN_TEXT
+
+
+def test_a_reason_that_holds_for_every_stock_is_said_once(watch: Watch) -> None:
+    news, report = TriggerId.NEWS_NEGATIVE, TriggerId.EARNINGS_SOON
+    no_date = texts.NO_REPORT_DATE_TEXT
+
+    def view_of(**checks: list[tuple[TriggerId, str]]) -> CurrentAlerts:
+        with closing(AlertStore(watch.settings.storage.portfolio_db)) as store, store.alone():
+            for ticker, left in checks.items():
+                store.save_check(PositionCheck(ticker, TUESDAY, tuple(left)))
+        return current_alerts(watch.settings)
+
+    # A single position: nothing is shared, so nothing is said twice.
+    single = view_of(AAA=[(news, texts.SAMPLE_TEXT), (report, no_date)])
+    assert single.not_checked_for_all == ()
+    assert [left.reason for left in single.not_checked] == [texts.SAMPLE_TEXT, no_date]
+    # A sample and no text are one reason; what only one stock lacks stays with it.
+    both = view_of(BBB=[(news, texts.NO_WRITTEN_TEXT)])
+    assert both.not_checked_for_all == (NotCheckedForAll((news,), texts.NO_MODEL_TEXT),)
+    assert both.not_checked == (NotChecked("AAA", (report,), no_date),)
+    # Different reasons are not shared.
+    assert texts.common_reason([no_date, texts.NO_LEVEL_STORED_TEXT]) is None
+    # A stock for which the rule was checked: it holds for the other one only.
+    apart = view_of(BBB=[(report, no_date)])
+    assert apart.not_checked_for_all == (NotCheckedForAll((report,), no_date),)
+    assert apart.not_checked == (NotChecked("AAA", (news,), texts.SAMPLE_TEXT),)
 
 
 def test_a_failing_stock_does_not_stop_the_others(
@@ -540,8 +567,14 @@ def test_the_alerts_in_the_api(watch: Watch, tmp_path: Path) -> None:
     assert found["market"]["ticker"] is None
     assert found["market"]["trigger"] == "market_turned_down"
     assert len(found["rules"]) == len(TriggerId)
-    # Every suggestion names one of the four fixed actions.
-    assert all(rule["action"]["name"] in rule["action"]["text"] for rule in found["rules"])
+    # Every suggestion is one of the four fixed actions, once, and a sentence.
+    for action in (rule["action"] for rule in found["rules"]):
+        name, clause = action["text"].split(": ", 1)
+        assert name == action["name"]
+        assert not any(kind.split()[-1].lower() in clause for kind in ACTION_NAMES.values())
+        assert clause[0].islower()
+        assert clause.endswith(".")
+    assert (found["has_positions"], found["not_checked_for_all"]) == (True, [])
     assert any(DISCLAIMER in note for note in found["notes"])
     assert any("2024-06-11" in note for note in found["notes"])
     total = sum(len(group["alerts"]) for group in found["groups"]) + 1
@@ -580,7 +613,10 @@ def test_the_log_in_the_api(watch: Watch, tmp_path: Path) -> None:
     assert [after["text"] for after in entry["after"]] == ["not yet", "not yet"]
     figures = {own["trigger"]: own for own in found["figures"]}
     assert figures["stop_reached"]["alerts"] == 1
-    assert "fewer than 30 alerts" in figures["stop_reached"]["after"][0]["few_text"]
+    assert (
+        figures["stop_reached"]["after"][0]["few_text"]
+        == "Fewer than 30 alerts: too few to judge by."
+    )
 
 
 def test_a_change_in_the_app_checks_the_stock(watch: Watch, tmp_path: Path) -> None:

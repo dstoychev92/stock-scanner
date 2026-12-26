@@ -1,7 +1,8 @@
 """The registry of triggers: what can raise an alert, how serious it is and what it suggests.
 
 The rules themselves are in `rules.py`, and their sentences with the numbers of the settings in
-`texts.py`. Names, levels and actions were fixed before the first run on real prices.
+`texts.py`. Names, levels and actions were fixed before the first run on real prices. Later
+the user made "Rating fell sharply" a notice (2026-12-26).
 """
 
 from dataclasses import dataclass
@@ -19,9 +20,9 @@ class TriggerId(StrEnum):
     BELOW_AVERAGE_50 = "below_average_50"
     BELOW_AVERAGE_200 = "below_average_200"
     LONG_TREND_LOST = "long_trend_lost"
-    RATING_FELL = "rating_fell"
     NEW_WARNING_SIGN = "new_warning_sign"
     NEWS_NEGATIVE = "news_negative"
+    RATING_FELL = "rating_fell"
     EARNINGS_SOON = "earnings_soon"
     WEAKER_THAN_INDEX = "weaker_than_index"
     MARKET_TURNED_DOWN = "market_turned_down"
@@ -97,7 +98,8 @@ class Trigger:
         level: How serious it is.
         occurrence: Whether it is a condition or an event.
         action: What it suggests.
-        action_text: The suggestion as a sentence.
+        action_text: The rest of its sentence, after the name of the action and a colon. It does not
+            repeat the name; `suggestion_text` in `texts.py` puts the two together.
         stays: Whether an event stays current as long as the position is open. Any other event is
             current for a few sessions only.
         kind: Trouble, or an event of the plan.
@@ -121,7 +123,7 @@ TRIGGERS: dict[TriggerId, Trigger] = {
         AlertLevel.SERIOUS,
         Occurrence.EVENT,
         ActionKind.CONSIDER_SELLING,
-        "Consider selling: the setup that you bought is no longer valid.",
+        "the setup that you bought is no longer valid.",
         stays=True,
     ),
     TriggerId.STOP_REACHED: Trigger(
@@ -129,7 +131,7 @@ TRIGGERS: dict[TriggerId, Trigger] = {
         AlertLevel.SERIOUS,
         Occurrence.EVENT,
         ActionKind.CONSIDER_SELLING,
-        "Consider selling: by the rules of the plan, the trade ends at its stop-loss.",
+        "by the rules of the plan, the trade ends at its stop-loss.",
         stays=True,
     ),
     TriggerId.EXIT_LEVEL_BROKEN: Trigger(
@@ -137,7 +139,7 @@ TRIGGERS: dict[TriggerId, Trigger] = {
         AlertLevel.SERIOUS,
         Occurrence.EVENT,
         ActionKind.CONSIDER_SELLING,
-        "Consider selling: by the rules of the long-term plan, the trade ends after such a close.",
+        "by the rules of the long-term plan, the trade ends after such a close.",
         stays=True,
     ),
     TriggerId.UPTREND_LOST: Trigger(
@@ -145,15 +147,14 @@ TRIGGERS: dict[TriggerId, Trigger] = {
         AlertLevel.SERIOUS,
         Occurrence.CONDITION,
         ActionKind.CONSIDER_REDUCING,
-        "Consider reducing the position: the uptrend that it was bought in has ended.",
+        "the uptrend that the position was bought in has ended.",
     ),
     TriggerId.LARGE_FALL: Trigger(
         "Large fall on high volume",
         AlertLevel.SERIOUS,
         Occurrence.EVENT,
         ActionKind.TAKE_PRECAUTION,
-        "Consider a precaution: look for the reason of the fall and decide at which price you "
-        "would leave.",
+        "look for the reason of the fall and decide at which price you would leave.",
         each_counts=True,
     ),
     TriggerId.BELOW_AVERAGE_50: Trigger(
@@ -161,72 +162,71 @@ TRIGGERS: dict[TriggerId, Trigger] = {
         AlertLevel.WARNING,
         Occurrence.CONDITION,
         ActionKind.TAKE_PRECAUTION,
-        "Consider a precaution: decide at which price you would leave if the weakness goes on.",
+        "decide at which price you would leave if the weakness goes on.",
     ),
     TriggerId.BELOW_AVERAGE_200: Trigger(
         "Below the {long}-day average",
         AlertLevel.WARNING,
         Occurrence.CONDITION,
         ActionKind.CONSIDER_REDUCING,
-        "Consider reducing the position: the price is below its long-term average.",
+        "the price is below its long-term average.",
     ),
     TriggerId.LONG_TREND_LOST: Trigger(
         "Weekly uptrend lost",
         AlertLevel.WARNING,
         Occurrence.CONDITION,
         ActionKind.TAKE_PRECAUTION,
-        "Consider a precaution: decide at which price you would leave, now that the long trend no "
-        "longer helps.",
-    ),
-    TriggerId.RATING_FELL: Trigger(
-        "Rating fell sharply",
-        AlertLevel.WARNING,
-        Occurrence.EVENT,
-        ActionKind.KEEP_WATCHING,
-        "Consider looking at what changed in the rating, and keep watching.",
+        "decide at which price you would leave, now that the long trend no longer helps.",
     ),
     TriggerId.NEW_WARNING_SIGN: Trigger(
         "New warning sign",
         AlertLevel.WARNING,
         Occurrence.CONDITION,
         ActionKind.KEEP_WATCHING,
-        "Consider what followed this sign in the past, and keep watching.",
+        "look at what followed this sign in the past.",
     ),
     TriggerId.NEWS_NEGATIVE: Trigger(
         "Negative news",
         AlertLevel.WARNING,
         Occurrence.EVENT,
         ActionKind.TAKE_PRECAUTION,
-        "Consider a precaution: read the news and decide whether your reason to hold still stands.",
+        "read the news and decide whether your reason to hold still stands.",
+    ),
+    # It includes entry signs that last a few days only, so it falls by itself once they pass.
+    TriggerId.RATING_FELL: Trigger(
+        "Rating fell sharply",
+        AlertLevel.NOTICE,
+        Occurrence.EVENT,
+        ActionKind.KEEP_WATCHING,
+        "look at what changed in the rating.",
     ),
     TriggerId.EARNINGS_SOON: Trigger(
         "Earnings report soon",
         AlertLevel.NOTICE,
         Occurrence.CONDITION,
         ActionKind.KEEP_WATCHING,
-        "Consider whether you want to hold through the report: the price can jump either way.",
+        "decide whether you want to hold through the report, as the price can jump either way.",
     ),
     TriggerId.WEAKER_THAN_INDEX: Trigger(
         "Weaker than the index",
         AlertLevel.NOTICE,
         Occurrence.CONDITION,
         ActionKind.KEEP_WATCHING,
-        "Consider whether your reason to hold this stock still stands, and keep watching.",
+        "consider whether your reason to hold this stock still stands.",
     ),
     TriggerId.MARKET_TURNED_DOWN: Trigger(
         "Weak market",
         AlertLevel.NOTICE,
         Occurrence.CONDITION,
         ActionKind.TAKE_PRECAUTION,
-        "Consider a precaution: be careful with new purchases and look at the levels of what you "
-        "hold.",
+        "be careful with new purchases and look at the levels of what you hold.",
     ),
     TriggerId.SELL_LEVEL_REACHED: Trigger(
         "Sell level reached",
         AlertLevel.PLAN,
         Occurrence.EVENT,
         ActionKind.CONSIDER_SELLING,
-        "Consider selling: the plan's sell level was reached, where its rules take the profit.",
+        "the plan's sell level was reached, where its rules take the profit.",
         stays=True,
         kind=AlertKind.PLAN,
     ),
@@ -235,8 +235,7 @@ TRIGGERS: dict[TriggerId, Trigger] = {
         AlertLevel.PLAN,
         Occurrence.EVENT,
         ActionKind.CONSIDER_SELLING,
-        "Consider selling: by the rules of the plan, the trade ends at the close of its last "
-        "session.",
+        "by the rules of the plan, the trade ends at the close of its last session.",
         stays=True,
         kind=AlertKind.PLAN,
     ),

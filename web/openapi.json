@@ -2259,6 +2259,28 @@
         "title": "AlertTriggerFiguresOut",
         "description": "How many alerts a trigger raised, and what followed them."
       },
+      "AlertsNotCheckedForAllOut": {
+        "properties": {
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggers"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "triggers",
+          "reason"
+        ],
+        "title": "AlertsNotCheckedForAllOut",
+        "description": "Triggers that could not be checked for any held stock, by name, and why."
+      },
       "AlertsNotCheckedOut": {
         "properties": {
           "ticker": {
@@ -2332,12 +2354,23 @@
               }
             ]
           },
+          "has_positions": {
+            "type": "boolean",
+            "title": "Has Positions"
+          },
           "not_checked": {
             "items": {
               "$ref": "#/components/schemas/AlertsNotCheckedOut"
             },
             "type": "array",
             "title": "Not Checked"
+          },
+          "not_checked_for_all": {
+            "items": {
+              "$ref": "#/components/schemas/AlertsNotCheckedForAllOut"
+            },
+            "type": "array",
+            "title": "Not Checked For All"
           },
           "rules": {
             "items": {
@@ -2383,14 +2416,16 @@
           "counts",
           "groups",
           "market",
+          "has_positions",
           "not_checked",
+          "not_checked_for_all",
           "rules",
           "notice",
           "empty_text",
           "notes"
         ],
         "title": "AlertsResponse",
-        "description": "The current alerts, all levels in order, also those without an alert.\n\n`market` is the alert about the market, which is in no group. `scan_date` is that of the\nnewest scan and null without one, `checked_on` that of the scan the alerts are as of and null\nif no position was checked. `notice` says that the two differ, `empty_text` why there is no\nalert at all; both are null otherwise. `notes` must be shown with every display of alerts."
+        "description": "The current alerts, all levels in order, also those without an alert.\n\n`market` is the alert about the market, which is in no group. `scan_date` is that of the\nnewest scan and null without one, `checked_on` that of the scan the alerts are as of and null\nif no position was checked. `notice` says that the two differ, `empty_text` why there is no\nalert at all; both are null otherwise. `has_positions` says whether a position is open.\n`not_checked_for_all` holds for every held stock and is not repeated in `not_checked`. `notes`\nmust be shown with every display of alerts."
       },
       "BacktestDefinitionOut": {
         "properties": {
@@ -11493,9 +11528,9 @@
           "below_average_50",
           "below_average_200",
           "long_trend_lost",
-          "rating_fell",
           "new_warning_sign",
           "news_negative",
+          "rating_fell",
           "earnings_soon",
           "weaker_than_index",
           "market_turned_down",

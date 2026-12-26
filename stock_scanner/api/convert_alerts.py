@@ -25,6 +25,7 @@ from stock_scanner.api.schemas import (
     AlertOut,
     AlertRuleOut,
     AlertShortOut,
+    AlertsNotCheckedForAllOut,
     AlertsNotCheckedOut,
     AlertsResponse,
     AlertTriggerFiguresOut,
@@ -49,6 +50,7 @@ def alerts_response(view: CurrentAlerts, settings: Settings) -> AlertsResponse:
             for level, description in LEVELS.items()
         ],
         market=None if view.market is None else _alert(view.market, settings),
+        has_positions=view.has_positions,
         not_checked=[
             AlertsNotCheckedOut(
                 ticker=entry.ticker,
@@ -56,6 +58,13 @@ def alerts_response(view: CurrentAlerts, settings: Settings) -> AlertsResponse:
                 reason=entry.reason,
             )
             for entry in view.not_checked
+        ],
+        not_checked_for_all=[
+            AlertsNotCheckedForAllOut(
+                triggers=[texts.trigger_name(trigger, settings) for trigger in entry.triggers],
+                reason=entry.reason,
+            )
+            for entry in view.not_checked_for_all
         ],
         rules=[_rule(trigger, settings) for trigger in TRIGGERS],
         notice=view.notice,

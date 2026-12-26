@@ -41,6 +41,7 @@ from stock_scanner.backtest.subjects import (
 from stock_scanner.backtest.texts import (
     measure_name,
     regime_name,
+    sign_past_line,
     sign_past_text,
     subject_name,
     todays_regime_name,
@@ -282,8 +283,26 @@ def test_what_followed_a_sign_with_few_cases_or_none() -> None:
     assert sign_past_text(result, sign, 10) is None
 
 
-def backtest_of(figures: dict[Subject, tuple[int, float]]) -> BacktestResult:
-    """A backtest over 20 sessions with the cases and the mean return of some subjects."""
+def test_what_followed_a_sign_in_one_line() -> None:
+    sign, other = warning_subjects()[:2]
+    result = backtest_of({sign: (390196, 0.0218), BASELINE: (500000, 0.0104)}, -0.08205)
+    assert sign_past_line(result, sign, 20) == (
+        "In the past, on average over the 20 sessions after this sign: +2.18% (all stocks +1.04%), "
+        "largest drop 8.21% (all stocks 8.21%), 390,196 cases."
+    )
+    fell = backtest_of({sign: (30, -0.00001), BASELINE: (5000, -0.0125)}, 0.0)
+    line = sign_past_line(fell, sign, 20)
+    assert line is not None
+    assert "sign: +0.00% (all stocks -1.25%), largest drop 0.00%" in line
+    few = backtest_of({sign: (29, 0.77), BASELINE: (5000, 0.01)})
+    assert sign_past_line(few, sign, 20) == sign_past_text(few, sign, 20)
+    assert sign_past_line(result, other, 20) is None
+
+
+def backtest_of(
+    figures: dict[Subject, tuple[int, float]], drop: float | None = None
+) -> BacktestResult:
+    """A backtest over 20 sessions with the cases, the mean return and one mean drop for all."""
     return BacktestResult(
         as_of=date(2024, 6, 14),
         created_at=datetime(2024, 6, 15, tzinfo=UTC),
@@ -294,7 +313,7 @@ def backtest_of(figures: dict[Subject, tuple[int, float]]) -> BacktestResult:
                 subject,
                 20,
                 Regime.ALL,
-                Summary(cases, 9, mean, *[None] * 6),
+                Summary(cases, 9, mean, None, None, drop, None, None, None),
                 cases >= DEFINITION.min_cases,
             )
             for subject, (cases, mean) in figures.items()

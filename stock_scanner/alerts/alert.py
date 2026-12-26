@@ -77,7 +77,6 @@ class LoggedAlert:
         opened_on: The date on which the position was opened; None likewise. Together with the
             ticker it names the position, whose id can change.
         finding: What was found.
-        level: How serious it was when it was logged.
         first_logged_on: The date of the scan with which it was found.
         logged_at: When that was.
         end: Its end; None while it is current.
@@ -88,7 +87,6 @@ class LoggedAlert:
     ticker: str | None
     opened_on: date | None
     finding: Finding
-    level: AlertLevel
     first_logged_on: date
     logged_at: datetime
     end: AlertEnd | None = None
@@ -98,6 +96,11 @@ class LoggedAlert:
     def trigger(self) -> TriggerId:
         """What raised it."""
         return self.finding.trigger
+
+    @property
+    def level(self) -> AlertLevel:
+        """How serious it is by the registry of today, also if it was logged with another level."""
+        return TRIGGERS[self.trigger].level
 
     @property
     def happened_on(self) -> date:

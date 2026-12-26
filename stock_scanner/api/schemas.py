@@ -2362,6 +2362,13 @@ class AlertGroupOut(BaseModel):
     alerts: list[AlertOut]
 
 
+class AlertsNotCheckedForAllOut(BaseModel):
+    """Triggers that could not be checked for any held stock, by name, and why."""
+
+    triggers: list[str]
+    reason: str
+
+
 class AlertsNotCheckedOut(BaseModel):
     """Triggers that could not be checked for a stock, by name, and why."""
 
@@ -2376,7 +2383,9 @@ class AlertsResponse(BaseModel):
     `market` is the alert about the market, which is in no group. `scan_date` is that of the
     newest scan and null without one, `checked_on` that of the scan the alerts are as of and null
     if no position was checked. `notice` says that the two differ, `empty_text` why there is no
-    alert at all; both are null otherwise. `notes` must be shown with every display of alerts.
+    alert at all; both are null otherwise. `has_positions` says whether a position is open.
+    `not_checked_for_all` holds for every held stock and is not repeated in `not_checked`. `notes`
+    must be shown with every display of alerts.
     """
 
     scan_date: date | None
@@ -2384,7 +2393,9 @@ class AlertsResponse(BaseModel):
     counts: AlertCountsResponse
     groups: list[AlertGroupOut]
     market: AlertOut | None
+    has_positions: bool
     not_checked: list[AlertsNotCheckedOut]
+    not_checked_for_all: list[AlertsNotCheckedForAllOut]
     rules: list[AlertRuleOut]
     notice: str | None
     empty_text: str | None
