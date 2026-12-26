@@ -439,6 +439,48 @@ Ideas for later (from the user, 2026-12-26; nothing built):
   earnings surprises and estimate revisions (information that prices do not
   contain), then insider buying; first check what history the data source has,
   then fix the rule and test it once.
+- A small watchlist for the AI step, to learn what it costs (user, 2026-12-26):
+  the user cannot afford the model reading the news of 2,000 stocks. Start with
+  about 20 stocks, then 50, and measure the cost per stock and per day so that
+  the cost of the whole list can be estimated before anything larger is tried.
+  What exists already: the model never reads the whole list; only the top
+  stocks of each strategy (`[company.enrich] top`, 20 per strategy, 39 to 42
+  stocks without duplicates) and the held stocks get a text, the day's cost is
+  capped by `[explain] max_cost_per_day_usd`, and `explain status` shows the
+  cost per day. Still to design when the user switches the model on: one number
+  for "stocks with a text per run" instead of 20 per strategy, a way for the
+  user to choose which stocks are watched, and a cost-per-stock figure with an
+  estimate for larger lists.
+- Discovery of signs by the AI (user, 2026-12-26): let the model pick stocks and
+  look for what came before their past rises and falls, to find what makes a
+  stock go up in the short and the medium term. The user's reason: the plans are
+  fixed rules (a buy point, a stop-loss, a sell level) and prices rarely follow
+  a plan. The user sees little to predict in the long term, because most stocks
+  rise there. Points for the design, not decided: a model explains any past move
+  convincingly in hindsight, and it may know what happened after the dates it is
+  shown, so its findings count only as candidates; each candidate becomes a rule
+  in code that is fixed first and then tested once on all the prices and on
+  years the candidate was not found in, like every sign so far (none of the
+  present signs or plans was confirmed by its test). It belongs with the
+  "Replay" idea above and comes after the alerts and the stages of the brief
+  unless the user moves it.
+  Added by the user the same day: put each found sign to the test (find the
+  points in time where it occurred and see whether the price did what was
+  predicted); if it did not hold, go back and try again, until a winning pattern
+  is found. "Winning" does not mean always right: it means better than the
+  present strategies, which lose most of the time. Points for the design, to be
+  agreed with the user when this starts: (1) trying patterns until one wins
+  finds a winner by chance sooner or later (the first "confirmed" rule of the
+  chance model confirmed shuffled noise once in 12 tries), so some years are
+  locked away before the search starts and never looked at during it; a pattern
+  found on the search years gets one test on the locked years, the number of
+  patterns tried is counted and shown, and after that only the forward record in
+  the history log counts. (2) "Better than now" needs one fixed measure before
+  the search: not the share of winning trades alone (many small wins and a few
+  large losses lose money) but also the average result after costs against just
+  holding the same stock, and the worst cases. The present figures to beat are
+  in the plan test: the average of every plan is positive but below just
+  holding, and its median is negative.
 
 Design decisions taken by the lead for stage 9 (2026-12-26):
 
