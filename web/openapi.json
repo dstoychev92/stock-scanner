@@ -1526,7 +1526,7 @@
     "/api/learning/review": {
       "post": {
         "summary": "Review",
-        "description": "Review the results now. It takes some seconds and applies nothing.",
+        "description": "Review the results now. It takes about a minute and applies nothing.",
         "operationId": "review",
         "requestBody": {
           "content": {
@@ -2812,6 +2812,10 @@
               }
             ],
             "title": "Flag Text"
+          },
+          "remove_question": {
+            "type": "string",
+            "title": "Remove Question"
           }
         },
         "type": "object",
@@ -2820,10 +2824,11 @@
           "approved_at",
           "content",
           "needs_review",
-          "flag_text"
+          "flag_text",
+          "remove_question"
         ],
         "title": "ApprovedLessonOut",
-        "description": "A lesson in use. `flag_text` says how its category did at the newest review.\n\n`needs_review` is true if its pattern no longer holds. It is never removed by itself.\n`flag_text` is null if there was no review since it was approved."
+        "description": "A lesson in use. `flag_text` says how its category did at the newest review.\n\n`needs_review` is true if its pattern no longer holds. It is never removed by itself.\n`flag_text` is null if there was no review since it was approved. `remove_question` says what\nits removal does, to be asked before it."
       },
       "BacktestDefinitionOut": {
         "properties": {
@@ -6760,6 +6765,10 @@
             "type": "string",
             "title": "Ticker"
           },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          },
           "direction": {
             "$ref": "#/components/schemas/Direction"
           },
@@ -6792,6 +6801,7 @@
         "required": [
           "scan_date",
           "ticker",
+          "sentence",
           "direction",
           "probability_percent",
           "horizon_sessions",
@@ -6801,39 +6811,13 @@
           "news_reason"
         ],
         "title": "LearningMissOut",
-        "description": "A wrong outlook with a high probability. The reasons are in the words of the model."
+        "description": "A wrong outlook with a high probability. The reasons are in the words of the model.\n\n`sentence` is the outlook in words."
       },
       "LearningPartOut": {
         "properties": {
-          "strategy": {
-            "$ref": "#/components/schemas/Strategy"
-          },
-          "strategy_name": {
-            "type": "string",
-            "title": "Strategy Name"
-          },
-          "part": {
-            "type": "string",
-            "title": "Part"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
           "horizon": {
             "type": "integer",
             "title": "Horizon"
-          },
-          "weight": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Weight"
           },
           "live": {
             "$ref": "#/components/schemas/LearningFiguresOut"
@@ -6841,6 +6825,10 @@
           "live_dates": {
             "type": "integer",
             "title": "Live Dates"
+          },
+          "enough_dates": {
+            "type": "boolean",
+            "title": "Enough Dates"
           },
           "live_judged_difference": {
             "anyOf": [
@@ -6885,6 +6873,32 @@
               }
             ]
           },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "strategy_name": {
+            "type": "string",
+            "title": "Strategy Name"
+          },
+          "part": {
+            "type": "string",
+            "title": "Part"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
           "verdict": {
             "$ref": "#/components/schemas/PartVerdict"
           },
@@ -6914,18 +6928,19 @@
         },
         "type": "object",
         "required": [
-          "strategy",
-          "strategy_name",
-          "part",
-          "name",
           "horizon",
-          "weight",
           "live",
           "live_dates",
+          "enough_dates",
           "live_judged_difference",
           "live_standard_error",
           "live_is_clear",
           "backtest",
+          "strategy",
+          "strategy_name",
+          "part",
+          "name",
+          "weight",
           "verdict",
           "verdict_name",
           "verdict_text",
@@ -6933,7 +6948,7 @@
           "text"
         ],
         "title": "LearningPartOut",
-        "description": "What a review says about a part of a strategy.\n\n`part` is the id of a component of the strategy, or `quality` for company quality, which has\nfigures but never a proposal: then `weight` and `backtest` are null.\n\n`live` has the figures of all cases together. The rule goes by `live_judged_difference`: the\nmean, over the `live_dates` scan dates with cases on both sides, of the difference of each date,\nin percentage points; null without such a date. `live_standard_error` is its uncertainty, null\nwith fewer than two dates, and `live_is_clear` whether it is large enough against that, null\nwith too few dates to say so.\n\n`new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`\nsays all of it in sentences, `verdict_text` only the proposal or why there is none."
+        "description": "What a review says about a part of a strategy.\n\n`part` is the id of a component of the strategy, or `quality` for company quality, which has\nfigures but never a proposal: then `weight` and `backtest` are null.\n\n`new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`\nsays all of it in sentences, `verdict_text` only the proposal or why there is none."
       },
       "LearningRequest": {
         "properties": {},
@@ -6946,6 +6961,9 @@
           "title": {
             "type": "string",
             "title": "Title"
+          },
+          "texts": {
+            "$ref": "#/components/schemas/LearningTexts"
           },
           "review": {
             "anyOf": [
@@ -6968,6 +6986,14 @@
             ],
             "title": "No Review Text"
           },
+          "review_running": {
+            "type": "boolean",
+            "title": "Review Running"
+          },
+          "review_running_text": {
+            "type": "string",
+            "title": "Review Running Text"
+          },
           "weight_proposals": {
             "items": {
               "$ref": "#/components/schemas/WeightProposalOut"
@@ -6986,6 +7012,17 @@
             "type": "integer",
             "title": "Waiting"
           },
+          "nothing_waiting_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nothing Waiting Text"
+          },
           "weights": {
             "items": {
               "$ref": "#/components/schemas/WeightInEffectOut"
@@ -6997,12 +7034,27 @@
             "type": "integer",
             "title": "Weights Version"
           },
+          "weights_text": {
+            "type": "string",
+            "title": "Weights Text"
+          },
           "weights_versions": {
             "items": {
               "$ref": "#/components/schemas/WeightsVersionOut"
             },
             "type": "array",
             "title": "Weights Versions"
+          },
+          "no_changes_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Changes Text"
           },
           "lessons": {
             "items": {
@@ -7025,6 +7077,10 @@
           "lessons_version": {
             "type": "integer",
             "title": "Lessons Version"
+          },
+          "lessons_text": {
+            "type": "string",
+            "title": "Lessons Text"
           },
           "lessons_versions": {
             "items": {
@@ -7078,17 +7134,24 @@
         "type": "object",
         "required": [
           "title",
+          "texts",
           "review",
           "no_review_text",
+          "review_running",
+          "review_running_text",
           "weight_proposals",
           "lesson_proposals",
           "waiting",
+          "nothing_waiting_text",
           "weights",
           "weights_version",
+          "weights_text",
           "weights_versions",
+          "no_changes_text",
           "lessons",
           "no_lessons_text",
           "lessons_version",
+          "lessons_text",
           "lessons_versions",
           "own_record",
           "next_review",
@@ -7098,7 +7161,7 @@
           "message"
         ],
         "title": "LearningResponse",
-        "description": "Everything about learning from results.\n\n`review` is null before the first review, and `no_review_text` then says how one comes about.\n`next_review` is null as long as no review had a live case: only those put off the next.\nThe proposals are those of the newest review, and earlier ones that still wait. `notes` must be\nshown with any of it. `message` says what a request that changed something did; else null."
+        "description": "Everything about learning from results.\n\n`review_running` is true while this server makes a review that was asked for.\n`weights_text` and `lessons_text` say which versions are in effect. `nothing_waiting_text` and\n`no_changes_text` are null if a proposal waits, or if a weight was ever changed.\n`review` is null before the first review, and `no_review_text` then says how one comes about.\n`next_review` is null as long as no review had a live case: only those put off the next.\nThe proposals are those of the newest review, and earlier ones that still wait. `notes` must be\nshown with any of it. `message` says what a request that changed something did; else null."
       },
       "LearningReviewOut": {
         "properties": {
@@ -7155,6 +7218,9 @@
           "adjustment": {
             "$ref": "#/components/schemas/AdjustmentRecordOut"
           },
+          "few_adjustments": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
           "summary": {
             "$ref": "#/components/schemas/LearningSummaryOut"
           },
@@ -7175,11 +7241,12 @@
           "text",
           "parts",
           "adjustment",
+          "few_adjustments",
           "summary",
           "lessons_text"
         ],
         "title": "LearningReviewOut",
-        "description": "A review. Its text says which cases it is about; `lessons_text` where lessons come from.\n\n`first_day` is the scan date of the oldest logged stock with a known outcome; null if there is\nnone."
+        "description": "A review. Its text says which cases it is about; `lessons_text` where lessons come from.\n\n`few_adjustments` is the mark of the figures in `adjustment` with too few cases.\n\n`first_day` is the scan date of the oldest logged stock with a known outcome; null if there is\nnone."
       },
       "LearningSideOut": {
         "properties": {
@@ -7208,16 +7275,21 @@
               }
             ],
             "title": "Gain Share"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
           }
         },
         "type": "object",
         "required": [
           "cases",
           "mean_return_percent",
-          "gain_share"
+          "gain_share",
+          "enough_cases"
         ],
         "title": "LearningSideOut",
-        "description": "What followed on one side of a part, on or off.\n\nThe mean return is in percent, the share of gains a fraction; both are null without a case."
+        "description": "What followed on one side of a part, on or off.\n\nThe mean return is in percent, the share of gains a fraction; both are null without a case.\n`enough_cases` is false with fewer cases than a proposal needs."
       },
       "LearningSummaryOut": {
         "properties": {
@@ -7277,6 +7349,75 @@
         ],
         "title": "LearningSummaryOut",
         "description": "The scored outlooks of AI models by category, and the largest misses."
+      },
+      "LearningTexts": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "review": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "adjustment": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "outlooks": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "misses": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "other_proposals": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "weights": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "lessons": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "own_record": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "judged_difference": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "too_few_cases": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "too_few_dates": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "changed_weight": {
+            "$ref": "#/components/schemas/DescribedName"
+          },
+          "look_again": {
+            "$ref": "#/components/schemas/DescribedName"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "waiting",
+          "review",
+          "adjustment",
+          "outlooks",
+          "misses",
+          "other_proposals",
+          "weights",
+          "lessons",
+          "own_record",
+          "judged_difference",
+          "too_few_cases",
+          "too_few_dates",
+          "changed_weight",
+          "look_again"
+        ],
+        "title": "LearningTexts",
+        "description": "The names and explanations of the sections, of a column and of the marks."
       },
       "LearningYearOut": {
         "properties": {
@@ -7453,6 +7594,10 @@
           },
           "content": {
             "$ref": "#/components/schemas/LessonOut"
+          },
+          "approve_question": {
+            "type": "string",
+            "title": "Approve Question"
           }
         },
         "type": "object",
@@ -7468,10 +7613,11 @@
           "decided_at",
           "text",
           "is_sample",
-          "content"
+          "content",
+          "approve_question"
         ],
         "title": "LessonProposalOut",
-        "description": "A proposed lesson. A sample was written by code and can never be approved."
+        "description": "A proposed lesson. A sample was written by code and can never be approved.\n\nThe texts of a sample do not say that it is one: `lessons_text` of the review does, once.\n`approve_question` says what an approval does, to be asked before it."
       },
       "LessonsVersionOut": {
         "properties": {
@@ -8702,6 +8848,10 @@
             "type": "integer",
             "title": "Horizon Sessions"
           },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
           "lower": {
             "type": "integer",
             "title": "Lower"
@@ -8717,15 +8867,21 @@
           "came_true": {
             "type": "integer",
             "title": "Came True"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
           }
         },
         "type": "object",
         "required": [
           "horizon_sessions",
+          "name",
           "lower",
           "upper",
           "cases",
-          "came_true"
+          "came_true",
+          "enough_cases"
         ],
         "title": "OwnRecordBandOut",
         "description": "The scored outlooks of a horizon whose stated probability was in a band, in percent."
@@ -13120,6 +13276,10 @@
           "default": {
             "type": "number",
             "title": "Default"
+          },
+          "is_changed": {
+            "type": "boolean",
+            "title": "Is Changed"
           }
         },
         "type": "object",
@@ -13129,13 +13289,72 @@
           "part",
           "name",
           "weight",
-          "default"
+          "default",
+          "is_changed"
         ],
         "title": "WeightInEffectOut",
         "description": "The weight of a part of a strategy, and the one of the settings file."
       },
       "WeightProposalOut": {
         "properties": {
+          "horizon": {
+            "type": "integer",
+            "title": "Horizon"
+          },
+          "live": {
+            "$ref": "#/components/schemas/LearningFiguresOut"
+          },
+          "live_dates": {
+            "type": "integer",
+            "title": "Live Dates"
+          },
+          "enough_dates": {
+            "type": "boolean",
+            "title": "Enough Dates"
+          },
+          "live_judged_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Judged Difference"
+          },
+          "live_standard_error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Standard Error"
+          },
+          "live_is_clear": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Is Clear"
+          },
+          "backtest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LearningBacktestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "title": "Id"
@@ -13226,10 +13445,26 @@
           "new_weight": {
             "type": "number",
             "title": "New Weight"
+          },
+          "change_text": {
+            "type": "string",
+            "title": "Change Text"
+          },
+          "approve_question": {
+            "type": "string",
+            "title": "Approve Question"
           }
         },
         "type": "object",
         "required": [
+          "horizon",
+          "live",
+          "live_dates",
+          "enough_dates",
+          "live_judged_difference",
+          "live_standard_error",
+          "live_is_clear",
+          "backtest",
           "id",
           "review_id",
           "actionable",
@@ -13245,10 +13480,12 @@
           "part",
           "name",
           "old_weight",
-          "new_weight"
+          "new_weight",
+          "change_text",
+          "approve_question"
         ],
         "title": "WeightProposalOut",
-        "description": "A proposed change of a weight. `cases` is the number of live cases on the smaller side."
+        "description": "A proposed change of a weight, with the figures of the review that made it.\n\n`cases` is the number of live cases on the smaller side. `change_text` says the change in words\nand `approve_question` what an approval does, to be asked before it."
       },
       "WeightsVersionOut": {
         "properties": {
@@ -13275,6 +13512,17 @@
           "can_be_undone": {
             "type": "boolean",
             "title": "Can Be Undone"
+          },
+          "undo_question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Question"
           }
         },
         "type": "object",
@@ -13284,10 +13532,11 @@
           "proposal_id",
           "text",
           "action",
-          "can_be_undone"
+          "can_be_undone",
+          "undo_question"
         ],
         "title": "WeightsVersionOut",
-        "description": "A version of the weights. Its number is the id for taking the change back."
+        "description": "A version of the weights. Its number is the id for taking the change back.\n\n`undo_question` says what that does, to be asked before it; null if it cannot be taken back."
       },
       "WrittenCheckOut": {
         "properties": {

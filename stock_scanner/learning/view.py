@@ -37,6 +37,11 @@ class WeightInEffect:
     weight: float
     default: float
 
+    @property
+    def is_changed(self) -> bool:
+        """Whether an approved change makes the two differ."""
+        return self.weight != self.default
+
 
 @dataclass(frozen=True)
 class ShownWeightsVersion:

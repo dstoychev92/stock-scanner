@@ -12,6 +12,8 @@ from fastapi.testclient import TestClient
 from stock_scanner import cli
 from stock_scanner.api.app import create_app
 from stock_scanner.config import REPO_ROOT, Settings, load_settings
+from stock_scanner.explain.guidance import RecordBand
+from stock_scanner.explain.schema import Direction
 from stock_scanner.explain.selection import make_explanation_model
 from stock_scanner.history.entry import LogEntry
 from stock_scanner.learning.decide import (
@@ -25,8 +27,16 @@ from stock_scanner.learning.decide import (
 from stock_scanner.learning.in_effect import settings_in_effect
 from stock_scanner.learning.lessons import LessonProposal
 from stock_scanner.learning.proposals import DecisionKind, Proposal, is_actionable
-from stock_scanner.learning.texts import LEARNING_NOTES, NO_REVIEW_TEXT
-from stock_scanner.locks import PIPELINE_LOCK, file_lock
+from stock_scanner.learning.summary import Miss
+from stock_scanner.learning.texts import (
+    LEARNING_NOTES,
+    NO_REVIEW_TEXT,
+    NOTHING_WAITING_TEXT,
+    REVIEW_GOING_ON_TEXT,
+    REVIEW_RUNNING_TEXT,
+    miss_text,
+)
+from stock_scanner.locks import PIPELINE_LOCK, LockHeldError, file_lock
 from stock_scanner.pipeline import JobPhase, PipelineResult, run_pipeline
 from stock_scanner.storage import app_store
 from stock_scanner.storage.app_store import AppStore
@@ -34,6 +44,7 @@ from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.learning_store import LearningStore
 from stock_scanner.storage.sqlite import open_database
 from stock_scanner.strategies import Strategy
+from stock_scanner.track_record.texts import band_name
 from tests.check_helpers import FRIDAY_EVENING
 from tests.helpers import FakeProvider, scan_bars
 from tests.history_helpers import log_entry, outcome
@@ -572,6 +583,86 @@ def test_api_decisions(small: Settings, client: TestClient) -> None:
     assert client.post("/api/learning/weights/1/undo", json={}).status_code == 409
 
 
+def test_api_evidence_and_questions(small: Settings, client: TestClient) -> None:
+    """A proposal brings its own figures, and what an approval does is said before it."""
+    [weight, lesson, few] = propose(
+        small, weight_proposal(), lesson_proposal(), weight_proposal(on=19, part="volume")
+    )
+    body = client.get("/api/learning").json()
+    first, second = body["weight_proposals"]
+    assert (first["id"], first["live_dates"], first["enough_dates"]) == (weight, 10, True)
+    assert first["live_judged_difference"] == 0.5
+    assert first["live_standard_error"] == pytest.approx(0.2 / 10**0.5)
+    assert first["live"]["on"]["enough_cases"] is True
+    assert (first["backtest"]["good_years"], first["backtest"]["counted_years"]) == (11, 11)
+    assert first["change_text"] == "raise its weight from 2 to 2.25"
+    question = first["approve_question"]
+    assert question.startswith("Entry trigger, short-term: raise its weight from 2 to 2.25.")
+    assert "short-term ratings from the next scan run on" in question
+    assert "a check of a single stock uses the new weight at once" in question
+    assert (second["id"], second["is_waiting"]) == (few, False)
+    assert second["live"]["on"]["enough_cases"] is False
+    [shown] = body["lesson_proposals"]
+    assert "from now on" in shown["approve_question"]
+    assert body["nothing_waiting_text"] is None
+    assert body["weights_text"] == "Version 0, as in the settings file."
+    assert body["lessons_text"] == "Version 0, no lesson in use."
+    assert body["no_changes_text"] == "No weight was ever changed."
+
+    client.post(f"/api/learning/proposals/{weight}/approve", json={})
+    body = client.post(f"/api/learning/proposals/{lesson}/approve", json={}).json()
+    assert body["weights_text"] == "Version 1: 1 weight differs from the settings file."
+    assert body["lessons_text"] == "Version 1, 1 lesson in use."
+    assert body["no_changes_text"] is None
+    assert body["nothing_waiting_text"] == NOTHING_WAITING_TEXT
+    assert [own["part"] for own in body["weights"] if own["is_changed"]] == ["entry_trigger"]
+    [version] = body["weights_versions"]
+    assert "from 2 to 2.25 is taken back" in version["undo_question"]
+    assert "no longer given" in body["lessons"][0]["remove_question"]
+    body = client.post("/api/learning/weights/1/undo", json={}).json()
+    assert [own["undo_question"] for own in body["weights_versions"]] == [None, None]
+
+
+def test_api_marks_samples_once(small: Settings, client: TestClient, tmp_path: Path) -> None:
+    run(small, tmp_path)
+    body = client.post("/api/learning/review", json={}).json()
+    [lesson] = body["lesson_proposals"]
+    assert "Sample text" not in str(lesson)
+    assert lesson["text"].startswith("Here would be what the AI model should")
+    assert "samples written by code" in body["review"]["lessons_text"]
+
+
+def test_api_says_that_a_review_runs(
+    small: Settings, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page that is loaded during a review shows it, and a second one is refused."""
+    during = []
+
+    def slow(*_: object, **__: object) -> object:
+        during.append(client.get("/api/learning").json()["review_running"])
+        during.append(client.post("/api/learning/review", json={}))
+        raise LockHeldError("pipeline")
+
+    monkeypatch.setattr("stock_scanner.api.routes.review_results", slow)
+    refused = client.post("/api/learning/review", json={})
+    running, second = during
+    assert running is True
+    assert (second.status_code, second.json()["detail"]) == (409, REVIEW_GOING_ON_TEXT)
+    assert (refused.status_code, refused.json()["detail"]) == (409, REVIEW_RUNNING_TEXT)
+    # Also after a failure the next one can start.
+    assert client.get("/api/learning").json()["review_running"] is False
+
+
+def test_a_miss_and_a_band_in_words() -> None:
+    miss = Miss(
+        scan_date=NOW.date(), ticker="AAA", direction=Direction.ABOVE, probability_percent=80,
+        horizon_sessions=20, return_percent=-7.5, outlook_reason="r", news_adjustment=5,
+        news_reason="n",
+    )  # fmt: skip
+    assert miss_text(miss) == "80% that the close 20 sessions later is above that day's close."
+    assert band_name(RecordBand(20, 60, 70, 25, 14)) == "60 to under 70%"
+
+
 # The commands
 
 
@@ -588,7 +679,9 @@ def test_commands(
         assert cli.main(["learn", *arguments]) == code
         return capsys.readouterr().out
 
-    assert NO_REVIEW_TEXT in printed("show")
+    out = printed("show")
+    assert NO_REVIEW_TEXT in out
+    assert "'learn review' makes one now." in out
     assert "No review:" in printed("review", code=1)
     assert "No lesson" in printed("lessons")
     run(small, tmp_path)

@@ -2469,11 +2469,13 @@ class LearningSideOut(BaseModel):
     """What followed on one side of a part, on or off.
 
     The mean return is in percent, the share of gains a fraction; both are null without a case.
+    `enough_cases` is false with fewer cases than a proposal needs.
     """
 
     cases: int
     mean_return_percent: float | None
     gain_share: float | None
+    enough_cases: bool
 
 
 class LearningFiguresOut(BaseModel):
@@ -2508,17 +2510,33 @@ class LearningBacktestOut(BaseModel):
     counted_years: int
 
 
-class LearningPartOut(BaseModel):
-    """What a review says about a part of a strategy.
+class LearningEvidenceBase(BaseModel):
+    """What followed where a part of a strategy was on and where it was off, live and in the past.
 
-    `part` is the id of a component of the strategy, or `quality` for company quality, which has
-    figures but never a proposal: then `weight` and `backtest` are null.
+    `horizon` is the number of sessions that the returns run over.
 
     `live` has the figures of all cases together. The rule goes by `live_judged_difference`: the
     mean, over the `live_dates` scan dates with cases on both sides, of the difference of each date,
     in percentage points; null without such a date. `live_standard_error` is its uncertainty, null
     with fewer than two dates, and `live_is_clear` whether it is large enough against that, null
-    with too few dates to say so.
+    with too few dates to say so. `enough_dates` is false with fewer dates than a proposal needs.
+    """
+
+    horizon: int
+    live: LearningFiguresOut
+    live_dates: int
+    enough_dates: bool
+    live_judged_difference: float | None
+    live_standard_error: float | None
+    live_is_clear: bool | None
+    backtest: LearningBacktestOut | None
+
+
+class LearningPartOut(LearningEvidenceBase):
+    """What a review says about a part of a strategy.
+
+    `part` is the id of a component of the strategy, or `quality` for company quality, which has
+    figures but never a proposal: then `weight` and `backtest` are null.
 
     `new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`
     says all of it in sentences, `verdict_text` only the proposal or why there is none.
@@ -2528,14 +2546,7 @@ class LearningPartOut(BaseModel):
     strategy_name: str
     part: str
     name: str
-    horizon: int
     weight: float | None
-    live: LearningFiguresOut
-    live_dates: int
-    live_judged_difference: float | None
-    live_standard_error: float | None
-    live_is_clear: bool | None
-    backtest: LearningBacktestOut | None
     verdict: PartVerdict
     verdict_name: str
     verdict_text: str
@@ -2563,8 +2574,12 @@ class LearningProposalBase(BaseModel):
     text: str
 
 
-class WeightProposalOut(LearningProposalBase):
-    """A proposed change of a weight. `cases` is the number of live cases on the smaller side."""
+class WeightProposalOut(LearningProposalBase, LearningEvidenceBase):
+    """A proposed change of a weight, with the figures of the review that made it.
+
+    `cases` is the number of live cases on the smaller side. `change_text` says the change in words
+    and `approve_question` what an approval does, to be asked before it.
+    """
 
     strategy: Strategy
     strategy_name: str
@@ -2572,6 +2587,8 @@ class WeightProposalOut(LearningProposalBase):
     name: str
     old_weight: float
     new_weight: float
+    change_text: str
+    approve_question: str
 
 
 class LessonOut(BaseModel):
@@ -2595,17 +2612,23 @@ class LessonOut(BaseModel):
 
 
 class LessonProposalOut(LearningProposalBase):
-    """A proposed lesson. A sample was written by code and can never be approved."""
+    """A proposed lesson. A sample was written by code and can never be approved.
+
+    The texts of a sample do not say that it is one: `lessons_text` of the review does, once.
+    `approve_question` says what an approval does, to be asked before it.
+    """
 
     is_sample: bool
     content: LessonOut
+    approve_question: str
 
 
 class ApprovedLessonOut(BaseModel):
     """A lesson in use. `flag_text` says how its category did at the newest review.
 
     `needs_review` is true if its pattern no longer holds. It is never removed by itself.
-    `flag_text` is null if there was no review since it was approved.
+    `flag_text` is null if there was no review since it was approved. `remove_question` says what
+    its removal does, to be asked before it.
     """
 
     id: int
@@ -2613,6 +2636,7 @@ class ApprovedLessonOut(BaseModel):
     content: LessonOut
     needs_review: bool
     flag_text: str | None
+    remove_question: str
 
 
 class LearningVersionOut(BaseModel):
@@ -2625,10 +2649,14 @@ class LearningVersionOut(BaseModel):
 
 
 class WeightsVersionOut(LearningVersionOut):
-    """A version of the weights. Its number is the id for taking the change back."""
+    """A version of the weights. Its number is the id for taking the change back.
+
+    `undo_question` says what that does, to be asked before it; null if it cannot be taken back.
+    """
 
     action: WeightAction
     can_be_undone: bool
+    undo_question: str | None
 
 
 class LessonsVersionOut(LearningVersionOut):
@@ -2646,6 +2674,7 @@ class WeightInEffectOut(BaseModel):
     name: str
     weight: float
     default: float
+    is_changed: bool
 
 
 class LearningCategoryOut(BaseModel):
@@ -2669,10 +2698,14 @@ class LearningCategoryOut(BaseModel):
 
 
 class LearningMissOut(BaseModel):
-    """A wrong outlook with a high probability. The reasons are in the words of the model."""
+    """A wrong outlook with a high probability. The reasons are in the words of the model.
+
+    `sentence` is the outlook in words.
+    """
 
     scan_date: date
     ticker: str
+    sentence: str
     direction: Direction
     probability_percent: int
     horizon_sessions: int
@@ -2696,6 +2729,8 @@ class LearningSummaryOut(BaseModel):
 class LearningReviewOut(BaseModel):
     """A review. Its text says which cases it is about; `lessons_text` where lessons come from.
 
+    `few_adjustments` is the mark of the figures in `adjustment` with too few cases.
+
     `first_day` is the scan date of the oldest logged stock with a known outcome; null if there is
     none.
     """
@@ -2710,6 +2745,7 @@ class LearningReviewOut(BaseModel):
     text: str
     parts: list[LearningPartOut]
     adjustment: AdjustmentRecordOut
+    few_adjustments: DescribedName
     summary: LearningSummaryOut
     lessons_text: str
 
@@ -2718,10 +2754,12 @@ class OwnRecordBandOut(BaseModel):
     """The scored outlooks of a horizon whose stated probability was in a band, in percent."""
 
     horizon_sessions: int
+    name: str
     lower: int
     upper: int
     cases: int
     came_true: int
+    enough_cases: bool
 
 
 class OwnRecordOut(BaseModel):
@@ -2737,9 +2775,32 @@ class OwnRecordOut(BaseModel):
     bands: list[OwnRecordBandOut]
 
 
+class LearningTexts(BaseModel):
+    """The names and explanations of the sections, of a column and of the marks."""
+
+    status: DescribedName
+    waiting: DescribedName
+    review: DescribedName
+    adjustment: DescribedName
+    outlooks: DescribedName
+    misses: DescribedName
+    other_proposals: DescribedName
+    weights: DescribedName
+    lessons: DescribedName
+    own_record: DescribedName
+    judged_difference: DescribedName
+    too_few_cases: DescribedName
+    too_few_dates: DescribedName
+    changed_weight: DescribedName
+    look_again: DescribedName
+
+
 class LearningResponse(BaseModel):
     """Everything about learning from results.
 
+    `review_running` is true while this server makes a review that was asked for.
+    `weights_text` and `lessons_text` say which versions are in effect. `nothing_waiting_text` and
+    `no_changes_text` are null if a proposal waits, or if a weight was ever changed.
     `review` is null before the first review, and `no_review_text` then says how one comes about.
     `next_review` is null as long as no review had a live case: only those put off the next.
     The proposals are those of the newest review, and earlier ones that still wait. `notes` must be
@@ -2747,17 +2808,24 @@ class LearningResponse(BaseModel):
     """
 
     title: str
+    texts: LearningTexts
     review: LearningReviewOut | None
     no_review_text: str | None
+    review_running: bool
+    review_running_text: str
     weight_proposals: list[WeightProposalOut]
     lesson_proposals: list[LessonProposalOut]
     waiting: int
+    nothing_waiting_text: str | None
     weights: list[WeightInEffectOut]
     weights_version: int
+    weights_text: str
     weights_versions: list[WeightsVersionOut]
+    no_changes_text: str | None
     lessons: list[ApprovedLessonOut]
     no_lessons_text: str | None
     lessons_version: int
+    lessons_text: str
     lessons_versions: list[LessonsVersionOut]
     own_record: OwnRecordOut
     next_review: AwareDatetime | None

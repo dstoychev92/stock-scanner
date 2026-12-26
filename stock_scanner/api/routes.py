@@ -4,6 +4,7 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import date
 from pathlib import Path
+from threading import Lock
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -100,6 +101,7 @@ from stock_scanner.learning.decide import (
 )
 from stock_scanner.learning.in_effect import settings_in_effect
 from stock_scanner.learning.texts import (
+    REVIEW_GOING_ON_TEXT,
     REVIEW_RUNNING_TEXT,
     review_stored_text,
 )
@@ -588,9 +590,14 @@ def api_router(
             raise HTTPException(404, str(error)) from error
         return convert_alerts.counts_response(unseen_counts(settings))
 
+    # Held while this server makes a review, so that a page loaded meanwhile can say so.
+    reviewing = Lock()
+
     def learned(message: str | None = None) -> LearningResponse:
         view = learning_view(settings, utc_now())
-        return convert_learning.learning_response(view, settings, message)
+        return convert_learning.learning_response(
+            view, settings, message, review_running=reviewing.locked()
+        )
 
     @router.get("/learning")
     def learning() -> LearningResponse:
@@ -606,14 +613,17 @@ def api_router(
     # asking first.
     @router.post("/learning/review", responses={409: {"model": ErrorResponse}})
     def review(request: LearningRequest) -> LearningResponse:
-        """Review the results now. It takes some seconds and applies nothing."""
-        model = check_sources().model
+        """Review the results now. It takes about a minute and applies nothing."""
+        if not reviewing.acquire(blocking=False):
+            raise HTTPException(409, REVIEW_GOING_ON_TEXT)
         try:
-            made = review_results(settings, model, directory=universe_dir)
+            made = review_results(settings, check_sources().model, directory=universe_dir)
         except LockHeldError as error:
             raise HTTPException(409, REVIEW_RUNNING_TEXT) from error
         except ScanError as error:
             raise HTTPException(409, f"No review: {error}.") from error
+        finally:
+            reviewing.release()
         return learned(review_stored_text(made))
 
     @router.post("/learning/proposals/{proposal_id}/approve", responses=_UNDECIDED)

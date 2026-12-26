@@ -6,6 +6,8 @@ from datetime import date
 
 from stock_scanner.config import Settings
 from stock_scanner.explain.explanation import Outlook
+from stock_scanner.explain.guidance import RecordBand
+from stock_scanner.explain.schema import Direction
 from stock_scanner.explain.texts import BASE_RATE_NAME, SAMPLE_FLAG
 from stock_scanner.history.outcomes import UnavailableReason
 from stock_scanner.history.texts import WAITING_TEXT, unavailable_text
@@ -167,9 +169,16 @@ def missing_figures(
 
 def past_outlook_text(outlook: Outlook) -> str:
     """Return an outlook as a sentence that is read on a later day."""
+    return outlook_sentence(
+        outlook.probability_percent, outlook.horizon_sessions, outlook.direction
+    )
+
+
+def outlook_sentence(probability_percent: int, horizon: int, direction: Direction) -> str:
+    """Return the same from the parts of an outlook."""
     return (
-        f"{outlook.probability_percent}% that the close {outlook.horizon_sessions} sessions later "
-        f"is {outlook.direction} that day's close."
+        f"{probability_percent}% that the close {horizon} sessions later "
+        f"is {direction} that day's close."
     )
 
 
@@ -213,7 +222,7 @@ def horizon_name(horizon: int | None) -> str:
     return "All horizons" if horizon is None else f"{horizon} sessions"
 
 
-def band_name(band: CalibrationBand) -> str:
+def band_name(band: CalibrationBand | RecordBand) -> str:
     """Return what a band of stated probabilities is called."""
     return f"{band.lower} to {'under ' if band.upper < 100 else ''}{band.upper}%"
 
