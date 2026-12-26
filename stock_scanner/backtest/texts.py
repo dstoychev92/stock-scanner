@@ -121,6 +121,26 @@ def sign_past_text(result: BacktestResult, subject: Subject, horizon: int) -> st
     return f"{after}, while all stocks {usual_verb}{usual_move}."
 
 
+def sign_cases_text(result: BacktestResult, subject: Subject, horizon: int) -> str | None:
+    """Return from how many cases `sign_past_text` speaks, and how deep the price fell on the way.
+
+    Returns:
+        The sentence; None where there are no figures, or too few cases to say anything.
+    """
+    own = result.statistic(subject, horizon, Regime.ALL)
+    usual = result.statistic(BASELINE, horizon, Regime.ALL)
+    if own is None or usual is None or not (own.enough_cases and usual.enough_cases):
+        return None
+    drop, usual_drop = (
+        f"{abs(rounded(100 * found.summary.mean_drop, _RETURN_DECIMALS)):.{_RETURN_DECIMALS}f}%"
+        for found in (own, usual)
+    )
+    return (
+        f"That is the mean of {own.summary.cases:,} cases. The largest drop on the way was "
+        f"{drop} on average, against {usual_drop} for all stocks."
+    )
+
+
 def _movement(mean_return: float) -> tuple[str, str]:
     """Return the verb for a mean return, and its size with a space before it, if it has one."""
     percent = rounded(100 * mean_return, _RETURN_DECIMALS)

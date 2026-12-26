@@ -10,6 +10,7 @@ from fastapi.routing import APIRoute
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from stock_scanner.about import APP_NAME, app_version
+from stock_scanner.alerts.notify import NotifierFactory, make_notifier
 from stock_scanner.api.routes import api_router
 from stock_scanner.check.run import CheckSources
 from stock_scanner.config import REPO_ROOT, Settings
@@ -42,6 +43,7 @@ def create_app(
     make_company: CompanyProviderFactory = make_company_provider,
     make_explanations: ModelFactory = make_explanation_model,
     make_profiles: ProfileProviderFactory = make_profile_provider,
+    make_alert_notifier: NotifierFactory = make_notifier,
     universe_dir: Path = UNIVERSE_DIR,
     web_dist: Path = WEB_DIST,
 ) -> FastAPI:
@@ -54,6 +56,8 @@ def create_app(
         make_explanations: Creates the writer of the explanations and checks; the one that
             the settings name if omitted.
         make_profiles: Creates the source of company profiles; Yahoo if omitted.
+        make_alert_notifier: Creates what tells the user about new alerts after a scan; the
+            notification centre of macOS if omitted.
         universe_dir: Folder with the member lists.
         web_dist: Folder with the built web app. It is looked for only once, here.
     """
@@ -68,7 +72,13 @@ def create_app(
     # Other names would let a web page reach the app through a name that it controls.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     job = PipelineJob(
-        settings, make_provider, universe_dir, make_company, make_explanations, make_profiles
+        settings,
+        make_provider,
+        universe_dir,
+        make_company,
+        make_explanations,
+        make_profiles,
+        make_alert_notifier,
     )
 
     def check_sources() -> CheckSources:

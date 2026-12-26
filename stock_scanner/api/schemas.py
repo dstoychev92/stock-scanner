@@ -10,6 +10,16 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, StrictBool
 
+from stock_scanner.alerts.alert import EndReason
+from stock_scanner.alerts.definitions import (
+    ActionKind,
+    AlertKind,
+    AlertLevel,
+    FactId,
+    Occurrence,
+    TriggerId,
+)
+from stock_scanner.alerts.definitions import FactKind as AlertFactKind
 from stock_scanner.backtest.result import BandMeasure, Regime
 from stock_scanner.backtest.subjects import SubjectKind
 from stock_scanner.backtest.validation import CheckOutcome, Verdict
@@ -2142,13 +2152,25 @@ class IndexComparisonOut(BaseModel):
     problem: str | None
 
 
+class AlertShortOut(BaseModel):
+    """A current alert beside a position. `name` is that of its trigger."""
+
+    id: int
+    trigger: TriggerId
+    name: str
+    level: AlertLevel
+    happened_on: date
+    sentence: str
+    is_seen: bool
+
+
 class PositionOut(BaseModel):
     """A position: all purchases and sales of a stock until no share is left.
 
     `id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no
     cached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.
     `realised` is the result of its sales so far. `splits` are all since its first purchase, applied
-    or not. `notices` must be shown.
+    or not. `alerts` are its current ones, the most serious first. `notices` must be shown.
     """
 
     id: int
@@ -2171,6 +2193,7 @@ class PositionOut(BaseModel):
     purchases: list[PurchaseOut]
     ratings_now: RatingsNowOut | None
     splits: list[SplitOut]
+    alerts: list[AlertShortOut]
     notices: list[str]
 
 
@@ -2250,3 +2273,168 @@ class PortfolioPrefillResponse(BaseModel):
     price_date: date | None
     best_strategy: Strategy | None
     shares_held: float | None
+
+
+class AlertActionOut(BaseModel):
+    """What an alert suggests: decision support, never an order. `text` is the whole sentence."""
+
+    kind: ActionKind
+    name: str
+    text: str
+
+
+class AlertRuleOut(BaseModel):
+    """A trigger of the alerts. `rule` includes its numbers, `duration` says how long it counts."""
+
+    trigger: TriggerId
+    name: str
+    kind: AlertKind
+    level: AlertLevel
+    level_name: str
+    occurrence: Occurrence
+    rule: str
+    duration: str
+    action: AlertActionOut
+
+
+class AlertFactOut(BaseModel):
+    """A number, a date or a name behind an alert. Percent and points are fractions."""
+
+    id: FactId
+    name: str
+    kind: AlertFactKind
+    value: float | str
+
+
+class AlertOut(BaseModel):
+    """An alert about a held stock, or about the market.
+
+    `ticker`, `opened_on` and `position_id` are null for the market. `position_id` is that of the
+    position now, and is null too if it no longer exists. `name` is that of the company,
+    `trigger_name` says what happened in a word and `sentence` with numbers and dates. `past` is
+    what followed the same warning sign in the past, for alerts about one, and must be shown with
+    it. `first_logged_on` is the date of the scan with which it was found. `ended_on`,
+    `end_reason` and `end_text` are null while it is current, `seen_at` until it is marked as seen.
+    """
+
+    id: int
+    ticker: str | None
+    name: str
+    position_id: int | None
+    opened_on: date | None
+    trigger: TriggerId
+    trigger_name: str
+    kind: AlertKind
+    level: AlertLevel
+    happened_on: date
+    first_logged_on: date
+    sentence: str
+    facts: list[AlertFactOut]
+    action: AlertActionOut
+    past: str | None
+    is_current: bool
+    ended_on: date | None
+    end_reason: EndReason | None
+    end_text: str | None
+    seen_at: AwareDatetime | None
+
+
+class AlertCountsResponse(BaseModel):
+    """How many current alerts are not marked as seen, that about the market included."""
+
+    unseen: int
+    by_level: dict[AlertLevel, int]
+
+
+class AlertGroupOut(BaseModel):
+    """The current alerts of a level about held stocks, the newest first."""
+
+    level: AlertLevel
+    name: str
+    description: str
+    alerts: list[AlertOut]
+
+
+class AlertsNotCheckedOut(BaseModel):
+    """Triggers that could not be checked for a stock, by name, and why."""
+
+    ticker: str
+    triggers: list[str]
+    reason: str
+
+
+class AlertsResponse(BaseModel):
+    """The current alerts, all levels in order, also those without an alert.
+
+    `market` is the alert about the market, which is in no group. `scan_date` is that of the
+    newest scan and null without one, `checked_on` that of the scan the alerts are as of and null
+    if no position was checked. `notice` says that the two differ, `empty_text` why there is no
+    alert at all; both are null otherwise. `notes` must be shown with every display of alerts.
+    """
+
+    scan_date: date | None
+    checked_on: date | None
+    counts: AlertCountsResponse
+    groups: list[AlertGroupOut]
+    market: AlertOut | None
+    not_checked: list[AlertsNotCheckedOut]
+    rules: list[AlertRuleOut]
+    notice: str | None
+    empty_text: str | None
+    notes: list[str]
+
+
+class AlertAfterOut(BaseModel):
+    """What the close did up to so many sessions after an alert, until `date`, as a fraction.
+
+    `change` is null if it is not known: `text` then says whether it will be.
+    """
+
+    sessions: int
+    date: date
+    change: float | None
+    text: str | None
+
+
+class LoggedAlertOut(BaseModel):
+    """An alert of the log with what the price did after it."""
+
+    alert: AlertOut
+    after: list[AlertAfterOut]
+
+
+class AlertAfterFiguresOut(BaseModel):
+    """What followed the alerts of a trigger; changes and shares are fractions, null without any.
+
+    `known` is the number of alerts whose change is known. If `enough_alerts` is false they are
+    too few to judge by, which every display must say with `few_text`.
+    """
+
+    sessions: int
+    known: int
+    mean_change: float | None
+    median_change: float | None
+    fell_share: float | None
+    enough_alerts: bool
+    few_text: str | None
+
+
+class AlertTriggerFiguresOut(BaseModel):
+    """How many alerts a trigger raised, and what followed them."""
+
+    trigger: TriggerId
+    name: str
+    alerts: int
+    after: list[AlertAfterFiguresOut]
+
+
+class AlertLogResponse(BaseModel):
+    """All logged alerts, the newest first, and what followed the alerts of each trigger.
+
+    `empty_text` is null unless nothing is logged. `notes` must be shown with every display.
+    """
+
+    entries: list[LoggedAlertOut]
+    figures: list[AlertTriggerFiguresOut]
+    empty_text: str | None
+    notes: list[str]

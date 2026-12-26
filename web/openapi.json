@@ -1311,6 +1311,180 @@
         }
       }
     },
+    "/api/alerts": {
+      "get": {
+        "summary": "Alerts",
+        "description": "Return the current alerts for the held stocks, as of the last check.",
+        "operationId": "alerts",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/alerts/count": {
+      "get": {
+        "summary": "Alert Count",
+        "description": "Return how many current alerts are not marked as seen. Cheap enough for every page.",
+        "operationId": "alert_count",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertCountsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/alerts/log": {
+      "get": {
+        "summary": "Logged Alerts",
+        "description": "Return all alerts, also those that are over, with what the price did after them.",
+        "operationId": "logged_alerts",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertLogResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/alerts/seen": {
+      "put": {
+        "summary": "See All Alerts",
+        "description": "Mark all current alerts as seen.",
+        "operationId": "see_all_alerts",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertCountsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/alerts/{alert_id}/seen": {
+      "put": {
+        "summary": "See Alert",
+        "description": "Mark an alert as seen.",
+        "operationId": "see_alert",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Alert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertCountsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Unsee Alert",
+        "description": "Take the mark of an alert away.",
+        "operationId": "unsee_alert",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Alert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertCountsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/company/status": {
       "get": {
         "summary": "Company Status",
@@ -1333,6 +1507,17 @@
   },
   "components": {
     "schemas": {
+      "ActionKind": {
+        "type": "string",
+        "enum": [
+          "keep_watching",
+          "take_precaution",
+          "consider_reducing",
+          "consider_selling"
+        ],
+        "title": "ActionKind",
+        "description": "What an alert can suggest, the mildest first."
+      },
       "AdjustedRatingOut": {
         "properties": {
           "id": {
@@ -1465,6 +1650,724 @@
         ],
         "title": "AdjustmentRecordOut",
         "description": "What the news adjustments were worth. `missing` is set if no return is known."
+      },
+      "AlertActionOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ActionKind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "text"
+        ],
+        "title": "AlertActionOut",
+        "description": "What an alert suggests: decision support, never an order. `text` is the whole sentence."
+      },
+      "AlertAfterFiguresOut": {
+        "properties": {
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "known": {
+            "type": "integer",
+            "title": "Known"
+          },
+          "mean_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Change"
+          },
+          "median_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Change"
+          },
+          "fell_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fell Share"
+          },
+          "enough_alerts": {
+            "type": "boolean",
+            "title": "Enough Alerts"
+          },
+          "few_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Few Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessions",
+          "known",
+          "mean_change",
+          "median_change",
+          "fell_share",
+          "enough_alerts",
+          "few_text"
+        ],
+        "title": "AlertAfterFiguresOut",
+        "description": "What followed the alerts of a trigger; changes and shares are fractions, null without any.\n\n`known` is the number of alerts whose change is known. If `enough_alerts` is false they are\ntoo few to judge by, which every display must say with `few_text`."
+      },
+      "AlertAfterOut": {
+        "properties": {
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessions",
+          "date",
+          "change",
+          "text"
+        ],
+        "title": "AlertAfterOut",
+        "description": "What the close did up to so many sessions after an alert, until `date`, as a fraction.\n\n`change` is null if it is not known: `text` then says whether it will be."
+      },
+      "AlertCountsResponse": {
+        "properties": {
+          "unseen": {
+            "type": "integer",
+            "title": "Unseen"
+          },
+          "by_level": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/AlertLevel"
+            },
+            "type": "object",
+            "title": "By Level"
+          }
+        },
+        "type": "object",
+        "required": [
+          "unseen",
+          "by_level"
+        ],
+        "title": "AlertCountsResponse",
+        "description": "How many current alerts are not marked as seen, that about the market included."
+      },
+      "AlertFactOut": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/FactId"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/stock_scanner__alerts__definitions__FactKind"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "value"
+        ],
+        "title": "AlertFactOut",
+        "description": "A number, a date or a name behind an alert. Percent and points are fractions."
+      },
+      "AlertGroupOut": {
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/AlertLevel"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertOut"
+            },
+            "type": "array",
+            "title": "Alerts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "name",
+          "description",
+          "alerts"
+        ],
+        "title": "AlertGroupOut",
+        "description": "The current alerts of a level about held stocks, the newest first."
+      },
+      "AlertKind": {
+        "type": "string",
+        "enum": [
+          "trouble",
+          "plan"
+        ],
+        "title": "AlertKind",
+        "description": "Whether something got worse, or the plan of a purchase came to one of its points."
+      },
+      "AlertLevel": {
+        "type": "string",
+        "enum": [
+          "serious",
+          "warning",
+          "notice",
+          "plan"
+        ],
+        "title": "AlertLevel",
+        "description": "How serious an alert is, the most serious first. Plan events are apart."
+      },
+      "AlertLogResponse": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LoggedAlertOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "figures": {
+            "items": {
+              "$ref": "#/components/schemas/AlertTriggerFiguresOut"
+            },
+            "type": "array",
+            "title": "Figures"
+          },
+          "empty_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Text"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entries",
+          "figures",
+          "empty_text",
+          "notes"
+        ],
+        "title": "AlertLogResponse",
+        "description": "All logged alerts, the newest first, and what followed the alerts of each trigger.\n\n`empty_text` is null unless nothing is logged. `notes` must be shown with every display."
+      },
+      "AlertOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "position_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position Id"
+          },
+          "opened_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened On"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/TriggerId"
+          },
+          "trigger_name": {
+            "type": "string",
+            "title": "Trigger Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AlertKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AlertLevel"
+          },
+          "happened_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Happened On"
+          },
+          "first_logged_on": {
+            "type": "string",
+            "format": "date",
+            "title": "First Logged On"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertFactOut"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "action": {
+            "$ref": "#/components/schemas/AlertActionOut"
+          },
+          "past": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Past"
+          },
+          "is_current": {
+            "type": "boolean",
+            "title": "Is Current"
+          },
+          "ended_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended On"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EndReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Text"
+          },
+          "seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ticker",
+          "name",
+          "position_id",
+          "opened_on",
+          "trigger",
+          "trigger_name",
+          "kind",
+          "level",
+          "happened_on",
+          "first_logged_on",
+          "sentence",
+          "facts",
+          "action",
+          "past",
+          "is_current",
+          "ended_on",
+          "end_reason",
+          "end_text",
+          "seen_at"
+        ],
+        "title": "AlertOut",
+        "description": "An alert about a held stock, or about the market.\n\n`ticker`, `opened_on` and `position_id` are null for the market. `position_id` is that of the\nposition now, and is null too if it no longer exists. `name` is that of the company,\n`trigger_name` says what happened in a word and `sentence` with numbers and dates. `past` is\nwhat followed the same warning sign in the past, for alerts about one, and must be shown with\nit. `first_logged_on` is the date of the scan with which it was found. `ended_on`,\n`end_reason` and `end_text` are null while it is current, `seen_at` until it is marked as seen."
+      },
+      "AlertRuleOut": {
+        "properties": {
+          "trigger": {
+            "$ref": "#/components/schemas/TriggerId"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AlertKind"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AlertLevel"
+          },
+          "level_name": {
+            "type": "string",
+            "title": "Level Name"
+          },
+          "occurrence": {
+            "$ref": "#/components/schemas/Occurrence"
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule"
+          },
+          "duration": {
+            "type": "string",
+            "title": "Duration"
+          },
+          "action": {
+            "$ref": "#/components/schemas/AlertActionOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trigger",
+          "name",
+          "kind",
+          "level",
+          "level_name",
+          "occurrence",
+          "rule",
+          "duration",
+          "action"
+        ],
+        "title": "AlertRuleOut",
+        "description": "A trigger of the alerts. `rule` includes its numbers, `duration` says how long it counts."
+      },
+      "AlertShortOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/TriggerId"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AlertLevel"
+          },
+          "happened_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Happened On"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          },
+          "is_seen": {
+            "type": "boolean",
+            "title": "Is Seen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "trigger",
+          "name",
+          "level",
+          "happened_on",
+          "sentence",
+          "is_seen"
+        ],
+        "title": "AlertShortOut",
+        "description": "A current alert beside a position. `name` is that of its trigger."
+      },
+      "AlertTriggerFiguresOut": {
+        "properties": {
+          "trigger": {
+            "$ref": "#/components/schemas/TriggerId"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "alerts": {
+            "type": "integer",
+            "title": "Alerts"
+          },
+          "after": {
+            "items": {
+              "$ref": "#/components/schemas/AlertAfterFiguresOut"
+            },
+            "type": "array",
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trigger",
+          "name",
+          "alerts",
+          "after"
+        ],
+        "title": "AlertTriggerFiguresOut",
+        "description": "How many alerts a trigger raised, and what followed them."
+      },
+      "AlertsNotCheckedOut": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggers"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "triggers",
+          "reason"
+        ],
+        "title": "AlertsNotCheckedOut",
+        "description": "Triggers that could not be checked for a stock, by name, and why."
+      },
+      "AlertsResponse": {
+        "properties": {
+          "scan_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Date"
+          },
+          "checked_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked On"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/AlertCountsResponse"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/AlertGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "not_checked": {
+            "items": {
+              "$ref": "#/components/schemas/AlertsNotCheckedOut"
+            },
+            "type": "array",
+            "title": "Not Checked"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/AlertRuleOut"
+            },
+            "type": "array",
+            "title": "Rules"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notice"
+          },
+          "empty_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Text"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scan_date",
+          "checked_on",
+          "counts",
+          "groups",
+          "market",
+          "not_checked",
+          "rules",
+          "notice",
+          "empty_text",
+          "notes"
+        ],
+        "title": "AlertsResponse",
+        "description": "The current alerts, all levels in order, also those without an alert.\n\n`market` is the alert about the market, which is in no group. `scan_date` is that of the\nnewest scan and null without one, `checked_on` that of the scan the alerts are as of and null\nif no position was checked. `notice` says that the two differ, `empty_text` why there is no\nalert at all; both are null otherwise. `notes` must be shown with every display of alerts."
       },
       "BacktestDefinitionOut": {
         "properties": {
@@ -3380,7 +4283,7 @@
             "title": "Name"
           },
           "kind": {
-            "$ref": "#/components/schemas/FactKind"
+            "$ref": "#/components/schemas/stock_scanner__company__summary__FactKind"
           },
           "text": {
             "anyOf": [
@@ -3803,6 +4706,17 @@
         ],
         "title": "EarningsOut",
         "description": "The next earnings report after the scan date; `date` is null if none is known.\n\n`sessions` counts from the scan date: 1 is the next session. `soon` is the earnings flag."
+      },
+      "EndReason": {
+        "type": "string",
+        "enum": [
+          "condition_ended",
+          "aged",
+          "sold",
+          "no_basis"
+        ],
+        "title": "EndReason",
+        "description": "Why an alert is over."
       },
       "ErrorResponse": {
         "properties": {
@@ -4257,15 +5171,37 @@
         "title": "ExplanationSummaryOut",
         "description": "What the list says about the newest assessment of a stock, which has its own endpoint.\n\nIt is chosen as in `ExplanationResponse`. `state` is never `none` here. `points` is the news\nadjustment; null after a failure."
       },
-      "FactKind": {
+      "FactId": {
         "type": "string",
         "enum": [
-          "text",
-          "usd",
-          "count"
+          "level",
+          "close",
+          "low",
+          "high",
+          "average",
+          "sessions",
+          "strategy",
+          "bought_on",
+          "fall",
+          "average_ranges",
+          "volume_ratio",
+          "counted_by",
+          "rating",
+          "rating_at_purchase",
+          "rating_earlier",
+          "earlier_date",
+          "sign",
+          "adjustment",
+          "earnings_date",
+          "stock_change",
+          "index_change",
+          "difference",
+          "index",
+          "score",
+          "limit"
         ],
-        "title": "FactKind",
-        "description": "What the number of a fact is: an amount of US dollars or a count; `text` has none."
+        "title": "FactId",
+        "description": "The numbers, dates and names that an alert is stored with."
       },
       "FeatureUnit": {
         "type": "string",
@@ -5146,6 +6082,7 @@
           "filling_outcomes",
           "explaining",
           "recording_history",
+          "checking_alerts",
           "refreshing_profiles"
         ],
         "title": "JobPhase",
@@ -5347,6 +6284,27 @@
         ],
         "title": "LogSourceOut",
         "description": "What made the app assess a stock. `mark` is a short mark; null for a daily run."
+      },
+      "LoggedAlertOut": {
+        "properties": {
+          "alert": {
+            "$ref": "#/components/schemas/AlertOut"
+          },
+          "after": {
+            "items": {
+              "$ref": "#/components/schemas/AlertAfterOut"
+            },
+            "type": "array",
+            "title": "After"
+          }
+        },
+        "type": "object",
+        "required": [
+          "alert",
+          "after"
+        ],
+        "title": "LoggedAlertOut",
+        "description": "An alert of the log with what the price did after it."
       },
       "LoggedOutlookOut": {
         "properties": {
@@ -6167,6 +7125,15 @@
         ],
         "title": "NotCountedOut",
         "description": "Why an outlook does not count for an AI model: a short mark and a sentence."
+      },
+      "Occurrence": {
+        "type": "string",
+        "enum": [
+          "condition",
+          "event"
+        ],
+        "title": "Occurrence",
+        "description": "Whether a trigger holds for a time or happens on a day."
       },
       "OrderInfo": {
         "properties": {
@@ -7264,6 +8231,13 @@
             "type": "array",
             "title": "Splits"
           },
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertShortOut"
+            },
+            "type": "array",
+            "title": "Alerts"
+          },
           "notices": {
             "items": {
               "type": "string"
@@ -7294,10 +8268,11 @@
           "purchases",
           "ratings_now",
           "splits",
+          "alerts",
           "notices"
         ],
         "title": "PositionOut",
-        "description": "A position: all purchases and sales of a stock until no share is left.\n\n`id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no\ncached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.\n`realised` is the result of its sales so far. `splits` are all since its first purchase, applied\nor not. `notices` must be shown."
+        "description": "A position: all purchases and sales of a stock until no share is left.\n\n`id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no\ncached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.\n`realised` is the result of its sales so far. `splits` are all since its first purchase, applied\nor not. `alerts` are its current ones, the most serious first. `notices` must be shown."
       },
       "PositionResponse": {
         "properties": {
@@ -10476,6 +11451,29 @@
         "title": "TransactionValues",
         "description": "What the user typed. Exactly one of `shares` and `amount`, which is without the fees."
       },
+      "TriggerId": {
+        "type": "string",
+        "enum": [
+          "invalidation_broken",
+          "stop_reached",
+          "exit_level_broken",
+          "uptrend_lost",
+          "large_fall",
+          "below_average_50",
+          "below_average_200",
+          "long_trend_lost",
+          "rating_fell",
+          "new_warning_sign",
+          "news_negative",
+          "earnings_soon",
+          "weaker_than_index",
+          "market_turned_down",
+          "sell_level_reached",
+          "time_limit_passed"
+        ],
+        "title": "TriggerId",
+        "description": "What can raise an alert, in the order in which alerts of one level are shown."
+      },
       "UnrankedOut": {
         "properties": {
           "outside_list": {
@@ -10678,6 +11676,31 @@
         ],
         "title": "YearReturnsOut",
         "description": "What followed the stock-days of one year."
+      },
+      "stock_scanner__alerts__definitions__FactKind": {
+        "type": "string",
+        "enum": [
+          "price",
+          "percent",
+          "points",
+          "multiple",
+          "rating",
+          "count",
+          "date",
+          "name"
+        ],
+        "title": "FactKind",
+        "description": "What sort of value a fact is, so that a screen can format it.\n\n`percent` and `points` are fractions: 0.05 is 5%, or 5 points of return."
+      },
+      "stock_scanner__company__summary__FactKind": {
+        "type": "string",
+        "enum": [
+          "text",
+          "usd",
+          "count"
+        ],
+        "title": "FactKind",
+        "description": "What the number of a fact is: an amount of US dollars or a count; `text` has none."
       }
     }
   }

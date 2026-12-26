@@ -574,6 +574,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alerts
+         * @description Return the current alerts for the held stocks, as of the last check.
+         */
+        get: operations["alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alert Count
+         * @description Return how many current alerts are not marked as seen. Cheap enough for every page.
+         */
+        get: operations["alert_count"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Logged Alerts
+         * @description Return all alerts, also those that are over, with what the price did after them.
+         */
+        get: operations["logged_alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * See All Alerts
+         * @description Mark all current alerts as seen.
+         */
+        put: operations["see_all_alerts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/alerts/{alert_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * See Alert
+         * @description Mark an alert as seen.
+         */
+        put: operations["see_alert"];
+        post?: never;
+        /**
+         * Unsee Alert
+         * @description Take the mark of an alert away.
+         */
+        delete: operations["unsee_alert"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/company/status": {
         parameters: {
             query?: never;
@@ -598,6 +702,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * ActionKind
+         * @description What an alert can suggest, the mildest first.
+         * @enum {string}
+         */
+        ActionKind: "keep_watching" | "take_precaution" | "consider_reducing" | "consider_selling";
         /**
          * AdjustedRatingOut
          * @description A rating with the news adjustment. `color` belongs to `final`.
@@ -646,6 +756,272 @@ export interface components {
             /** Correlation Text */
             correlation_text: string;
             missing: components["schemas"]["MissingFiguresOut"] | null;
+        };
+        /**
+         * AlertActionOut
+         * @description What an alert suggests: decision support, never an order. `text` is the whole sentence.
+         */
+        AlertActionOut: {
+            kind: components["schemas"]["ActionKind"];
+            /** Name */
+            name: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * AlertAfterFiguresOut
+         * @description What followed the alerts of a trigger; changes and shares are fractions, null without any.
+         *
+         *     `known` is the number of alerts whose change is known. If `enough_alerts` is false they are
+         *     too few to judge by, which every display must say with `few_text`.
+         */
+        AlertAfterFiguresOut: {
+            /** Sessions */
+            sessions: number;
+            /** Known */
+            known: number;
+            /** Mean Change */
+            mean_change: number | null;
+            /** Median Change */
+            median_change: number | null;
+            /** Fell Share */
+            fell_share: number | null;
+            /** Enough Alerts */
+            enough_alerts: boolean;
+            /** Few Text */
+            few_text: string | null;
+        };
+        /**
+         * AlertAfterOut
+         * @description What the close did up to so many sessions after an alert, until `date`, as a fraction.
+         *
+         *     `change` is null if it is not known: `text` then says whether it will be.
+         */
+        AlertAfterOut: {
+            /** Sessions */
+            sessions: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Change */
+            change: number | null;
+            /** Text */
+            text: string | null;
+        };
+        /**
+         * AlertCountsResponse
+         * @description How many current alerts are not marked as seen, that about the market included.
+         */
+        AlertCountsResponse: {
+            /** Unseen */
+            unseen: number;
+            /** By Level */
+            by_level: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * AlertFactOut
+         * @description A number, a date or a name behind an alert. Percent and points are fractions.
+         */
+        AlertFactOut: {
+            id: components["schemas"]["FactId"];
+            /** Name */
+            name: string;
+            kind: components["schemas"]["stock_scanner__alerts__definitions__FactKind"];
+            /** Value */
+            value: number | string;
+        };
+        /**
+         * AlertGroupOut
+         * @description The current alerts of a level about held stocks, the newest first.
+         */
+        AlertGroupOut: {
+            level: components["schemas"]["AlertLevel"];
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Alerts */
+            alerts: components["schemas"]["AlertOut"][];
+        };
+        /**
+         * AlertKind
+         * @description Whether something got worse, or the plan of a purchase came to one of its points.
+         * @enum {string}
+         */
+        AlertKind: "trouble" | "plan";
+        /**
+         * AlertLevel
+         * @description How serious an alert is, the most serious first. Plan events are apart.
+         * @enum {string}
+         */
+        AlertLevel: "serious" | "warning" | "notice" | "plan";
+        /**
+         * AlertLogResponse
+         * @description All logged alerts, the newest first, and what followed the alerts of each trigger.
+         *
+         *     `empty_text` is null unless nothing is logged. `notes` must be shown with every display.
+         */
+        AlertLogResponse: {
+            /** Entries */
+            entries: components["schemas"]["LoggedAlertOut"][];
+            /** Figures */
+            figures: components["schemas"]["AlertTriggerFiguresOut"][];
+            /** Empty Text */
+            empty_text: string | null;
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * AlertOut
+         * @description An alert about a held stock, or about the market.
+         *
+         *     `ticker`, `opened_on` and `position_id` are null for the market. `position_id` is that of the
+         *     position now, and is null too if it no longer exists. `name` is that of the company,
+         *     `trigger_name` says what happened in a word and `sentence` with numbers and dates. `past` is
+         *     what followed the same warning sign in the past, for alerts about one, and must be shown with
+         *     it. `first_logged_on` is the date of the scan with which it was found. `ended_on`,
+         *     `end_reason` and `end_text` are null while it is current, `seen_at` until it is marked as seen.
+         */
+        AlertOut: {
+            /** Id */
+            id: number;
+            /** Ticker */
+            ticker: string | null;
+            /** Name */
+            name: string;
+            /** Position Id */
+            position_id: number | null;
+            /** Opened On */
+            opened_on: string | null;
+            trigger: components["schemas"]["TriggerId"];
+            /** Trigger Name */
+            trigger_name: string;
+            kind: components["schemas"]["AlertKind"];
+            level: components["schemas"]["AlertLevel"];
+            /**
+             * Happened On
+             * Format: date
+             */
+            happened_on: string;
+            /**
+             * First Logged On
+             * Format: date
+             */
+            first_logged_on: string;
+            /** Sentence */
+            sentence: string;
+            /** Facts */
+            facts: components["schemas"]["AlertFactOut"][];
+            action: components["schemas"]["AlertActionOut"];
+            /** Past */
+            past: string | null;
+            /** Is Current */
+            is_current: boolean;
+            /** Ended On */
+            ended_on: string | null;
+            end_reason: components["schemas"]["EndReason"] | null;
+            /** End Text */
+            end_text: string | null;
+            /** Seen At */
+            seen_at: string | null;
+        };
+        /**
+         * AlertRuleOut
+         * @description A trigger of the alerts. `rule` includes its numbers, `duration` says how long it counts.
+         */
+        AlertRuleOut: {
+            trigger: components["schemas"]["TriggerId"];
+            /** Name */
+            name: string;
+            kind: components["schemas"]["AlertKind"];
+            level: components["schemas"]["AlertLevel"];
+            /** Level Name */
+            level_name: string;
+            occurrence: components["schemas"]["Occurrence"];
+            /** Rule */
+            rule: string;
+            /** Duration */
+            duration: string;
+            action: components["schemas"]["AlertActionOut"];
+        };
+        /**
+         * AlertShortOut
+         * @description A current alert beside a position. `name` is that of its trigger.
+         */
+        AlertShortOut: {
+            /** Id */
+            id: number;
+            trigger: components["schemas"]["TriggerId"];
+            /** Name */
+            name: string;
+            level: components["schemas"]["AlertLevel"];
+            /**
+             * Happened On
+             * Format: date
+             */
+            happened_on: string;
+            /** Sentence */
+            sentence: string;
+            /** Is Seen */
+            is_seen: boolean;
+        };
+        /**
+         * AlertTriggerFiguresOut
+         * @description How many alerts a trigger raised, and what followed them.
+         */
+        AlertTriggerFiguresOut: {
+            trigger: components["schemas"]["TriggerId"];
+            /** Name */
+            name: string;
+            /** Alerts */
+            alerts: number;
+            /** After */
+            after: components["schemas"]["AlertAfterFiguresOut"][];
+        };
+        /**
+         * AlertsNotCheckedOut
+         * @description Triggers that could not be checked for a stock, by name, and why.
+         */
+        AlertsNotCheckedOut: {
+            /** Ticker */
+            ticker: string;
+            /** Triggers */
+            triggers: string[];
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * AlertsResponse
+         * @description The current alerts, all levels in order, also those without an alert.
+         *
+         *     `market` is the alert about the market, which is in no group. `scan_date` is that of the
+         *     newest scan and null without one, `checked_on` that of the scan the alerts are as of and null
+         *     if no position was checked. `notice` says that the two differ, `empty_text` why there is no
+         *     alert at all; both are null otherwise. `notes` must be shown with every display of alerts.
+         */
+        AlertsResponse: {
+            /** Scan Date */
+            scan_date: string | null;
+            /** Checked On */
+            checked_on: string | null;
+            counts: components["schemas"]["AlertCountsResponse"];
+            /** Groups */
+            groups: components["schemas"]["AlertGroupOut"][];
+            market: components["schemas"]["AlertOut"] | null;
+            /** Not Checked */
+            not_checked: components["schemas"]["AlertsNotCheckedOut"][];
+            /** Rules */
+            rules: components["schemas"]["AlertRuleOut"][];
+            /** Notice */
+            notice: string | null;
+            /** Empty Text */
+            empty_text: string | null;
+            /** Notes */
+            notes: string[];
         };
         /**
          * BacktestDefinitionOut
@@ -1466,7 +1842,7 @@ export interface components {
             id: string;
             /** Name */
             name: string;
-            kind: components["schemas"]["FactKind"];
+            kind: components["schemas"]["stock_scanner__company__summary__FactKind"];
             /** Text */
             text: string | null;
             /** Number */
@@ -1633,6 +2009,12 @@ export interface components {
             /** Soon */
             soon: boolean;
         };
+        /**
+         * EndReason
+         * @description Why an alert is over.
+         * @enum {string}
+         */
+        EndReason: "condition_ended" | "aged" | "sold" | "no_basis";
         /**
          * ErrorResponse
          * @description Why a request could not be answered.
@@ -1811,11 +2193,11 @@ export interface components {
             points: number | null;
         };
         /**
-         * FactKind
-         * @description What the number of a fact is: an amount of US dollars or a count; `text` has none.
+         * FactId
+         * @description The numbers, dates and names that an alert is stored with.
          * @enum {string}
          */
-        FactKind: "text" | "usd" | "count";
+        FactId: "level" | "close" | "low" | "high" | "average" | "sessions" | "strategy" | "bought_on" | "fall" | "average_ranges" | "volume_ratio" | "counted_by" | "rating" | "rating_at_purchase" | "rating_earlier" | "earlier_date" | "sign" | "adjustment" | "earnings_date" | "stock_change" | "index_change" | "difference" | "index" | "score" | "limit";
         /**
          * FeatureUnit
          * @description What sort of number a feature is, so that a screen can format it.
@@ -2163,7 +2545,7 @@ export interface components {
          * @description What a running pipeline is doing, in this order.
          * @enum {string}
          */
-        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "testing_plans" | "fitting_chance" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "refreshing_profiles";
+        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "testing_plans" | "fitting_chance" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "checking_alerts" | "refreshing_profiles";
         /**
          * JobState
          * @description Where a job stands.
@@ -2252,6 +2634,15 @@ export interface components {
             name: string;
             /** Mark */
             mark: string | null;
+        };
+        /**
+         * LoggedAlertOut
+         * @description An alert of the log with what the price did after it.
+         */
+        LoggedAlertOut: {
+            alert: components["schemas"]["AlertOut"];
+            /** After */
+            after: components["schemas"]["AlertAfterOut"][];
         };
         /**
          * LoggedOutlookOut
@@ -2567,6 +2958,12 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * Occurrence
+         * @description Whether a trigger holds for a time or happens on a day.
+         * @enum {string}
+         */
+        Occurrence: "condition" | "event";
         /**
          * OrderInfo
          * @description What the list of stocks can be ordered by: the best strategy, or one of them.
@@ -2924,7 +3321,7 @@ export interface components {
          *     `id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no
          *     cached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.
          *     `realised` is the result of its sales so far. `splits` are all since its first purchase, applied
-         *     or not. `notices` must be shown.
+         *     or not. `alerts` are its current ones, the most serious first. `notices` must be shown.
          */
         PositionOut: {
             /** Id */
@@ -2970,6 +3367,8 @@ export interface components {
             ratings_now: components["schemas"]["RatingsNowOut"] | null;
             /** Splits */
             splits: components["schemas"]["SplitOut"][];
+            /** Alerts */
+            alerts: components["schemas"]["AlertShortOut"][];
             /** Notices */
             notices: string[];
         };
@@ -4097,6 +4496,12 @@ export interface components {
             note: string;
         };
         /**
+         * TriggerId
+         * @description What can raise an alert, in the order in which alerts of one level are shown.
+         * @enum {string}
+         */
+        TriggerId: "invalidation_broken" | "stop_reached" | "exit_level_broken" | "uptrend_lost" | "large_fall" | "below_average_50" | "below_average_200" | "long_trend_lost" | "rating_fell" | "new_warning_sign" | "news_negative" | "earnings_soon" | "weaker_than_index" | "market_turned_down" | "sell_level_reached" | "time_limit_passed";
+        /**
          * UnrankedOut
          * @description Why a rated stock has no rank: it is rated only because the user holds it.
          *
@@ -4188,6 +4593,20 @@ export interface components {
             year: number;
             returns: components["schemas"]["FollowingReturnsOut"];
         };
+        /**
+         * FactKind
+         * @description What sort of value a fact is, so that a screen can format it.
+         *
+         *     `percent` and `points` are fractions: 0.05 is 5%, or 5 points of return.
+         * @enum {string}
+         */
+        stock_scanner__alerts__definitions__FactKind: "price" | "percent" | "points" | "multiple" | "rating" | "count" | "date" | "name";
+        /**
+         * FactKind
+         * @description What the number of a fact is: an amount of US dollars or a count; `text` has none.
+         * @enum {string}
+         */
+        stock_scanner__company__summary__FactKind: "text" | "usd" | "count";
     };
     responses: never;
     parameters: never;
@@ -5241,6 +5660,166 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+        };
+    };
+    alerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertsResponse"];
+                };
+            };
+        };
+    };
+    alert_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertCountsResponse"];
+                };
+            };
+        };
+    };
+    logged_alerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertLogResponse"];
+                };
+            };
+        };
+    };
+    see_all_alerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertCountsResponse"];
+                };
+            };
+        };
+    };
+    see_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertCountsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unsee_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertCountsResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

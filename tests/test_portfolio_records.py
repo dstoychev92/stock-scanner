@@ -72,7 +72,7 @@ def test_the_database_is_a_file_of_its_own(abc: Settings, tmp_path: Path) -> Non
     assert abc.storage.portfolio_db == tmp_path / "data" / "portfolio.sqlite"
     record(abc, "ABC", BUY, filled_form("2024-01-02", "10.10", "0.10000001", "1"))
     with closing(sqlite3.connect(abc.storage.portfolio_db)) as raw:
-        assert raw.execute("PRAGMA user_version").fetchone() == (2,)
+        assert raw.execute("PRAGMA user_version").fetchone() == (3,)
         row = raw.execute("SELECT price, shares, fees FROM transactions").fetchone()
         assert row == ("10.1", "0.10000001", "1")
     with closing(sqlite3.connect(abc.storage.app_db)) as raw:

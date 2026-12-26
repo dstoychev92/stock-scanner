@@ -8,6 +8,7 @@ from enum import StrEnum
 from pathlib import Path
 from threading import Lock, Thread
 
+from stock_scanner.alerts.notify import NotifierFactory
 from stock_scanner.config import Settings
 from stock_scanner.explain.selection import ModelFactory
 from stock_scanner.explain.texts import explain_summary
@@ -91,6 +92,7 @@ class PipelineJob:
         make_company_provider: CompanyProviderFactory | None = None,
         make_explanation_model: ModelFactory | None = None,
         make_profile_provider: ProfileProviderFactory | None = None,
+        make_notifier: NotifierFactory | None = None,
     ) -> None:
         """Prepare the runner; nothing starts yet.
 
@@ -104,11 +106,14 @@ class PipelineJob:
                 None to write none.
             make_profile_provider: Creates the source of company profiles, once per job; None
                 to download none.
+            make_notifier: Creates what tells the user about new alerts, once per job; None to
+                tell nobody.
         """
         self._settings = settings
         self._make_company_provider = make_company_provider
         self._make_explanation_model = make_explanation_model
         self._make_profile_provider = make_profile_provider
+        self._make_notifier = make_notifier
         self._make_provider = make_provider
         self._directory = directory
         self._lock = Lock()
@@ -159,6 +164,7 @@ class PipelineJob:
                 company=self._make_company_provider,
                 profiles=self._make_profile_provider,
                 explain=self._make_explanation_model,
+                notifier=self._make_notifier,
                 directory=self._directory,
                 observer=_StatusObserver(self._change),
             )

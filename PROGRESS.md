@@ -9,22 +9,22 @@ Read this at the start of a session. It is updated at the end of every stage.
 | Setup | Repository, `.gitignore`, `CLAUDE.md`, README | Done (2026-12-23) |
 | 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
 | 2 | Signals, score and a plain results table | Done and approved (2026-12-23), pull requests 2 to 5; layout for 1600 px in 6 |
-| 9b | Alerts for held stocks (added by the user, see below) | Not started |
+| 9b | Alerts for held stocks (added by the user, see below) | In progress (started 2026-12-26): the engine (branch `stage-09d-alert-engine`), then the screens |
 | 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
 | 6 | History log, outcome filling and the track record page | Done (2026-12-24) in pull requests 15 and 16, approved by the user. No outcome is known yet; the first can be filled after the close of 2026-12-29 |
 | 7 | On-demand stock check | Done (2026-12-24) in pull requests 17 and 18, approved by the user. Checks are written by the sample writer; the real Claude API has not been called |
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
-| 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26), waiting for the user's approval |
-| 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | Done on 2026-12-26 (pull request 27), waiting for the user's approval |
-| 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | Done on 2026-12-26 (pull requests 28 to 30), waiting for the user's approval |
+| 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26) |
+| 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | Done on 2026-12-26 (pull request 27) |
+| 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | Done on 2026-12-26 (pull requests 28 to 30) |
 | 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the user's approval of stage 9, then the alerts stage (called 9b in
-the stage list of the user's request): ask about triggers, thresholds and
-notifications first. The three open points of stage 8c are still unanswered.
-Ideas of the user for later are under "Ideas for later".
+Next step: the alerts stage in two pull requests: the engine (triggers, alert
+log, pipeline phase, notification, API, commands), then the screens. Stage 9
+was approved by the user on 2026-12-26. The three open points of stage 8c are
+still unanswered. Ideas of the user for later are under "Ideas for later".
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -1302,6 +1302,97 @@ Planned shape (to confirm with the user when the stage starts):
   the user wants alerts sooner.
 - Open questions for the user at that point: which triggers and thresholds;
   whether to get a desktop notification after the daily run.
+
+### Alerts: answers from the user and the design (2026-12-26)
+
+Answers: all triggers, in three levels; plan events that are not bad news (sell
+level reached, time limit passed) are included as a kind of their own; a desktop
+notification only for new serious alerts; the number in the header counts alerts
+that the user has not marked as seen.
+
+Design decisions taken by the lead, fixed before the first run on real data:
+
+- No AI model. An alert is computed in code from the portfolio, the newest scan
+  and the cached prices. Alerts never reach the AI input: their levels come from
+  the price paid. An alert links to the daily text of the stock.
+- The registry of triggers (id, name, rule as a sentence with its numbers, level,
+  kind, suggested action) lives in Python and reaches the screens through the
+  API; the rule table is visible in the app.
+- Levels. Serious, the setup or the plan is broken by its own rule: a close below
+  the invalidation level stored at the purchase; the plan's stop-loss reached; a
+  close below the moving exit level of a long-term plan; the uptrend (T1) lost
+  since the purchase; a large one-day fall on high volume. Warning, the picture
+  got worse: first close below the 50-day or the 200-day average since the
+  purchase; the long trend (T4) lost since the purchase; the rating fell sharply
+  since the purchase or over the last sessions; a warning sign that was not
+  active at the purchase; a negative news adjustment by a model (a sample text
+  never raises one). Notice, context: earnings within the sessions of the
+  existing flag; weaker than the index since the purchase; market conditions
+  fell below their limit (one alert for the portfolio, not one per stock). Plan
+  events, their own kind: sell level reached, time limit passed.
+- Warning signs stay display only: an alert shows one, with what followed it in
+  the backtest (after every warning sign stocks rose more than average, with
+  deeper drops; the alert says so). They still reach no rating, no model, no AI.
+- Each alert has the date it happened on and the scan date it was first logged
+  on. A condition alert is over when its condition ends; an event alert is
+  current for `event_sessions`. The same trigger is not raised again for a
+  position within `repeat_after_sessions`.
+- Suggested actions are one of four fixed kinds (keep watching, take a
+  precaution, consider reducing, consider selling), one per trigger, as decision
+  support with the note that this is no financial advice.
+- The alert log is append-only and lives in `data/portfolio.sqlite`, because its
+  levels follow from the price paid; nothing of it goes into `data/app.sqlite`.
+  "Seen" marks are stored apart from the log. The log shows what the price did
+  after each alert, computed when read, so that the usefulness of each trigger
+  can be judged later.
+- Evaluated by the pipeline after the ratings and texts, by a command, and when
+  a transaction of the stock is recorded, changed or deleted.
+- Thresholds, all settings under `[alerts]`: rating fall since the purchase 25
+  points, or 20 points over 5 sessions; large fall at least 5% and at least 2
+  average true ranges, on at least 1.5 times the 50-day average volume; weaker
+  than the index by 10 points after at least 20 sessions held; news adjustment
+  of -5 or lower; market conditions below 40; `event_sessions` 5;
+  `repeat_after_sessions` 10; `notify = "serious"`.
+- The notification sits behind one small interface (macOS notification centre);
+  tests use a fake.
+
+### Alerts, the engine (pull request 33, 2026-12-26)
+
+- `stock_scanner/alerts/`, `storage/alert_store.py`, `api/convert_alerts.py`;
+  migration step 3 of `data/portfolio.sqlite`; the pipeline phase "Checking your
+  stocks for alerts"; commands `alerts show | check | log | rules | seen`; the
+  API under `/api/alerts`, and the current alerts of each position in
+  `/api/portfolio`. A rule has three outcomes: raised, not raised, not checked
+  (with the reason, for example a snapshot recorded after the fact).
+- Corrections by the lead after the first run on real prices, made without
+  looking at what prices did after any alert, and all three are faults of the
+  first design, not thresholds moved towards a result: (1) only the event that
+  ended a plan by the rules of its test raises an alert (the time limit passing
+  after the stop-loss raised one before); (2) a fall of at least 10% on high
+  volume always counts as a large fall (`large_fall_always`; a 22% fall of a
+  volatile stock was only 1.67 average true ranges and did not count); (3) every
+  large fall is an alert of its own, also within `repeat_after_sessions` of
+  another.
+- Trial by the subagent, on a copy of the real data: 60 random stocks that
+  fitted a strategy on 2026-10-15, "bought" by their best strategy and checked
+  on 2026-12-24 (SPY fell about 4%): 43 of 60 had a current serious alert
+  (invalidation level broken 29, uptrend lost 29, stop-loss reached 22), 4.2
+  current alerts per position, 5 positions with none. **`rating_fell` fired for
+  40 of 60**: a rating includes entry signs that last days, so it falls when
+  they pass. Left as fixed; the user is asked. Plan-event counts of that trial
+  are from before correction (1).
+- Checked by hand by the subagent from the raw bars: a large fall (SN,
+  2026-12-22: -6.95%, 2.06 ranges, 1.55 times the volume), one correctly not
+  raised, an exit level (ACIW), weaker than the index (ACIW). Times with 10
+  positions: the phase 0.44 s, one stock after a changed record 59 ms, the
+  unseen count 2 ms.
+- By the lead: 1,697 Python and 348 web tests; `alerts check`, `show` and
+  `rules` on the real data with the empty portfolio (its file backed up first);
+  one real test notification sent through `MacNotifier` and accepted by the
+  system (whether it appeared on the screen only the user can say).
+- No real case, hand-made tests only: `news_negative` (only sample texts),
+  `earnings_soon`, `market_turned_down`, and the "5 sessions earlier" half of
+  `rating_fell` (the stored scans begin on 2026-12-21).
 
 ## Known issues and notes for later stages
 

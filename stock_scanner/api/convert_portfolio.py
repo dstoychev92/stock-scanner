@@ -4,11 +4,13 @@ Here the exact numbers become those of JSON. A 64-bit number holds about 15 digi
 a cent of any amount that can be typed in needs, and none of them is computed with again.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 
+from stock_scanner.alerts.alert import LoggedAlert
 from stock_scanner.api.convert import level_response, log_source_response
+from stock_scanner.api.convert_alerts import short_alert
 from stock_scanner.api.schemas import (
     BrokenHistoryOut,
     IndexComparisonOut,
@@ -66,6 +68,9 @@ from stock_scanner.portfolio.view import (
 from stock_scanner.rating import rating_color
 from stock_scanner.strategies import Strategy
 
+# The current alerts of the positions, by stock and opening day.
+PositionAlerts = Mapping[tuple[str, date], Sequence[LoggedAlert]]
+
 _NOT_RATED_THEN = {
     SnapshotState.EXCLUDED: texts.EXCLUDED_THEN_TEXT,
     SnapshotState.NOT_IN_SCAN: texts.NOT_IN_SCAN_THEN_TEXT,
@@ -85,14 +90,16 @@ def transaction_form(values: TransactionValues) -> TransactionForm:
     )
 
 
-def portfolio_response(view: PortfolioView, settings: Settings) -> PortfolioResponse:
+def portfolio_response(
+    view: PortfolioView, alerts: PositionAlerts, settings: Settings
+) -> PortfolioResponse:
     """Return the whole portfolio."""
     return PortfolioResponse(
         today=view.today,
         currency=settings.market.currency,
         benchmark=settings.universe.benchmark,
-        open_positions=[_position(entry, settings) for entry in view.open_positions],
-        closed_positions=[_position(entry, settings) for entry in view.closed_positions],
+        open_positions=[_position(entry, alerts, settings) for entry in view.open_positions],
+        closed_positions=[_position(entry, alerts, settings) for entry in view.closed_positions],
         broken=[
             BrokenHistoryOut(
                 ticker=entry.ticker,
@@ -107,13 +114,15 @@ def portfolio_response(view: PortfolioView, settings: Settings) -> PortfolioResp
     )
 
 
-def position_response(entry: PositionView, today: date, settings: Settings) -> PositionResponse:
+def position_response(
+    entry: PositionView, alerts: PositionAlerts, today: date, settings: Settings
+) -> PositionResponse:
     """Return one position with its transactions."""
     return PositionResponse(
         today=today,
         currency=settings.market.currency,
         benchmark=settings.universe.benchmark,
-        position=_position(entry, settings),
+        position=_position(entry, alerts, settings),
         movements=[_movement(own) for own in entry.position.movements],
         notes=texts.portfolio_notes(settings),
     )
@@ -178,7 +187,7 @@ def split_response(split: Split) -> SplitOut:
     )
 
 
-def _position(entry: PositionView, settings: Settings) -> PositionOut:
+def _position(entry: PositionView, alerts: PositionAlerts, settings: Settings) -> PositionOut:
     position, index = entry.position, entry.figures.index
     return PositionOut(
         id=position.id,
@@ -207,6 +216,10 @@ def _position(entry: PositionView, settings: Settings) -> PositionOut:
         purchases=[_purchase(own, settings) for own in entry.purchases],
         ratings_now=_ratings_now(entry.ratings_now, settings),
         splits=[split_response(split) for split in position.splits],
+        alerts=[
+            short_alert(alert, settings)
+            for alert in alerts.get((position.ticker, position.opened_on), ())
+        ],
         notices=list(entry.notices),
     )
 
