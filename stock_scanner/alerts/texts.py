@@ -9,7 +9,7 @@ from datetime import date
 
 from stock_scanner.about import DISCLAIMER
 from stock_scanner.alerts.alert import AlertEnd, EndReason, Facts, LoggedAlert
-from stock_scanner.alerts.definitions import TRIGGERS, AlertLevel, FactId, TriggerId
+from stock_scanner.alerts.definitions import ACTION_NAMES, TRIGGERS, AlertLevel, FactId, TriggerId
 from stock_scanner.config import Settings
 from stock_scanner.numeric import rounded
 from stock_scanner.plans.rule_texts import money, percent
@@ -183,6 +183,15 @@ def duration_text(trigger: TriggerId, settings: Settings) -> str:
     if entry.occurrence == "event":
         return f"Current for {settings.alerts.event_sessions} sessions after its day."
     return "Current as long as it holds."
+
+
+def suggestion_text(trigger: TriggerId) -> str:
+    """Return the suggested action in one line; its name stands before a sentence without it."""
+    entry = TRIGGERS[trigger]
+    name = ACTION_NAMES[entry.action]
+    if name in entry.action_text:
+        return entry.action_text
+    return f"{name}. {entry.action_text}"
 
 
 # The sentence of an alert

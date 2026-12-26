@@ -13,7 +13,7 @@ import pandas as pd
 from stock_scanner.alerts import texts as alert_texts
 from stock_scanner.alerts.after import After, AfterFigures
 from stock_scanner.alerts.alert import LoggedAlert
-from stock_scanner.alerts.definitions import ACTION_NAMES, LEVELS, TRIGGERS
+from stock_scanner.alerts.definitions import LEVELS, TRIGGERS
 from stock_scanner.alerts.evaluate import AlertReport, check_after_change, check_alerts
 from stock_scanner.alerts.notify import make_notifier
 from stock_scanner.alerts.view import (
@@ -2604,7 +2604,6 @@ def _alerts_show(settings: Settings, options: argparse.Namespace) -> int:
 
 def _print_alert(entry: ShownAlert, settings: Settings) -> None:
     alert = entry.alert
-    trigger = TRIGGERS[alert.trigger]
     seen = "" if alert.seen_at is None else " (seen)"
     print(
         f"  {alert.id}: {_alert_subject(alert)}, "
@@ -2613,10 +2612,7 @@ def _print_alert(entry: ShownAlert, settings: Settings) -> None:
     print(f"    {entry.sentence}")
     if entry.past is not None:
         print(f"    {entry.past}")
-    print(
-        f"    {alert_texts.ACTION_TITLE}: {ACTION_NAMES[trigger.action].lower()}. "
-        f"{trigger.action_text}"
-    )
+    print(f"    {alert_texts.ACTION_TITLE}: {alert_texts.suggestion_text(alert.trigger)}")
 
 
 def _alert_subject(alert: LoggedAlert) -> str:
@@ -2692,7 +2688,7 @@ def _alerts_rules(settings: Settings, options: argparse.Namespace) -> int:
                 print(f"  {alert_texts.trigger_name(trigger, settings)}")
                 print(f"    {alert_texts.rule_text(trigger, settings)}")
                 print(f"    {alert_texts.duration_text(trigger, settings)}")
-                print(f"    {ACTION_NAMES[entry.action]}. {entry.action_text}")
+                print(f"    {alert_texts.suggestion_text(trigger)}")
         print()
     _print_alert_notes(alert_texts.alert_notes(None))
     return 0

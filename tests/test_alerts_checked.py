@@ -609,7 +609,7 @@ def test_the_commands(command: Callable[..., tuple[int, str]], watch: Watch) -> 
     code, out = command("alerts", "show")
     assert code == 0
     assert "The stop-loss of the short-term plan, 98.50, was reached on 2024-06-11" in out
-    assert "Suggested: consider selling. Consider selling: by the rules of the plan" in out
+    assert "Suggested: Consider selling: by the rules of the plan" in out
     assert texts.ACTION_NOTE in out
     assert texts.scan_note(TUESDAY) in out
     _, out = command("portfolio", "show")
