@@ -318,6 +318,15 @@ class ChartRangeInfo(BaseModel):
     name: str
 
 
+class HeldInfo(BaseModel):
+    """The marks of held stocks: of all, and of those that are rated only for that reason."""
+
+    held: FlagInfo
+    outside_list: FlagInfo
+    fails_filters: FlagInfo
+    no_rank: str
+
+
 class MetaResponse(BaseModel):
     """Names and descriptions for everything the other endpoints refer to by id."""
 
@@ -334,6 +343,7 @@ class MetaResponse(BaseModel):
     company_figures: list[CompanyFigureInfo]
     figure_scopes: list[NamedItem]
     earnings_flag: FlagInfo
+    held: HeldInfo
     invalidation: InvalidationInfo
     company: str
     explanation: ExplanationInfo
@@ -510,7 +520,8 @@ class ComponentScoreOut(BaseModel):
 class RatingOut(BaseModel):
     """The rating of a stock for one strategy.
 
-    `rank` is 1 for the highest rating of the scan, and equal ratings share the better rank.
+    `rank` is 1 for the highest rating of the scan, and equal ratings share the better rank. It is
+    null for a stock without a rank (`UnrankedOut`), whose `position` is behind the ranked ones.
     `position` is the place in the list ordered by this rating, which no two stocks share: it also
     decides between equal ratings. `signs` is the part from the price signals on its own,
     `signs_only` tells that company quality should be in the rating but is missing. The changes are
@@ -518,7 +529,7 @@ class RatingOut(BaseModel):
     points and `quality_points` add up to `rating`.
     """
 
-    rank: int
+    rank: int | None
     position: int
     rating: float
     color: str
@@ -632,14 +643,24 @@ class RatingsOut(BaseModel):
 class BestStrategyOut(BaseModel):
     """The strategy that fits a stock best, with its rating; both and `color` null if none does.
 
-    `rank` and `position` are those in the order by the best strategy, which every stock has.
+    `rank` and `position` are those in the order by the best strategy, as in `RatingOut`.
     """
 
     strategy: Strategy | None
     rating: float | None
     color: str | None
-    rank: int
+    rank: int | None
     position: int
+
+
+class UnrankedOut(BaseModel):
+    """Why a rated stock has no rank: it is rated only because the user holds it.
+
+    `failed_filters` are ids of `exclusion_reasons`.
+    """
+
+    outside_list: bool
+    failed_filters: list[str]
 
 
 class ScanRowOut(BaseModel):
@@ -651,7 +672,8 @@ class ScanRowOut(BaseModel):
     else null. `warnings` are the active warning signs, which change no rating; null in a scan from
     before there were any.
     `invalidation` is null without a support below the close, `explanation` if none was ever
-    asked for.
+    asked for. `held_since` is the date since when the user holds the stock now, whenever the scan
+    was made; null if the user does not. `unranked` is null for a ranked stock.
     """
 
     ticker: str
@@ -670,20 +692,26 @@ class ScanRowOut(BaseModel):
     earnings: EarningsOut | None
     invalidation: InvalidationLevelOut | None
     explanation: ExplanationSummaryOut | None
+    held_since: date | None
+    unranked: UnrankedOut | None
 
 
 class ExcludedStockOut(BaseModel):
-    """A stock without a rating, and the ids of the reasons."""
+    """A stock without a rating, and the ids of the reasons. `held_since` as in `ScanRowOut`."""
 
     ticker: str
     name: str
     sector: str
     close: float | None
     reasons: list[str]
+    outside_list: bool
+    held_since: date | None
 
 
 class ScanResponse(BaseModel):
-    """A stored scan. `rows` are in the default order.
+    """A stored scan. `rows` are in the default order, the stocks without a rank at the end.
+
+    `counts` are those of the scanned list, whatever the user holds.
 
     `market_regime` is the backtest's regime that the scan date belongs to; null if the
     market conditions are unknown. `signs_only` tells that the ratings of all stocks lack company

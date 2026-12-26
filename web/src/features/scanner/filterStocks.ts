@@ -12,8 +12,8 @@ export function hasExplanation(row: ScanRow): boolean {
   return row.explanation?.state === "written"
 }
 
-/** The rank of a stock in one of the orders. */
-export function rankBy(row: ScanRow, order: ListOrder): number {
+/** The rank of a stock in one of the orders; null for a held stock without a rank. */
+export function rankBy(row: ScanRow, order: ListOrder): number | null {
   return order === "best" ? row.best.rank : row.ratings[order].rank
 }
 

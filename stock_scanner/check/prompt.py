@@ -15,7 +15,7 @@ from stock_scanner.explain.prompt import (
 )
 
 # Stored with every check. Change it with every change of the text below, or of a shared section.
-CHECK_PROMPT_VERSION = "2"
+CHECK_PROMPT_VERSION = "3"
 
 
 def check_prompt(settings: Settings) -> str:

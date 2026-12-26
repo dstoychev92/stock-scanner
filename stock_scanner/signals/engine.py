@@ -205,6 +205,8 @@ def compute_universe_signals(
     settings: Settings,
     details_until: date | None = None,
     peers: pd.DataFrame | None = None,
+    *,
+    ignore_filters: bool = False,
 ) -> UniverseSignals:
     """Compute all signals and warning signs of all tickers on all dates.
 
@@ -217,6 +219,8 @@ def compute_universe_signals(
             other results always cover all dates.
         peers: Returns of further stocks that only take part in the ranking, as
             `eligible_returns` gives them.
+        ignore_filters: Count every day with a bar as eligible, whatever the universe filters say.
+            Only for a stock that is rated on its own: it must not be among others here.
     """
     tickers = list(bars_by_ticker)
     dates = _all_dates(bars_by_ticker)
@@ -243,7 +247,9 @@ def compute_universe_signals(
             values[rows, column] = signals.active[signal].to_numpy()
         for sign, values in warnings.items():
             values[rows, column] = signals.warnings[sign].to_numpy()
-        eligible[rows, column] = is_eligible(bars, settings.universe.filters).to_numpy()
+        eligible[rows, column] = (
+            True if ignore_filters else is_eligible(bars, settings.universe.filters).to_numpy()
+        )
         returns[rows, column] = indicators.return_over(
             bars["close"], strength.rank_sessions
         ).to_numpy()

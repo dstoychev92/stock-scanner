@@ -791,7 +791,7 @@ export interface components {
          * BestStrategyOut
          * @description The strategy that fits a stock best, with its rating; both and `color` null if none does.
          *
-         *     `rank` and `position` are those in the order by the best strategy, which every stock has.
+         *     `rank` and `position` are those in the order by the best strategy, as in `RatingOut`.
          */
         BestStrategyOut: {
             strategy: components["schemas"]["Strategy"] | null;
@@ -800,7 +800,7 @@ export interface components {
             /** Color */
             color: string | null;
             /** Rank */
-            rank: number;
+            rank: number | null;
             /** Position */
             position: number;
         };
@@ -1643,7 +1643,7 @@ export interface components {
         };
         /**
          * ExcludedStockOut
-         * @description A stock without a rating, and the ids of the reasons.
+         * @description A stock without a rating, and the ids of the reasons. `held_since` as in `ScanRowOut`.
          */
         ExcludedStockOut: {
             /** Ticker */
@@ -1656,6 +1656,10 @@ export interface components {
             close: number | null;
             /** Reasons */
             reasons: string[];
+            /** Outside List */
+            outside_list: boolean;
+            /** Held Since */
+            held_since: string | null;
         };
         /**
          * ExitReason
@@ -1980,6 +1984,17 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * HeldInfo
+         * @description The marks of held stocks: of all, and of those that are rated only for that reason.
+         */
+        HeldInfo: {
+            held: components["schemas"]["FlagInfo"];
+            outside_list: components["schemas"]["FlagInfo"];
+            fails_filters: components["schemas"]["FlagInfo"];
+            /** No Rank */
+            no_rank: string;
         };
         /**
          * HistoryEntryOut
@@ -2369,6 +2384,7 @@ export interface components {
             /** Figure Scopes */
             figure_scopes: components["schemas"]["NamedItem"][];
             earnings_flag: components["schemas"]["FlagInfo"];
+            held: components["schemas"]["HeldInfo"];
             invalidation: components["schemas"]["InvalidationInfo"];
             /** Company */
             company: string;
@@ -3138,7 +3154,8 @@ export interface components {
          * RatingOut
          * @description The rating of a stock for one strategy.
          *
-         *     `rank` is 1 for the highest rating of the scan, and equal ratings share the better rank.
+         *     `rank` is 1 for the highest rating of the scan, and equal ratings share the better rank. It is
+         *     null for a stock without a rank (`UnrankedOut`), whose `position` is behind the ranked ones.
          *     `position` is the place in the list ordered by this rating, which no two stocks share: it also
          *     decides between equal ratings. `signs` is the part from the price signals on its own,
          *     `signs_only` tells that company quality should be in the rating but is missing. The changes are
@@ -3147,7 +3164,7 @@ export interface components {
          */
         RatingOut: {
             /** Rank */
-            rank: number;
+            rank: number | null;
             /** Position */
             position: number;
             /** Rating */
@@ -3322,7 +3339,9 @@ export interface components {
         };
         /**
          * ScanResponse
-         * @description A stored scan. `rows` are in the default order.
+         * @description A stored scan. `rows` are in the default order, the stocks without a rank at the end.
+         *
+         *     `counts` are those of the scanned list, whatever the user holds.
          *
          *     `market_regime` is the backtest's regime that the scan date belongs to; null if the
          *     market conditions are unknown. `signs_only` tells that the ratings of all stocks lack company
@@ -3368,7 +3387,8 @@ export interface components {
          *     else null. `warnings` are the active warning signs, which change no rating; null in a scan from
          *     before there were any.
          *     `invalidation` is null without a support below the close, `explanation` if none was ever
-         *     asked for.
+         *     asked for. `held_since` is the date since when the user holds the stock now, whenever the scan
+         *     was made; null if the user does not. `unranked` is null for a ranked stock.
          */
         ScanRowOut: {
             /** Ticker */
@@ -3401,6 +3421,9 @@ export interface components {
             earnings: components["schemas"]["EarningsOut"] | null;
             invalidation: components["schemas"]["InvalidationLevelOut"] | null;
             explanation: components["schemas"]["ExplanationSummaryOut"] | null;
+            /** Held Since */
+            held_since: string | null;
+            unranked: components["schemas"]["UnrankedOut"] | null;
         };
         /**
          * ScanRunOut
@@ -4072,6 +4095,18 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /**
+         * UnrankedOut
+         * @description Why a rated stock has no rank: it is rated only because the user holds it.
+         *
+         *     `failed_filters` are ids of `exclusion_reasons`.
+         */
+        UnrankedOut: {
+            /** Outside List */
+            outside_list: boolean;
+            /** Failed Filters */
+            failed_filters: string[];
         };
         /** ValidationError */
         ValidationError: {

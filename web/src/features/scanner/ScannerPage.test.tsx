@@ -15,7 +15,7 @@ import {
 } from "@/test/fakeApi"
 import { BACKTEST } from "@/test/fakeBacktest"
 import { stockEndpoints } from "@/test/fakeExplanations"
-import { LONG_TERM_STOCK, STOCKS } from "@/test/fakeStocks"
+import { EXCLUDED, LONG_TERM_STOCK, STOCKS } from "@/test/fakeStocks"
 
 // The chart has its own tests.
 vi.mock("./chart/PriceChart", () => ({ PriceChart: () => <p>the chart</p> }))
@@ -112,6 +112,76 @@ const expectAddress = (expected: string) =>
       normalizeWhitespace: false,
     })
   })
+
+/** DDD without a rank, on the last place of every order. */
+function unranked(outside_list: boolean, failed_filters: string[]): Scan {
+  const place = { rank: null, position: 5 }
+  const { short_term, medium_term, long_term } = LONG_TERM_STOCK.ratings
+  const held = {
+    ...LONG_TERM_STOCK,
+    best: { ...LONG_TERM_STOCK.best, ...place },
+    ratings: {
+      short_term: { ...short_term, ...place },
+      medium_term: { ...medium_term, ...place },
+      long_term: { ...long_term, ...place },
+    },
+    unranked: { outside_list, failed_filters },
+  }
+  return { ...STOCKS, rows: [held, ...STOCKS.rows] }
+}
+
+describe("held stocks without a rank", () => {
+  const marks = () =>
+    within(table()).queryAllByRole("button", {
+      name: /^(NOT IN LIST|FILTERED)/,
+    })
+  const last = () => rows().at(-1)
+
+  it("come after the ranked ones, whatever their rating", async () => {
+    await open("", unranked(true, []))
+    expect(ranks()).toEqual(["1", "2", "3", "4", "–"])
+    expect(last()).toHaveTextContent("DDD")
+    const [mark, ...others] = marks()
+    expect(others).toEqual([])
+    expect(last()).toContainElement(mark ?? null)
+    expect(mark).toHaveAccessibleName("NOT IN LIST: Not in the scanned list")
+  })
+
+  it("tell which filters they fail, on hover", async () => {
+    await open("", unranked(false, ["price"]))
+    const [mark, ...others] = marks()
+    if (!mark) throw new Error("no mark")
+    expect(others).toEqual([])
+    expect(mark).toHaveTextContent("FILTERED")
+    await user.hover(mark)
+    const hint = await screen.findByRole("tooltip")
+    const reason = META.exclusion_reasons.find(({ id }) => id === "price")?.name
+    expect(hint).toHaveTextContent(`Fails the filters: ${reason ?? "?"}`)
+    expect(hint).toHaveTextContent(META.held.fails_filters.description)
+  })
+
+  it("can have both marks", async () => {
+    await open("", unranked(true, ["price"]))
+    expect(marks()).toHaveLength(2)
+  })
+
+  it("ranked stocks have none", async () => {
+    await open()
+    expect(marks()).toEqual([])
+  })
+
+  it("are marked among the excluded ones without a price", async () => {
+    const excluded = EXCLUDED.map((stock) => ({
+      ...stock,
+      outside_list: stock.ticker === "YYY",
+    }))
+    await open("?view=excluded", { ...STOCKS, excluded })
+    const list = await screen.findByRole("grid", { name: "Excluded stocks" })
+    expect(
+      within(list).getAllByRole("button", { name: /^NOT IN LIST/ })
+    ).toHaveLength(1)
+  })
+})
 
 describe("the table", () => {
   it("shows the stocks in rank order", async () => {

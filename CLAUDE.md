@@ -95,7 +95,7 @@ uv run pytest                   # tests, no network needed
 uv run ruff format .            # format
 uv run ruff check .             # lint
 
-uv run python -m stock_scanner.cli prices update      # download missing sessions
+uv run python -m stock_scanner.cli prices update      # download missing sessions, also of the stocks you hold
     --preset NAME               # another preset than the configured one
     --limit N                   # only the first N stocks of the preset
     --tickers "AAPL,BRK.B,^VIX" # exactly these, without the reference tickers
@@ -105,12 +105,12 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals, warning signs and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
-uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log, company profiles
+uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log, company profiles; rates, explains and logs the stocks you hold in any case
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
     --no-company                # download no company figures, profiles, earnings dates or news
     --no-explain                # write no explanations
-uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table; warning signs behind a line after the signals
+uv run python -m stock_scanner.cli scan show          # the latest stored scan as a table; warning signs behind a line after the signals; held stocks are marked, those without a rank come last
     --top N                     # number of stocks
     --sort best                 # by the best strategy (the default), or short_term, medium_term, long_term
     --date YYYY-MM-DD           # the newest scan of that date
@@ -134,7 +134,7 @@ uv run python -m stock_scanner.cli plan show          # how to act by the rules 
 uv run python -m stock_scanner.cli plan test          # how the plans did on past prices, per year too
     --strategy NAME             # only short_term, medium_term or long_term
 
-uv run python -m stock_scanner.cli company update     # download missing and old company figures and profiles
+uv run python -m stock_scanner.cli company update     # download missing and old company figures and profiles, also of the stocks you hold
     --preset NAME               # another preset than the configured one
     --limit N                   # only the first N stocks of the preset
     --tickers "AAPL,BRK.B"      # exactly these
@@ -142,7 +142,7 @@ uv run python -m stock_scanner.cli company status     # how complete and how old
     --preset NAME               # another preset than the configured one
 uv run python -m stock_scanner.cli company show       # what the company does, quality rating, next earnings, news
     --tickers "AAPL,JPM"        # required; uses only what is stored
-uv run python -m stock_scanner.cli company enrich     # earnings dates and news
+uv run python -m stock_scanner.cli company enrich     # earnings dates and news of the top stocks and those you hold
     --tickers "AAPL,JPM"        # instead of the top stocks of the latest scan
 
 uv run python -m stock_scanner.cli explain run        # write the missing explanations of the latest scan; needs no prices
@@ -273,7 +273,10 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   profiles share. Decides which figures are old, downloads and
   stores them; when a run gives up.
 - `stock_scanner/company/enrich.py`: the top stocks of every strategy without duplicates,
-  and their earnings dates and news.
+  and their earnings dates and news. `stocks_to_enrich` and `stocks_to_explain` put the held stocks
+  before them; every place that chooses stocks for a run uses these.
+- `stock_scanner/company/identity.py`: name and sector of any stock, also outside the list, and the
+  sector its quality is ranked in.
 - `stock_scanner/company/profile_provider.py`: the interface of the source of company profiles
   (description, sector, industry, country, employees, market value, website).
 - `stock_scanner/company/yahoo_profile.py`: Yahoo adapter for profiles.
@@ -283,7 +286,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   the facts about a company. Code, no AI model. The sector is that of the member lists, which
   the ratings use; only a stock in no list has that of the profile.
 - `stock_scanner/company/overview.py`: quality ratings and coverage of a preset from
-  what is stored; the quality of a scan on its two dates (`scan_quality`).
+  what is stored; the quality of a scan on its two dates (`scan_quality`), and that of stocks
+  outside the preset, each ranked on its own so that it changes no other.
 - `stock_scanner/company/earnings.py`: the next report of each stock in sessions, and
   the flag `EARN`.
 - `stock_scanner/company/texts.py`: the notices about missing figures and profiles and failed
@@ -307,12 +311,17 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   stops at the cost limit, `report.py`, `texts.py`.
 - `stock_scanner/analysis.py`: loads a preset once and computes signals, group
   scores, the signs part of the strategy ratings and market conditions for every date; finds the scan
-  date. The scan and the backtest both read its result and recompute nothing.
+  date. The scan and the backtest both read its result and recompute nothing. `analyse_stock` is the
+  same for a single stock, with the preset (`Peers`) as a reference that it does not alter.
 - `stock_scanner/scan.py`: `run_scan` takes the signs of an analysed preset on the scan
   date, `rate_scan` combines them with company quality and can be repeated without prices; the
   exclusion reasons; the best strategy, the order and the ranks in each of the four orders. `sort_rows` is
   the only rule for the order of stocks, also between equal ratings. Downloads and
   stores nothing.
+- `stock_scanner/unranked.py`: rates the held stocks that a scan does not rank: outside the list, or
+  failing the filters. They are in `ScanResult.unranked`, never in `rows`, so no rank, count,
+  statistic or model sees them; use `rated` only where both are meant. Nothing about the other
+  stocks may depend on what the user holds (`tests/test_held_in_run.py`).
 - `stock_scanner/backtest/`: what happened after past signals. `outcomes.py`
   forward returns and largest drops, `subjects.py` what is reported on and which
   stock-days belong to it (also those of one stock today), `regimes.py` which
@@ -400,8 +409,9 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/storage/explanation_store.py`: explanations and failed tries with their cost, in
   the same file and with the same migration list. Append-only.
 - `stock_scanner/history/`: the history log. `entry.py` the snapshot of one assessed
-  stock, `record.py` who gets an entry on a run (top stocks, and tracked ones for
-  `track_sessions` sessions) and what is in it, `outcomes.py` the rules of the return
+  stock, `record.py` who gets an entry on a run (top stocks, tracked ones for
+  `track_sessions` sessions, and held ones; `held_only` if that is the only reason, and then its
+  chance of gain is not scored) and what is in it, `outcomes.py` the rules of the return
   after a scan date, `fill.py` stores those that the cached prices decide, `recall.py`
   the earlier entries that an explanation is given (never of the same scan date, no
   outcome decided later), `timeline.py` what was logged about one stock and what followed
@@ -435,7 +445,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   a new `SNAPSHOT_VERSION`), `plan_status.py` what became of the plan and the invalidation level
   since, by the functions of `plans/`, `record.py` records, changes and deletes, stores decisions
   about splits, and refuses what would sell more than was held on any date, `view.py` reads
-  everything for the screens, `export.py` the CSV files, `texts.py`.
+  everything for the screens, `export.py` the CSV files, `texts.py`. `held.py` is all that the run,
+  the AI step and the scan screens get: which stocks are held and since when.
 - `stock_scanner/storage/portfolio_store.py`: transactions, the snapshots of purchases and the
   decisions about splits, in a file of its own, `data/portfolio.sqlite`, with its own migration
   list. Unlike the logs it can be changed: the user corrects typing errors. Numbers are stored as
@@ -489,7 +500,7 @@ In `web/src/`:
   writes one, only its button "Write assessment" does, and the page stays. `isOfAnotherDay.ts` tells
   a text of a check that is newer than the scan. `ExplainedText.tsx` marks the other texts, which
   stand beside the data they are about. `NewsSourceLine.tsx` and `NewsLink.tsx` are the sources of a statement,
-  `ExplanationTag.tsx` the mark in the table. `HistorySection.tsx` is what was logged about
+  `ExplanationTag.tsx` the mark in the table, `UnrankedTags.tsx` those of a held stock without a rank. `HistorySection.tsx` is what was logged about
   the stock. `CompanySection.tsx`, `ExplanationParts.tsx`, `InvalidationLevel.tsx` and
   `NewsItemLines.tsx` are shared with the page of a check, `ScannerLink.tsx`, the link to the row of a
   stock, with that page and the one of a position.

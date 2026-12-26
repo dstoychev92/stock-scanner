@@ -80,9 +80,14 @@ class HistoryStore:
         return [_to_entry(row) for row in rows]
 
     def chance_entries(self, track: Track) -> list[LogEntry]:
-        """Return all entries of a track that have a chance of gain, in the order of the log."""
+        """Return all entries of a track that have a chance of gain, in the order of the log.
+
+        Without those that are there only because the user held the stock: what the user holds must
+        not change how the model of the chance is judged.
+        """
         rows = self._connection.execute(
-            "SELECT * FROM history_log WHERE track = ? AND chance_model_id IS NOT NULL ORDER BY id",
+            "SELECT * FROM history_log WHERE track = ? AND chance_model_id IS NOT NULL"
+            " AND NOT held_only ORDER BY id",
             (track,),
         )
         return [_to_entry(row) for row in rows]
@@ -163,6 +168,8 @@ def _entry_columns(entry: LogEntry) -> dict[str, object]:
         "track": entry.track,
         "scan_run_id": entry.run_id,
         "top_group": entry.top_group,
+        "held": entry.held,
+        "held_only": entry.held_only,
         "name": entry.name,
         "sector": entry.sector,
         "close": entry.close,
@@ -253,6 +260,8 @@ def _to_entry(row: Row) -> LogEntry:
         check=None if row["check_parts"] is None else _to_check(row),
         chance=None if row["chance_model_id"] is None else _to_chance(row),
         warnings=None if row["warnings"] is None else tuple(json.loads(row["warnings"])),
+        held=bool(row["held"]),
+        held_only=bool(row["held_only"]),
         id=row["id"],
     )
 

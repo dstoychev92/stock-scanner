@@ -44,7 +44,6 @@ UNRATED_TEXT = (
     "written."
 )
 NO_NEWS_TEXT = "There is no stored news from this time."
-UNKNOWN_SECTOR = "Unknown"
 
 NO_TICKER_TEXT = "Give the ticker of a stock."
 NO_SCAN_TEXT = (

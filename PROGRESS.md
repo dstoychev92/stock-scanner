@@ -18,14 +18,13 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
 | 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26), waiting for the user's approval |
 | 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | Done on 2026-12-26 (pull request 27), waiting for the user's approval |
-| 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | In progress (started 2026-12-26): the engine first, then held stocks in the daily run, then the screens |
+| 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | Done on 2026-12-26 (pull requests 28 to 30), waiting for the user's approval |
 | 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 9 in three pull requests: 9a the engine (records, positions,
-splits, index comparison, export, API), 9b-run held stocks in the daily run,
-9c the screens. Then the user's approval, then the alerts stage (called 9b in
-the stage list of the user's request). The three open points of stage 8c are
-still unanswered. Ideas of the user for later are under "Ideas for later".
+Next step: the user's approval of stage 9, then the alerts stage (called 9b in
+the stage list of the user's request): ask about triggers, thresholds and
+notifications first. The three open points of stage 8c are still unanswered.
+Ideas of the user for later are under "Ideas for later".
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -524,6 +523,38 @@ Stage 9c, the portfolio screens (pull request 29, 2026-12-26):
 - Seen in tests only: broken histories, a missing price, the empty, loading and
   error states, several purchases of one stock, an outlook in a snapshot, the
   CSV downloads. At 1280 px some plan states wrap to a third line.
+
+Stage 9b-run, held stocks in the daily run (pull request 30, 2026-12-26):
+
+- `portfolio/held.py` gives the pipeline the ticker and the date of the first
+  purchase of every open position and nothing else. A broken history or an
+  unreadable portfolio becomes a notice and never stops a run.
+- A held stock of the list always gets news, an explanation and a log entry
+  (reasons "held", "top stock, held", "tracked, held"). A held stock that fails
+  the filters or is outside the list is rated by `unranked.py` and stored in
+  `ScanResult.unranked`, never in `rows`: no rank, and invisible to the ranks,
+  the backtest, the plan test, the chance fit and market conditions. Database
+  version 16 (`scan_results.outside_list`, `history_log.held`, `held_only`).
+- The AI input gains only `held_since`. `PROMPT_VERSION` 4,
+  `CHECK_PROMPT_VERSION` 3, so every text is written once more. The model gets
+  the invalidation level and no warning signs (the lead's brief had it the wrong
+  way round; the subagent followed the code).
+- Decisions: a log entry that exists only because the stock is held is left out
+  of the scoring of logged chances; outlooks of held stocks do count in the
+  track record; no chance of gain for a stock that fails the filters (the model
+  was fitted to stocks that pass them).
+- Verified by the subagent on a copy of the real data with three invented
+  positions (AESI, last of the list; AIN, fails the filters; ASML, outside the
+  list): backtest, plan test, chance evidence and all 1,310 list rows identical
+  with and without them. Run 89.7 s without a portfolio, 92.8 s with the three.
+  By the lead: 1,608 Python and 348 web tests; a run on the real data with the
+  empty portfolio (88 s, the scan table unchanged); the three rows, their marks
+  and the details of ASML in the browser, from the subagent's worktree.
+- Not verified: the downloads of prices, figures, news and a profile for a stock
+  outside the list (fakes only). Known limits: such a stock shows its ticker as
+  name and "Unknown" as sector until the run after its first profile download; a
+  check on demand does not rate a stock that fails the filters; rows without a
+  rank move with the others when the table is sorted by another column.
 
 Design decisions taken by the lead:
 

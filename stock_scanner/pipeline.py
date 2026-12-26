@@ -4,7 +4,7 @@ Used by the command line and by the web app's background job.
 """
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -12,7 +12,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple
 
-from stock_scanner.analysis import UniverseAnalysis, analyse_universe
+from stock_scanner.analysis import PriceAnalysis, UniverseAnalysis, analyse_universe
 from stock_scanner.api_keys import ApiKeyError, read_api_key
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.backtest.run import run_backtest
@@ -20,8 +20,9 @@ from stock_scanner.chance.fit import ChanceModel, fit_model, has_enough_history,
 from stock_scanner.chance.score import DayFeatures, StockChance, day_features, rate_chances
 from stock_scanner.chance.texts import chance_failed_text
 from stock_scanner.company.earnings import next_earnings
-from stock_scanner.company.enrich import enrich_stocks, select_top_stocks
+from stock_scanner.company.enrich import enrich_stocks, stocks_to_enrich, stocks_to_explain
 from stock_scanner.company.finnhub_provider import KEY_NAME, FinnhubProvider
+from stock_scanner.company.identity import stock_identity
 from stock_scanner.company.overview import figures_coverage, scan_quality
 from stock_scanner.company.profile_provider import CompanyProfileProvider
 from stock_scanner.company.profiles import profile_coverage, refresh_profiles
@@ -43,12 +44,13 @@ from stock_scanner.history.entry import Track
 from stock_scanner.history.fill import FillReport, awaited_outcomes, fill_outcomes
 from stock_scanner.history.outcomes import DueOutcome
 from stock_scanner.history.record import LogReport, log_scan
-from stock_scanner.history.texts import log_failed_text, outcomes_failed_text
+from stock_scanner.history.texts import exclusion_text, log_failed_text, outcomes_failed_text
 from stock_scanner.locks import PIPELINE_LOCK, file_lock
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.plans.backtest import PlanBacktest
 from stock_scanner.plans.run import run_plan_tests
 from stock_scanner.plans.texts import plan_tests_failed_text
+from stock_scanner.portfolio.held import HeldStocks, held_stocks
 from stock_scanner.prices.provider import PriceProvider
 from stock_scanner.prices.store import PriceStore
 from stock_scanner.prices.updater import ProgressCallback, UpdateReport, update_prices
@@ -69,8 +71,10 @@ from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.plan_store import PlanStore
 from stock_scanner.storage.profile_store import ProfileStore
 from stock_scanner.strategies import Strategy
+from stock_scanner.texts import PORTFOLIO_FAILED_TEXT, broken_records_text, held_not_rated_text
 from stock_scanner.track_record.chances import ChanceScoring, chance_scoring
 from stock_scanner.universe import UNIVERSE_DIR, preset_members, unique_tickers
+from stock_scanner.unranked import OutsideStock, add_unranked
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +203,9 @@ def run_pipeline(
     refused that long, because it reads what the run changes. It can go on beside the download of
     the profiles, which changes nothing else.
 
+    The stocks that the user holds are part of every run: rated, explained and logged, also outside
+    the preset. They change nothing about the other stocks and enter no statistic (`unranked.py`).
+
     The databases are opened and closed here, so this can run in any thread.
 
     Args:
@@ -243,6 +250,9 @@ class _PipelineRun:
         self._notices: list[str] = []
         self._sectors: dict[str, str] = {}
         self._changes_from: date | None = None
+        self._held = HeldStocks()
+        # The sectors of the held stocks outside the preset, in which their quality is ranked.
+        self._outside: dict[str, str] = {}
 
     def run(
         self,
@@ -251,13 +261,14 @@ class _PipelineRun:
         explain: ModelFactory | None,
     ) -> PipelineResult:
         """Do everything but the download of the company profiles."""
+        self._held = self._held_stocks()
         update = None if prices is None else self._update_prices(prices)
         self._observer.phase_started(JobPhase.SCANNING)
         analysis = _analyse(self._settings, self._preset, self._directory)
         self._sectors = analysis.members["sector"].to_dict()
         self._changes_from = change_date(analysis, self._settings)
-        scan = run_scan(analysis, self._settings)
-        chance = _Chance(analysis, self._settings, self._now())
+        scan, others = self._add_held(run_scan(analysis, self._settings), analysis)
+        chance = _Chance(analysis, others, self._settings, self._now())
         if chance.model is not None:
             scan = with_chances(scan, chance.of_stocks(chance.model))
         scan = self._rate(scan)
@@ -276,7 +287,7 @@ class _PipelineRun:
         if chance.is_due and (model := self._fit_chance(analysis)) is not None:
             scan, run_id = self._store(with_chances(scan, chance.of_stocks(model)))
         # Nothing below needs the prices, and they take more than a gigabyte.
-        del analysis, chance
+        del analysis, chance, others
 
         if source is not None and self._refresh_figures(source):
             self._observer.phase_started(JobPhase.RATING_AGAIN)
@@ -300,7 +311,7 @@ class _PipelineRun:
     def refresh_profiles(self, factory: ProfileProviderFactory) -> list[str]:
         """Download the company profiles that are due, after `run`; return the new notices."""
         settings = self._settings
-        members = list(self._sectors)
+        members = [*self._sectors, *self._outside]
         try:
             with closing(ProfileStore(settings.storage.app_db)) as store:
                 if profile_coverage(store, members, settings, self._now()).due == 0:
@@ -327,16 +338,63 @@ class _PipelineRun:
         members = preset_tickers(self._settings, self._preset, directory=self._directory)
         # A logged stock can have left the preset, and its outcomes still need prices.
         waiting = [entry.ticker for entry in awaited_history(self._settings)]
-        tickers = unique_tickers([*members, *waiting])
+        tickers = unique_tickers([*members, *self._held.since, *waiting])
         update = update_price_cache(self._settings, provider, tickers, self._observer.progress)
         self._observer.prices_updated(update)
         return update
+
+    def _held_stocks(self) -> HeldStocks:
+        """Return the stocks that the user holds; none if that cannot be found out."""
+        try:
+            held = held_stocks(self._settings)
+        except Exception as error:
+            # Only the kind of error: its text could quote what the user recorded.
+            logger.error("reading the portfolio failed: %s", type(error).__name__)
+            self._notice(PORTFOLIO_FAILED_TEXT)
+            return HeldStocks()
+        for ticker in held.broken:
+            self._notice(broken_records_text(ticker))
+        return held
+
+    def _add_held(
+        self, scan: ScanResult, analysis: UniverseAnalysis
+    ) -> tuple[ScanResult, Sequence[PriceAnalysis]]:
+        """Rate the held stocks that the scan does not rank.
+
+        Returns:
+            The scan with them, and the analyses of those that can have a chance of gain.
+        """
+        held = self._held.since
+        if not held:
+            return scan, ()
+        settings = self._settings
+        outside = []
+        with closing(PriceStore(settings.storage.price_db)) as prices:
+            for ticker in held:
+                if ticker in self._sectors:
+                    continue
+                identity = stock_identity(ticker, settings, scan.preset, self._directory)
+                self._outside[ticker] = identity.ranked_sector
+                outside.append(OutsideStock(ticker, identity, prices.load_bars(ticker)))
+        scan, analyses = add_unranked(scan, analysis, held, outside, settings)
+        for stock in scan.excluded:
+            if stock.ticker in held:
+                reasons = [exclusion_text(reason) for reason in stock.reasons]
+                self._notice(held_not_rated_text(stock.ticker, reasons))
+        return scan, analyses
 
     def _rate(self, scan: ScanResult) -> ScanResult:
         """Combine the signs of a scan with the company figures stored by now."""
         moment = self._now()
         with closing(CompanyStore(self._settings.storage.app_db)) as store:
-            quality = scan_quality(store, self._sectors, self._settings, moment, self._changes_from)
+            quality = scan_quality(
+                store,
+                self._sectors,
+                self._settings,
+                moment,
+                self._changes_from,
+                outside=self._outside,
+            )
         return rate_scan(scan, quality, self._settings.strategies, moment)
 
     def _store(self, scan: ScanResult) -> tuple[ScanResult, int]:
@@ -345,7 +403,7 @@ class _PipelineRun:
         with closing(CompanyStore(settings.storage.app_db)) as store:
             earnings = next_earnings(
                 store,
-                [row.ticker for row in scan.rows],
+                [row.ticker for row in scan.rated],
                 scan.scan_date,
                 settings.scan,
                 MarketCalendar(settings.market),
@@ -390,12 +448,12 @@ class _PipelineRun:
             return None
 
     def _enrich(self, scan: ScanResult, provider: CompanyDataProvider) -> bool:
-        """Download earnings dates and news of the top stocks; return whether to go on."""
+        """Download earnings dates and news of held and top stocks; return whether to go on."""
         self._observer.phase_started(JobPhase.ENRICHING)
         settings = self._settings.company
         with closing(CompanyStore(self._settings.storage.app_db)) as store:
             report = enrich_stocks(
-                select_top_stocks(scan, settings.enrich.top),
+                stocks_to_enrich(scan, settings.enrich.top, self._held.since),
                 provider,
                 store,
                 settings,
@@ -408,7 +466,7 @@ class _PipelineRun:
     def _refresh_figures(self, provider: CompanyDataProvider) -> bool:
         """Download the company figures that are due; return whether there are new ones."""
         settings = self._settings
-        members = list(self._sectors)
+        members = [*self._sectors, *self._outside]
         with closing(CompanyStore(settings.storage.app_db)) as store:
             if figures_coverage(store, members, settings, self._now()).due == 0:
                 return False
@@ -427,7 +485,7 @@ class _PipelineRun:
     def _explain(
         self, scan: ScanResult, backtest: BacktestResult, factory: ModelFactory
     ) -> ExplainReport | None:
-        """Write the explanations of the top stocks; None if they are off or have no key."""
+        """Write the explanations of held and top stocks; None if they are off or have no key."""
         try:
             model = factory(self._settings)
         except ApiKeyError as error:
@@ -436,13 +494,15 @@ class _PipelineRun:
         if model is None:
             return None
         self._observer.phase_started(JobPhase.EXPLAINING)
-        tickers = select_top_stocks(scan, self._settings.company.enrich.top)
+        held = self._held.since
+        tickers = stocks_to_explain(scan, self._settings.company.enrich.top, held)
         report = explain_scan(
             self._settings,
             tickers,
             scan,
             backtest,
             model,
+            held=held,
             now=self._now,
             on_progress=self._observer.progress,
         )
@@ -467,7 +527,9 @@ class _PipelineRun:
         """Add the results of this run to the history log."""
         self._observer.phase_started(JobPhase.RECORDING_HISTORY)
         try:
-            return record_history(self._settings, scan, run_id, now=self._now)
+            return record_history(
+                self._settings, scan, run_id, held=self._held.since, now=self._now
+            )
         except Exception as error:
             logger.exception("Writing the history log failed")
             self._notice(log_failed_text(_reason(error)))
@@ -482,7 +544,21 @@ class _PipelineRun:
 class _Chance:
     """What a run needs for the chance of gain: the stored model, and the stocks of the day."""
 
-    def __init__(self, analysis: UniverseAnalysis, settings: Settings, moment: datetime) -> None:
+    def __init__(
+        self,
+        analysis: UniverseAnalysis,
+        others: Sequence[PriceAnalysis],
+        settings: Settings,
+        moment: datetime,
+    ) -> None:
+        """Read the stored model and prepare the stocks.
+
+        Args:
+            analysis: The analysis of the preset.
+            others: Those of the stocks outside it. The model is applied to them, never fitted.
+            settings: Application settings.
+            moment: When the run is.
+        """
         with closing(ChanceStore(settings.storage.app_db)) as store:
             newest = store.newest(analysis.preset)
         self._settings = settings
@@ -491,14 +567,17 @@ class _Chance:
         self.is_due = is_due(newest, analysis.preset, settings, moment) and has_enough_history(
             analysis, settings
         )
-        self._features: DayFeatures | None = None
+        self._features: list[DayFeatures] = []
         if self.model is not None or self.is_due:
-            self._features = day_features(analysis, analysis.conditions["score"], settings)
+            market = analysis.conditions["score"]
+            self._features = [day_features(own, market, settings) for own in (analysis, *others)]
 
     def of_stocks(self, model: ChanceModel) -> Mapping[str, StockChance]:
         """Return the chance of gain of the stocks of the day by a model."""
-        assert self._features is not None
-        return rate_chances(self._features, model, self._settings.chance)
+        chances: dict[str, StockChance] = {}
+        for features in self._features:
+            chances.update(rate_chances(features, model, self._settings.chance))
+        return chances
 
 
 def _reason(error: Exception) -> str:
@@ -524,7 +603,12 @@ def fill_history(
 
 
 def record_history(
-    settings: Settings, scan: ScanResult, run_id: int, *, now: Clock = utc_now
+    settings: Settings,
+    scan: ScanResult,
+    run_id: int,
+    *,
+    held: Collection[str] = (),
+    now: Clock = utc_now,
 ) -> LogReport:
     """Add a stored scan to the history log; see `log_scan`."""
     path = settings.storage.app_db
@@ -534,7 +618,9 @@ def record_history(
         closing(CompanyStore(path)) as companies,
     ):
         calendar = MarketCalendar(settings.market)
-        return log_scan(scan, run_id, store, explanations, companies, settings, calendar, now=now)
+        return log_scan(
+            scan, run_id, store, explanations, companies, settings, calendar, held=held, now=now
+        )
 
 
 def explain_scan(
@@ -544,6 +630,7 @@ def explain_scan(
     backtest: BacktestResult,
     model: SelectedModel,
     *,
+    held: Mapping[str, date] | None = None,
     now: Clock = utc_now,
     on_progress: ProgressCallback | None = None,
 ) -> ExplainReport:
@@ -562,6 +649,7 @@ def explain_scan(
             companies,
             settings,
             history=history,
+            held=held,
             now=now,
             on_progress=on_progress,
         )

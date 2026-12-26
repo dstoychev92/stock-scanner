@@ -153,6 +153,8 @@ def stock_chance_response(
     chance: StockChance | None,
     model: ChanceModel | None,
     settings: Settings,
+    *,
+    passes_filters: bool,
 ) -> StockChanceResponse:
     """Return what the chance of a stock is made of, or why it has none.
 
@@ -162,10 +164,11 @@ def stock_chance_response(
         chance: Its chance in that scan.
         model: The model that the chance comes from; the newest one if there is no chance.
         settings: Application settings.
+        passes_filters: Whether the stock passes the universe filters in that scan.
     """
     if chance is None or model is None:
         preset = settings.universe.preset if model is None else model.preset
-        empty = no_chance_text(model, preset, settings)
+        empty = no_chance_text(model, preset, settings, passes_filters=passes_filters)
         return StockChanceResponse(
             ticker=ticker,
             scan_date=scan_date,

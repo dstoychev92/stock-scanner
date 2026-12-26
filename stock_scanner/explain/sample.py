@@ -77,7 +77,9 @@ def _default_rate(document: dict[str, Any]) -> dict[str, Any] | None:
 
 def _why_now(document: dict[str, Any]) -> str:
     names = [signal["name"] for signal in document["active_signals"]]
-    return f"Active signals: {', '.join(names)}." if names else "No signal is active."
+    text = f"Active signals: {', '.join(names)}." if names else "No signal is active."
+    since = document.get("held_since")
+    return text if since is None else f"{text} You have held this stock since {since}."
 
 
 def _company_quality(document: dict[str, Any]) -> str:

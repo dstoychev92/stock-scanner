@@ -1,8 +1,8 @@
 """Writes, checks and stores the explanations of some stocks of a scan."""
 
 import logging
-from collections.abc import Sequence
-from datetime import datetime
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.company.refresh import Clock, FailureCounter, ProgressCallback, utc_now
@@ -47,6 +47,7 @@ def explain_stocks(
     settings: Settings,
     *,
     history: HistoryStore | None = None,
+    held: Mapping[str, date] | None = None,
     now: Clock = utc_now,
     on_progress: ProgressCallback | None = None,
 ) -> ExplainReport:
@@ -66,11 +67,13 @@ def explain_stocks(
         companies: Holds the news.
         settings: Application settings.
         history: Holds the earlier entries about the stocks; None to give the model none.
+        held: Since when the user holds stocks, by ticker. The model is told that date, no more.
         now: Returns the current time.
         on_progress: Called after every ticker with the finished and total tickers.
     """
     wanted = list(dict.fromkeys(tickers))
-    rows = {row.ticker: row for row in scan.rows}
+    rows = {row.ticker: row for row in scan.rated}
+    since = held or {}
     writer = _Writer(model, settings, scan)
     cap = settings.explain.max_cost_per_day_usd
     counter = FailureCounter(settings.explain.max_consecutive_failures)
@@ -92,7 +95,9 @@ def explain_stocks(
                     history, ticker, scan.scan_date, settings.history.entries_for_explanation
                 )
             )
-            stock = build_input(scan, rows[ticker], backtest, news, settings, earlier)
+            stock = build_input(
+                scan, rows[ticker], backtest, news, settings, earlier, since.get(ticker)
+            )
             if store.reusable(writer.key(stock)) is not None:
                 reused.append(ticker)
             else:

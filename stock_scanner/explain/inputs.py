@@ -2,7 +2,8 @@
 
 The document holds only what the model may use, rounded as on the screens. The same scan,
 backtest and news always give the same text, so its fingerprint tells whether a stored
-explanation still fits. It has no place for anything about the user's holdings.
+explanation still fits. About the user's holdings it has one date at most: since when the stock is
+held. Nothing here is given more than that.
 """
 
 import hashlib
@@ -62,6 +63,9 @@ from stock_scanner.signals.engine import DetailKind, detail_descriptions
 from stock_scanner.strategies import STRATEGIES, Strategy, rating_name
 from stock_scanner.texts import EARNINGS_FLAG, invalidation_text
 
+# The part of the document that only a held stock has.
+HELD_SINCE = "held_since"
+
 # The decimals that the screens show.
 _PRICE = 2
 RATING_DECIMALS = 1
@@ -102,6 +106,7 @@ def build_input(
     news: Iterable[NewsItem],
     settings: Settings,
     history: Sequence[PastEntry] = (),
+    held_since: date | None = None,
 ) -> StockInput:
     """Build the document about one stock of a scan.
 
@@ -113,9 +118,10 @@ def build_input(
             news_days` before the scan date, the newest `[explain] max_news` are used.
         settings: Application settings.
         history: Earlier log entries of the stock, the newest first (`past_entries`).
+        held_since: Since when the user holds the stock; None if the user does not.
     """
     items = numbered_news(news, scan.scan_date, settings)
-    return compose_input(scan, row, backtest, items, settings, history)
+    return compose_input(scan, row, backtest, items, settings, history, held_since)
 
 
 def compose_input(
@@ -125,6 +131,7 @@ def compose_input(
     news: Mapping[str, NewsItem],
     settings: Settings,
     history: Sequence[PastEntry],
+    held_since: date | None,
     more: Mapping[str, Any] | None = None,
 ) -> StockInput:
     """Build the document from news items that are chosen already.
@@ -136,6 +143,8 @@ def compose_input(
         news: The news items by the id that they get in the document.
         settings: Application settings.
         history: Earlier log entries of the stock.
+        held_since: As for `build_input`. The document of a stock that is not held does not
+            mention it.
         more: Further parts of the document by name, of plain JSON values.
     """
     signs = {strategy: row.ratings[strategy].signs for strategy in Strategy}
@@ -174,6 +183,7 @@ def compose_input(
             "max": settings.explain.adjustment_max,
         },
         "history": [_past_entry(past) for past in history],
+        **({} if held_since is None else {HELD_SINCE: held_since.isoformat()}),
         **(more or {}),
     }
     text = json.dumps(

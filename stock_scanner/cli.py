@@ -2,7 +2,7 @@
 
 import argparse
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import closing
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -91,7 +91,12 @@ from stock_scanner.check.texts import (
     volume_name,
     volume_text,
 )
-from stock_scanner.company.enrich import EnrichReport, enrich_stocks, select_top_stocks
+from stock_scanner.company.enrich import (
+    EnrichReport,
+    enrich_stocks,
+    stocks_to_enrich,
+    stocks_to_explain,
+)
 from stock_scanner.company.figures import (
     FIGURES,
     PE_FIGURE,
@@ -183,6 +188,7 @@ from stock_scanner.portfolio.export import (
     positions_csv,
     transactions_csv,
 )
+from stock_scanner.portfolio.held import held_stocks
 from stock_scanner.portfolio.money import PER_SHARE_DECIMALS, plain_number, rounded_decimal
 from stock_scanner.portfolio.plan_status import level_sentence, plan_sentences
 from stock_scanner.portfolio.positions import Movement
@@ -212,6 +218,7 @@ from stock_scanner.scan import (
     ScanResult,
     ScanRow,
     StockRating,
+    Unranked,
     rating_ranks,
     sort_rows,
 )
@@ -240,9 +247,14 @@ from stock_scanner.strategies import (
 from stock_scanner.texts import (
     ALL_SIGNS_ONLY_TEXT,
     EARNINGS_FLAG,
+    FAILS_FILTERS_FLAG,
+    NO_RANK_TEXT,
     NO_STRATEGY_TEXT,
+    OUTSIDE_LIST_FLAG,
     QUALITY_NAME,
     SIGNS_ONLY_NAME,
+    held_not_rated_text,
+    held_text,
 )
 from stock_scanner.track_record.chances import ChanceScoring
 from stock_scanner.track_record.figures import ForecastFigures
@@ -550,6 +562,8 @@ def _prices_update(settings: Settings, options: argparse.Namespace) -> int:
         tickers = unique_tickers(options.tickers.split(","))
     else:
         tickers = preset_tickers(settings, options.preset, options.limit, UNIVERSE_DIR)
+        if options.limit is None:
+            tickers = unique_tickers([*tickers, *held_stocks(settings).since])
     return _update(settings, tickers)
 
 
@@ -758,7 +772,8 @@ class _PipelinePrinter(PipelineObserver):
         print(f"Stocks: {counts.members}, rated: {counts.eligible}, excluded: {counts.excluded}")
         for reason, count in counts.excluded_by_reason.items():
             print(f"  {reason:<13} {count:>5}")
-        _print_scan_table(scan, DEFAULT_ORDER, self._settings.cli.scan_top)
+        held = held_stocks(self._settings).since
+        _print_scan_table(scan, DEFAULT_ORDER, self._settings.cli.scan_top, held)
         print()
 
     def backtest_stored(self, run_id: int) -> None:
@@ -785,7 +800,7 @@ def _scan_show(settings: Settings, options: argparse.Namespace) -> int:
     finally:
         store.close()
     _print_scan_header(result)
-    _print_scan_table(result, options.sort, options.top)
+    _print_scan_table(result, options.sort, options.top, held_stocks(settings).since)
     return 0
 
 
@@ -805,7 +820,9 @@ def _print_scan_header(result: ScanResult) -> None:
         )
 
 
-def _print_scan_table(result: ScanResult, order: ListOrder, top: int) -> None:
+def _print_scan_table(
+    result: ScanResult, order: ListOrder, top: int, held: Mapping[str, date]
+) -> None:
     names = "  ".join(f"{STRATEGIES[strategy].name:>14}" for strategy in Strategy)
     best = f"{BEST_STRATEGY_NAME:<19}"
     names += f"  {QUALITY_NAME:<11}  {'Next earnings':<24}"
@@ -822,16 +839,41 @@ def _print_scan_table(result: ScanResult, order: ListOrder, top: int) -> None:
     ranks = rating_ranks(result.rows, order)
     shown = sort_rows(result.rows, order)[:top]
     for row in shown:
-        ratings = "  ".join(f"{_rating_text(row.ratings[name]):>14}" for name in Strategy)
-        print(
-            f"{ranks[row.ticker]:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
-            f"{rounded(row.close, 2):>10,.2f}  {_best_text(row):<19}  {ratings}  "
-            f"{_quality_text(row):<11}  {_earnings_text(row.earnings):<24}  "
-            f"{_signs_text(row)}"
-        )
-    for row in shown:
+        _print_scan_row(row, str(ranks[row.ticker]), held.get(row.ticker))
+    if result.unranked:
+        print(f"{NO_RANK_TEXT}:")
+    unranked = sort_rows(result.unranked, order)
+    for row in unranked:
+        _print_scan_row(row, "-", held.get(row.ticker))
+    for row in unranked:
+        print(f"{row.ticker}: {_unranked_text(row.unranked)}")
+    for row in [*shown, *unranked]:
         if row.no_quality_reason is not None:
             print(f"{row.ticker} has no quality rating: {row.no_quality_reason}")
+    for stock in result.excluded:
+        if stock.ticker in held:
+            reasons = [exclusion_text(reason) for reason in stock.reasons]
+            print(held_not_rated_text(stock.ticker, reasons))
+
+
+def _print_scan_row(row: ScanRow, rank: str, held_since: date | None) -> None:
+    ratings = "  ".join(f"{_rating_text(row.ratings[name]):>14}" for name in Strategy)
+    mark = "" if held_since is None else f"  [{held_text(held_since)}]"
+    print(
+        f"{rank:>4}  {row.ticker:<7} {row.name[:28]:<28} {row.sector[:24]:<24} "
+        f"{rounded(row.close, 2):>10,.2f}  {_best_text(row):<19}  {ratings}  "
+        f"{_quality_text(row):<11}  {_earnings_text(row.earnings):<24}  "
+        f"{_signs_text(row)}{mark}"
+    )
+
+
+def _unranked_text(unranked: Unranked) -> str:
+    """Return why a rated stock has no rank."""
+    marks = [OUTSIDE_LIST_FLAG.name] if unranked.outside_list else []
+    if unranked.failed_filters:
+        reasons = ", ".join(exclusion_text(reason) for reason in unranked.failed_filters)
+        marks.append(f"{FAILS_FILTERS_FLAG.name}: {reasons}")
+    return ". ".join(marks)
 
 
 def _signs_text(row: ScanRow) -> str:
@@ -1173,7 +1215,9 @@ def _chance_of_stocks(settings: Settings, options: argparse.Namespace) -> int:
             print(f"\n=== {ticker} ===")
             if chance is None:
                 if scans.is_rated(run.id, ticker):
-                    print(no_chance_text(models.newest(run.preset), run.preset, settings))
+                    passes = scans.passes_filters(run.id, ticker)
+                    newest = models.newest(run.preset)
+                    print(no_chance_text(newest, run.preset, settings, passes_filters=passes))
                 else:
                     print("Not rated in the latest scan.")
                 continue
@@ -1380,7 +1424,8 @@ def _company_update(settings: Settings, options: argparse.Namespace) -> int:
         tickers = unique_tickers(options.tickers.split(","))
     else:
         members = preset_members(settings.universe, options.preset, UNIVERSE_DIR)["ticker"]
-        tickers = unique_tickers(members[: options.limit])
+        own = held_stocks(settings).since if options.limit is None else ()
+        tickers = unique_tickers([*members[: options.limit], *own])
     figures = _update_figures(settings, tickers)
     # They need no key, so they are downloaded in any case.
     print("Company profiles")
@@ -1615,8 +1660,9 @@ def _company_enrich(settings: Settings, options: argparse.Namespace) -> int:
             if scan is None:
                 print(f"{no_scan_text(scans)} {_SCAN_COMMAND_TEXT} Or give --tickers.")
                 return 1
-        tickers = select_top_stocks(scan, settings.company.enrich.top)
-        print(f"Top {settings.company.enrich.top} of each strategy on {scan.scan_date}")
+        held = held_stocks(settings).since
+        tickers = stocks_to_enrich(scan, settings.company.enrich.top, held)
+        _print_selection(scan, held, settings)
     try:
         provider = make_company_provider(settings)
     except ApiKeyError as error:
@@ -1632,6 +1678,11 @@ def _company_enrich(settings: Settings, options: argparse.Namespace) -> int:
         )
     _print_enrich_report(report, settings)
     return 1 if report.unsuccessful else 0
+
+
+def _print_selection(scan: ScanResult, held: Collection[str], settings: Settings) -> None:
+    also = f", and the stocks you hold: {' '.join(held)}" if held else ""
+    print(f"Top {settings.company.enrich.top} of each strategy on {scan.scan_date}{also}")
 
 
 def _print_enrich_report(report: EnrichReport, settings: Settings) -> None:
@@ -1669,17 +1720,19 @@ def _explain_run(settings: Settings, options: argparse.Namespace) -> int:
     if backtest is None:
         print(NO_BACKTEST_TEXT)
         return 1
+    held = held_stocks(settings).since
     if options.tickers:
         tickers = unique_tickers(options.tickers.split(","))
     else:
-        tickers = select_top_stocks(scan, settings.company.enrich.top)
-        print(f"Top {settings.company.enrich.top} of each strategy on {scan.scan_date}")
+        tickers = stocks_to_explain(scan, settings.company.enrich.top, held)
+        _print_selection(scan, held, settings)
     report = explain_scan(
         settings,
         tickers,
         scan,
         backtest,
         model,
+        held=held,
         on_progress=_progress_every(settings.cli.company_progress_step),
     )
     _print_explain_report(report)
@@ -1945,15 +1998,16 @@ def _history_log(settings: Settings, options: argparse.Namespace) -> int:
         if run is None or scan is None:
             print(f"{no_scan_text(store)} {_SCAN_COMMAND_TEXT}")
             return 1
-    _print_log_report(record_history(settings, scan, run.id))
+    _print_log_report(record_history(settings, scan, run.id, held=held_stocks(settings).since))
     _print_fill_report(fill_history(settings, awaited_history(settings)))
     return 0
 
 
 def _print_log_report(report: LogReport) -> None:
+    own = f", {report.held} held besides" if report.held else ""
     print(
         f"History log, scan of {report.scan_date}: {report.added} entries added for "
-        f"{report.top} top stocks and {report.tracked} tracked since an earlier day"
+        f"{report.top} top stocks{own} and {report.tracked} tracked since an earlier day"
     )
 
 
@@ -2035,6 +2089,8 @@ def _history_status(settings: Settings, options: argparse.Namespace) -> int:
         return 0
     print(f"Newest scan date: {status.scan_date}")
     print(f"  top stocks:                    {status.top}")
+    if status.held:
+        print(f"  held besides:                  {status.held}")
     print(f"  tracked since an earlier day:  {status.tracked}")
     print("Outcomes, one per stock and scan date:")
     for entry in status.horizons:

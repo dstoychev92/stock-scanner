@@ -37,6 +37,7 @@ class HistoryStatus:
         entries: Number of entries.
         scan_date: The newest scan date that a daily run logged; None if there is none.
         top: Top stocks on that date.
+        held: Stocks that were logged on that date only because the user held them.
         tracked: Other stocks that are tracked on that date.
         late_outlooks: Outlooks of AI models that do not count because they were logged late.
         horizons: The outcomes per horizon.
@@ -45,6 +46,7 @@ class HistoryStatus:
     entries: int
     scan_date: date | None
     top: int
+    held: int
     tracked: int
     late_outlooks: int
     horizons: tuple[HorizonStatus, ...]
@@ -55,10 +57,11 @@ def history_status(
 ) -> HistoryStatus:
     """Return the state of the log of the main track."""
     day = store.latest_scan_date(LogSource.DAILY_RUN)
-    top, tracked = 0, 0
+    top, held, tracked = 0, 0, 0
     if day is not None:
         newest = store.newest_entries(day, LogSource.DAILY_RUN, Track.MAIN)
         top = sum(entry.top_group for entry in newest.values())
+        held = sum(entry.held_only for entry in newest.values())
         tracked = len(tracked_stocks(store, day, settings, calendar, Track.MAIN)) - top
     stored = Counter((outcome.horizon, outcome.state) for outcome in store.outcomes())
     awaited = awaited_outcomes(store, settings, calendar)
@@ -75,4 +78,4 @@ def history_status(
             )
         )
     late = late_outlooks(store.explained_entries(Track.MAIN), settings.track_record, calendar)
-    return HistoryStatus(store.entry_count(), day, top, tracked, len(late), tuple(horizons))
+    return HistoryStatus(store.entry_count(), day, top, held, tracked, len(late), tuple(horizons))

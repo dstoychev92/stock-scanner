@@ -12,6 +12,10 @@ SOURCE_NAMES = {
 }
 # Marks the entries that do not come from a daily run.
 SOURCE_MARKS = {LogSource.CHECK_ON_DEMAND: "CHECK"}
+# Why a daily run logged a stock.
+TOP_NAME = "top stock"
+HELD_NAME = "held"
+TRACKED_NAME = "tracked"
 NOT_WRITTEN_TEXT = "No explanation was written."
 WAITING_TEXT = "not known yet"
 
@@ -34,16 +38,19 @@ def group_text(entry: LogEntry) -> str:
     """Return why a stock was logged."""
     if entry.source == LogSource.CHECK_ON_DEMAND:
         return "checked on demand"
-    return "top stock" if entry.top_group else "tracked"
+    if entry.held_only:
+        return HELD_NAME
+    reason = TOP_NAME if entry.top_group else TRACKED_NAME
+    return f"{reason}, {HELD_NAME}" if entry.held else reason
 
 
 def nothing_logged_text(settings: Settings) -> str:
     """Return why the log may have nothing about a stock."""
     return (
         "Nothing is logged about this stock yet. A scan run logs the top "
-        f"{settings.company.enrich.top} stocks of each strategy, and goes on logging a stock for "
-        f"{settings.history.track_sessions} sessions after it was last one of them. A check on "
-        "demand is logged once it is written."
+        f"{settings.company.enrich.top} stocks of each strategy and the stocks you hold, and goes "
+        f"on logging a top stock for {settings.history.track_sessions} sessions after it was last "
+        "one. A check on demand is logged once it is written."
     )
 
 

@@ -169,6 +169,8 @@ export const ROWS: ScanRow[] = [
     earnings: { date: "2026-12-24", sessions: 3, soon: true },
     invalidation: { price: 1201.456, name: "20-day average" },
     explanation: { state: "written", is_sample: false, points: -10 },
+    held_since: null,
+    unranked: null,
   },
   {
     ticker: "CCC",
@@ -197,6 +199,8 @@ export const ROWS: ScanRow[] = [
     earnings: { date: "2027-02-10", sessions: 34, soon: false },
     invalidation: { price: 18, name: "Swing low" },
     explanation: { state: "written", is_sample: true, points: 0 },
+    held_since: null,
+    unranked: null,
   },
   {
     ticker: "BRK.B",
@@ -219,6 +223,8 @@ export const ROWS: ScanRow[] = [
     earnings: { date: null, sessions: null, soon: false },
     invalidation: { price: 450, name: "Swing low" },
     explanation: { state: "failed", is_sample: false, points: null },
+    held_since: null,
+    unranked: null,
   },
   {
     ticker: "BBB",
@@ -241,6 +247,8 @@ export const ROWS: ScanRow[] = [
     earnings: null,
     invalidation: null,
     explanation: null,
+    held_since: null,
+    unranked: null,
   },
 ]
 
@@ -283,6 +291,8 @@ export const LONG_TERM_STOCK: ScanRow = {
   earnings: null,
   invalidation: null,
   explanation: null,
+  held_since: null,
+  unranked: null,
 }
 
 export const EXCLUDED: ExcludedStock[] = [
@@ -292,6 +302,8 @@ export const EXCLUDED: ExcludedStock[] = [
     sector: "Energy",
     close: 4,
     reasons: ["price", "no_data"],
+    outside_list: false,
+    held_since: null,
   },
   {
     ticker: "YYY",
@@ -299,6 +311,8 @@ export const EXCLUDED: ExcludedStock[] = [
     sector: "Industrials",
     close: null,
     reasons: ["no_data"],
+    outside_list: false,
+    held_since: null,
   },
 ]
 

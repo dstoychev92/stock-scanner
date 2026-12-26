@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 import pandas as pd
 import pytest
 
-from stock_scanner.analysis import analyse_stock
+from stock_scanner.analysis import Peers, analyse_stock
 from stock_scanner.check import run as check_run
 from stock_scanner.check.reaction import MissingFigure
 from stock_scanner.check.result import CheckOrigin, CheckState
@@ -163,7 +163,7 @@ def test_every_stock_ranks_as_in_the_whole_market(world: CheckWorld) -> None:
             row.ticker,
             bars[row.ticker],
             benchmark,
-            bars,
+            Peers(bars, settings),
             settings,
             members=members.loc[[row.ticker]],
             preset="small",
