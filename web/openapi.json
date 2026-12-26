@@ -1838,7 +1838,14 @@
             "title": "Color"
           },
           "rank": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Rank"
           },
           "position": {
@@ -1855,7 +1862,7 @@
           "position"
         ],
         "title": "BestStrategyOut",
-        "description": "The strategy that fits a stock best, with its rating; both and `color` null if none does.\n\n`rank` and `position` are those in the order by the best strategy, which every stock has."
+        "description": "The strategy that fits a stock best, with its rating; both and `color` null if none does.\n\n`rank` and `position` are those in the order by the best strategy, as in `RatingOut`."
       },
       "BrokenHistoryOut": {
         "properties": {
@@ -3842,6 +3849,22 @@
             },
             "type": "array",
             "title": "Reasons"
+          },
+          "outside_list": {
+            "type": "boolean",
+            "title": "Outside List"
+          },
+          "held_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Since"
           }
         },
         "type": "object",
@@ -3850,10 +3873,12 @@
           "name",
           "sector",
           "close",
-          "reasons"
+          "reasons",
+          "outside_list",
+          "held_since"
         ],
         "title": "ExcludedStockOut",
-        "description": "A stock without a rating, and the ids of the reasons."
+        "description": "A stock without a rating, and the ids of the reasons. `held_since` as in `ScanRowOut`."
       },
       "ExitReason": {
         "type": "string",
@@ -4659,6 +4684,32 @@
         ],
         "title": "HealthResponse",
         "description": "The API is up."
+      },
+      "HeldInfo": {
+        "properties": {
+          "held": {
+            "$ref": "#/components/schemas/FlagInfo"
+          },
+          "outside_list": {
+            "$ref": "#/components/schemas/FlagInfo"
+          },
+          "fails_filters": {
+            "$ref": "#/components/schemas/FlagInfo"
+          },
+          "no_rank": {
+            "type": "string",
+            "title": "No Rank"
+          }
+        },
+        "type": "object",
+        "required": [
+          "held",
+          "outside_list",
+          "fails_filters",
+          "no_rank"
+        ],
+        "title": "HeldInfo",
+        "description": "The marks of held stocks: of all, and of those that are rated only for that reason."
       },
       "HistoryEntryOut": {
         "properties": {
@@ -5625,6 +5676,9 @@
           "earnings_flag": {
             "$ref": "#/components/schemas/FlagInfo"
           },
+          "held": {
+            "$ref": "#/components/schemas/HeldInfo"
+          },
           "invalidation": {
             "$ref": "#/components/schemas/InvalidationInfo"
           },
@@ -5717,6 +5771,7 @@
           "company_figures",
           "figure_scopes",
           "earnings_flag",
+          "held",
           "invalidation",
           "company",
           "explanation",
@@ -7735,7 +7790,14 @@
       "RatingOut": {
         "properties": {
           "rank": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Rank"
           },
           "position": {
@@ -7806,7 +7868,7 @@
           "quality_points"
         ],
         "title": "RatingOut",
-        "description": "The rating of a stock for one strategy.\n\n`rank` is 1 for the highest rating of the scan, and equal ratings share the better rank.\n`position` is the place in the list ordered by this rating, which no two stocks share: it also\ndecides between equal ratings. `signs` is the part from the price signals on its own,\n`signs_only` tells that company quality should be in the rating but is missing. The changes are\nover the scan's `change_sessions`. `components` are by the ids in `StrategyInfo`. Their\npoints and `quality_points` add up to `rating`."
+        "description": "The rating of a stock for one strategy.\n\n`rank` is 1 for the highest rating of the scan, and equal ratings share the better rank. It is\nnull for a stock without a rank (`UnrankedOut`), whose `position` is behind the ranked ones.\n`position` is the place in the list ordered by this rating, which no two stocks share: it also\ndecides between equal ratings. `signs` is the part from the price signals on its own,\n`signs_only` tells that company quality should be in the rating but is missing. The changes are\nover the scan's `change_sessions`. `components` are by the ids in `StrategyInfo`. Their\npoints and `quality_points` add up to `rating`."
       },
       "RatingsNowOut": {
         "properties": {
@@ -8297,7 +8359,7 @@
           "excluded"
         ],
         "title": "ScanResponse",
-        "description": "A stored scan. `rows` are in the default order.\n\n`market_regime` is the backtest's regime that the scan date belongs to; null if the\nmarket conditions are unknown. `signs_only` tells that the ratings of all stocks lack company\nquality, `signs_only_count` of how many they do. `min_rating` is the rating from which on a\nstrategy fitted a stock."
+        "description": "A stored scan. `rows` are in the default order, the stocks without a rank at the end.\n\n`counts` are those of the scanned list, whatever the user holds.\n\n`market_regime` is the backtest's regime that the scan date belongs to; null if the\nmarket conditions are unknown. `signs_only` tells that the ratings of all stocks lack company\nquality, `signs_only_count` of how many they do. `min_rating` is the rating from which on a\nstrategy fitted a stock."
       },
       "ScanRowOut": {
         "properties": {
@@ -8432,6 +8494,28 @@
                 "type": "null"
               }
             ]
+          },
+          "held_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Since"
+          },
+          "unranked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnrankedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -8451,10 +8535,12 @@
           "no_quality_reason",
           "earnings",
           "invalidation",
-          "explanation"
+          "explanation",
+          "held_since",
+          "unranked"
         ],
         "title": "ScanRowOut",
-        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nthe band of its signs for each strategy, then its active signals. `quality` is null without\nusable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,\nelse null. `warnings` are the active warning signs, which change no rating; null in a scan from\nbefore there were any.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for."
+        "description": "A rated stock. `close` is the price at which it really traded.\n\n`backtest_subjects` are the subjects it belongs to: its combination of signal groups,\nthe band of its signs for each strategy, then its active signals. `quality` is null without\nusable company figures. `no_quality_reason` is a sentence for stocks without a quality rating,\nelse null. `warnings` are the active warning signs, which change no rating; null in a scan from\nbefore there were any.\n`invalidation` is null without a support below the close, `explanation` if none was ever\nasked for. `held_since` is the date since when the user holds the stock now, whenever the scan\nwas made; null if the user does not. `unranked` is null for a ranked stock."
       },
       "ScanRunOut": {
         "properties": {
@@ -10344,6 +10430,28 @@
         ],
         "title": "TransactionValues",
         "description": "What the user typed. Exactly one of `shares` and `amount`, which is without the fees."
+      },
+      "UnrankedOut": {
+        "properties": {
+          "outside_list": {
+            "type": "boolean",
+            "title": "Outside List"
+          },
+          "failed_filters": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Failed Filters"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outside_list",
+          "failed_filters"
+        ],
+        "title": "UnrankedOut",
+        "description": "Why a rated stock has no rank: it is rated only because the user holds it.\n\n`failed_filters` are ids of `exclusion_reasons`."
       },
       "ValidationError": {
         "properties": {

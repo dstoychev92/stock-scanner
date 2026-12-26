@@ -80,6 +80,7 @@ from stock_scanner.portfolio.export import (
     positions_csv,
     transactions_csv,
 )
+from stock_scanner.portfolio.held import held_stocks
 from stock_scanner.portfolio.positions import OversoldError
 from stock_scanner.portfolio.record import (
     UnknownSplitError,
@@ -164,7 +165,8 @@ def api_router(
             closing(CheckStore(settings.storage.app_db)) as checks,
         ):
             summaries = assessment_summaries(scan.scan_date, explanations, checks)
-        return convert.scan_response(scan, summaries, settings)
+        # Read now and not stored with the scan, so that a purchase shows at once.
+        return convert.scan_response(scan, summaries, held_stocks(settings).since, settings)
 
     def in_latest_scan(ticker: str) -> bool:
         with closing(AppStore(settings.storage.app_db)) as store:
@@ -289,6 +291,8 @@ def api_router(
             if run is None:
                 raise HTTPException(404, no_scan_text(scans, scan_date))
             is_rated = scans.is_rated(run.id, name)
+            # A check on demand rates no stock that fails the filters, held or not.
+            can_be_checked = scans.passes_filters(run.id, name)
         if is_rated is None:
             raise HTTPException(404, f"{name} is not in the scan of {run.scan_date}.")
         with (
@@ -301,7 +305,7 @@ def api_router(
             run.scan_date,
             assessment,
             settings,
-            can_write=can_be_written(settings, is_rated=is_rated),
+            can_write=can_be_written(settings, is_rated=can_be_checked),
         )
 
     @router.get("/stocks/{ticker}/chance", responses=_NOT_FOUND)
@@ -315,9 +319,12 @@ def api_router(
             if not scans.is_rated(run.id, name):
                 raise HTTPException(404, f"{name} is not rated in the scan of {run.scan_date}.")
             chance = scans.stock_chance(run.id, name)
+            passes = scans.passes_filters(run.id, name)
         with closing(ChanceStore(settings.storage.app_db)) as models:
             model = models.newest(run.preset) if chance is None else models.model(chance.model_id)
-        return convert_chance.stock_chance_response(name, run.scan_date, chance, model, settings)
+        return convert_chance.stock_chance_response(
+            name, run.scan_date, chance, model, settings, passes_filters=passes
+        )
 
     @router.get("/plans", responses=_NOT_FOUND)
     def plan_tests() -> PlansResponse:

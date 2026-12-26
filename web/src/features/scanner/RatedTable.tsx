@@ -140,7 +140,7 @@ function ratedColumns(
       cell: ({ row }) => (
         <span className="flex items-center justify-between">
           <ExpandButton ticker={row.original.ticker} />
-          {rankOf(row.original, rankBy)}
+          {rankOf(row.original, rankBy) ?? DASH}
         </span>
       ),
       meta: {

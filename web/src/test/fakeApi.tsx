@@ -198,6 +198,20 @@ export const META: Meta = {
     name: "Earnings report soon",
     description: "It changes no rating.",
   },
+  held: {
+    held: { id: "HELD", name: "Held", description: "You hold it." },
+    outside_list: {
+      id: "NOT IN LIST",
+      name: "Not in the scanned list",
+      description: "It has no rank.",
+    },
+    fails_filters: {
+      id: "FILTERED",
+      name: "Fails the filters",
+      description: "It has no rank.",
+    },
+    no_rank: "Held stocks without a rank",
+  },
   invalidation: {
     name: "Invalidation level",
     description: "The nearest support.",

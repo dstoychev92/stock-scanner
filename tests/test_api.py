@@ -240,6 +240,8 @@ def test_scan_returns_what_was_saved(client: TestClient, scan: ScanResult, small
             "sector": "Tech",
             "close": 50.0,
             "reasons": ["traded_value"],
+            "outside_list": False,
+            "held_since": None,
         }
     ]
 

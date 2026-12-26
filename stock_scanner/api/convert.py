@@ -38,6 +38,7 @@ from stock_scanner.api.schemas import (
     FigureInfo,
     FigureScoreOut,
     FlagInfo,
+    HeldInfo,
     InvalidationInfo,
     InvalidationLevelOut,
     LevelsOut,
@@ -72,6 +73,7 @@ from stock_scanner.api.schemas import (
     StrategyInfo,
     SubjectInfo,
     SubjectRef,
+    UnrankedOut,
     ValidationOut,
 )
 from stock_scanner.assessment import Assessment
@@ -177,6 +179,7 @@ from stock_scanner.scan import (
     ScanRow,
     StockRating,
     rating_ranks,
+    sort_rows,
 )
 from stock_scanner.signals.definitions import (
     GROUP_NAMES,
@@ -204,10 +207,14 @@ from stock_scanner.strategies import (
 from stock_scanner.texts import (
     ALL_SIGNS_ONLY_TEXT,
     CHANGE_TEXT,
+    FAILS_FILTERS_FLAG,
+    HELD_FLAG,
     INVALIDATION_NAME,
     INVALIDATION_TEXT,
     NO_LEVEL_TEXT,
+    NO_RANK_TEXT,
     NO_STRATEGY_TEXT,
+    OUTSIDE_LIST_FLAG,
     QUALITY_NAME,
     QUALITY_TEXT,
     RATING_PARTS_TEXT,
@@ -241,6 +248,12 @@ def meta_response(settings: Settings) -> MetaResponse:
         company_figures=[CompanyFigureInfo(**asdict(figure)) for figure in FIGURES.values()],
         figure_scopes=_named(SCOPE_NAMES),
         earnings_flag=FlagInfo(**asdict(earnings_flag(settings))),
+        held=HeldInfo(
+            held=FlagInfo(**asdict(HELD_FLAG)),
+            outside_list=FlagInfo(**asdict(OUTSIDE_LIST_FLAG)),
+            fails_filters=FlagInfo(**asdict(FAILS_FILTERS_FLAG)),
+            no_rank=NO_RANK_TEXT,
+        ),
         invalidation=InvalidationInfo(
             name=INVALIDATION_NAME, description=INVALIDATION_TEXT, none=NO_LEVEL_TEXT
         ),
@@ -350,26 +363,24 @@ class _Place(NamedTuple):
     """Where a stock stands in one order of the list. Equal ratings share a rank."""
 
     position: int
-    rank: int
+    rank: int | None
 
 
 def scan_response(
-    scan: ScanResult, explanations: Mapping[str, ExplanationSummary], settings: Settings
+    scan: ScanResult,
+    explanations: Mapping[str, ExplanationSummary],
+    held: Mapping[str, date],
+    settings: Settings,
 ) -> ScanResponse:
     """Return a scan with what belongs to its ratings: colours, ranks, backtest subjects.
 
     Args:
         scan: The scan.
         explanations: The state of the newest assessments for its date, by ticker.
+        held: Since when the user holds stocks, by ticker.
         settings: Application settings.
     """
-    places = {
-        order: {
-            ticker: _Place(position, rank)
-            for position, (ticker, rank) in enumerate(rating_ranks(scan.rows, order).items(), 1)
-        }
-        for order in ListOrder
-    }
+    places = {order: _places(scan, order) for order in ListOrder}
     return ScanResponse(
         scan_date=scan.scan_date,
         created_at=scan.created_at,
@@ -381,9 +392,25 @@ def scan_response(
         signs_only_count=scan.signs_only_count,
         market=_market(scan.market, settings.rating.color),
         market_regime=regime_of_day(scan.market.score, settings.backtest.market_threshold),
-        rows=[_row(row, places, explanations.get(row.ticker), settings) for row in scan.rows],
-        excluded=[ExcludedStockOut(**asdict(stock)) for stock in scan.excluded],
+        rows=[
+            _row(row, places, explanations.get(row.ticker), held.get(row.ticker), settings)
+            for row in scan.rated
+        ],
+        excluded=[
+            ExcludedStockOut(**asdict(stock), held_since=held.get(stock.ticker))
+            for stock in scan.excluded
+        ],
     )
+
+
+def _places(scan: ScanResult, order: ListOrder) -> dict[str, _Place]:
+    """Return where every rated stock stands, those without a rank behind the others."""
+    ranked = rating_ranks(scan.rows, order)
+    others = {row.ticker: None for row in sort_rows(scan.unranked, order)}
+    return {
+        ticker: _Place(position, rank)
+        for position, (ticker, rank) in enumerate([*ranked.items(), *others.items()], 1)
+    }
 
 
 def run_response(run: ScanRun) -> ScanRunOut:
@@ -414,6 +441,7 @@ def _row(
     row: ScanRow,
     places: Mapping[ListOrder, Mapping[str, _Place]],
     explanation: ExplanationSummary | None,
+    held_since: date | None,
     settings: Settings,
 ) -> ScanRowOut:
     colors = settings.rating.color
@@ -441,6 +469,8 @@ def _row(
         earnings=None if row.earnings is None else EarningsOut(**asdict(row.earnings)),
         invalidation=None if level is None else level_response(level.price, level.name),
         explanation=None if explanation is None else _explanation_summary(explanation),
+        held_since=held_since,
+        unranked=None if row.unranked is None else UnrankedOut(**asdict(row.unranked)),
     )
 
 
