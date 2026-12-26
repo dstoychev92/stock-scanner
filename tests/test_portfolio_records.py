@@ -18,9 +18,11 @@ from stock_scanner.portfolio import snapshot as snapshot_module
 from stock_scanner.portfolio import texts
 from stock_scanner.portfolio.positions import OversoldError
 from stock_scanner.portfolio.record import (
+    UnknownSplitError,
     UnknownStockError,
     UnknownTransactionError,
     change_transaction,
+    decide_split,
     delete_transaction,
 )
 from stock_scanner.portfolio.snapshot import (
@@ -70,7 +72,7 @@ def test_the_database_is_a_file_of_its_own(abc: Settings, tmp_path: Path) -> Non
     assert abc.storage.portfolio_db == tmp_path / "data" / "portfolio.sqlite"
     record(abc, "ABC", BUY, filled_form("2024-01-02", "10.10", "0.10000001", "1"))
     with closing(sqlite3.connect(abc.storage.portfolio_db)) as raw:
-        assert raw.execute("PRAGMA user_version").fetchone() == (1,)
+        assert raw.execute("PRAGMA user_version").fetchone() == (2,)
         row = raw.execute("SELECT price, shares, fees FROM transactions").fetchone()
         assert row == ("10.1", "0.10000001", "1")
     with closing(sqlite3.connect(abc.storage.app_db)) as raw:
@@ -192,15 +194,106 @@ def test_a_split_that_becomes_known_later(abc: Settings) -> None:
     assert not position.position.is_open
 
 
-def test_an_odd_ratio_is_marked(abc: Settings) -> None:
-    record(abc, "ABC", BUY, filled_form("2023-12-29", "10", "10"))
-    cache(abc, "ABC", CLOSES | {"2024-03-01": 11.0}, splits={"2024-03-01": 1.061})
-    (position,) = load_portfolio(abc, SATURDAY_NOON).positions
-    assert position.position.shares == Decimal("10.61")
-    odd, early = position.notices
-    assert "1.061 new shares for one old share" in odd
-    assert "spin-off" in odd
-    assert "start on 2024-01-02" in early
+SPIN_OFF = date(2024, 3, 1)
+
+
+@pytest.fixture
+def hon(small: Settings) -> Settings:
+    """Four shares of HON, bought before what the source calls a split of 0.9535 for 1."""
+    cache(small, "SPY", CLOSES)
+    cache(
+        small,
+        "HON",
+        {"2024-01-02": 250.0, "2024-03-01": 230.0, "2024-06-14": 234.0},
+        splits={"2024-03-01": 0.9535},
+    )
+    record(small, "HON", BUY, filled_form("2024-01-02", "254", "4"), Strategy.SHORT_TERM)
+    return small
+
+
+def test_the_user_decides_about_a_doubtful_split(hon: Settings) -> None:
+    def shown() -> tuple[object, ...]:
+        view = load_portfolio(hon, SATURDAY_NOON)
+        (entry,) = view.positions
+        (split,) = entry.position.splits
+        return (
+            str(entry.position.shares.normalize()),
+            split.is_applied,
+            len(entry.notices),
+            view.totals.waiting_splits,
+        )
+
+    waiting = ("1 split of HON was not applied; check it.",)
+    assert shown() == ("4", False, 1, waiting)
+    assert load_portfolio(hon, SATURDAY_NOON).positions[0].notices == waiting
+    decided = decide_split("hon", SPIN_OFF, True, hon, SATURDAY_NOON)
+    assert (decided.is_applied, decided.decision) == (True, True)
+    assert shown() == ("3.814", True, 0, ())
+    assert not decide_split("HON", SPIN_OFF, False, hon, SATURDAY_NOON).is_applied
+    assert shown() == ("4", False, 0, ())
+
+
+def test_the_decision_counts_for_the_value(hon: Settings) -> None:
+    (entry,) = load_portfolio(hon, SATURDAY_NOON).positions
+    assert (entry.position.average_cost, entry.figures.valuation.value) == (254, 936)
+    decide_split("HON", SPIN_OFF, True, hon, SATURDAY_NOON)
+    (entry,) = load_portfolio(hon, SATURDAY_NOON).positions
+    assert entry.figures.valuation.value == Decimal("892.476")
+    assert entry.position.cost_basis == 1016
+
+
+def test_a_decision_that_would_break_the_history(hon: Settings) -> None:
+    record(hon, "HON", SELL, filled_form("2024-06-10", "230", "4"))
+    with pytest.raises(OversoldError, match="On 2024-06-10 more shares of HON"):
+        decide_split("HON", SPIN_OFF, True, hon, SATURDAY_NOON)
+    (entry,) = load_portfolio(hon, SATURDAY_NOON).positions
+    assert not entry.position.is_open
+    # Nothing was stored, so it still waits.
+    assert [split.is_waiting for split in entry.position.splits] == [True]
+
+
+def test_a_plain_split_can_be_switched_off(abc: Settings) -> None:
+    cache(abc, "ABC", CLOSES | {"2024-03-01": 11.0}, splits={"2024-03-01": 4.0})
+    record(abc, "ABC", BUY, filled_form("2024-01-02", "40", "10"))
+    assert load_portfolio(abc, SATURDAY_NOON).positions[0].position.shares == 40
+    decide_split("ABC", SPIN_OFF, False, abc, SATURDAY_NOON)
+    assert load_portfolio(abc, SATURDAY_NOON).positions[0].position.shares == 10
+    # A sale is checked with the same decision.
+    with pytest.raises(OversoldError):
+        record(abc, "ABC", SELL, filled_form("2024-06-10", "11", "11"))
+    record(abc, "ABC", SELL, filled_form("2024-06-10", "11", "10"))
+
+
+def test_a_decision_can_repair_a_history(abc: Settings) -> None:
+    record(abc, "ABC", BUY, filled_form("2024-01-02", "10", "10"))
+    record(abc, "ABC", SELL, filled_form("2024-06-10", "10", "10"))
+    cache(abc, "ABC", CLOSES | {"2024-03-01": 11.0}, splits={"2024-03-01": 0.5})
+    (broken,) = load_portfolio(abc, SATURDAY_NOON).broken
+    assert [split.day for split in broken.splits] == [SPIN_OFF]
+    decide_split("ABC", SPIN_OFF, False, abc, SATURDAY_NOON)
+    assert load_portfolio(abc, SATURDAY_NOON).broken == ()
+
+
+def test_only_known_splits_can_be_decided(hon: Settings) -> None:
+    for ticker, day in (("HON", date(2024, 3, 4)), ("NOPE", SPIN_OFF)):
+        with pytest.raises(UnknownSplitError, match=f"No split of {ticker} on {day}"):
+            decide_split(ticker, day, True, hon, SATURDAY_NOON)
+
+
+def test_a_file_from_before_the_decisions_is_migrated(small: Settings) -> None:
+    path = small.storage.portfolio_db
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as raw:
+        raw.executescript(portfolio_store._MIGRATIONS[0])
+        raw.execute("PRAGMA user_version = 1")
+        raw.execute(
+            "INSERT INTO transactions VALUES (1, 'ABC', 'buy', '2024-01-02', '10', '5', '0', '',"
+            " '2024-06-15T12:00:00+00:00', '2024-06-15T12:00:00+00:00')"
+        )
+        raw.commit()
+    assert len(stored(small)) == 1
+    with closing(PortfolioStore(path)) as store:
+        assert store.split_decisions("ABC") == {}
 
 
 # Changing

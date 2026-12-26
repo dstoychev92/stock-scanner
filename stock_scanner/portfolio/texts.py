@@ -7,10 +7,17 @@ from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from stock_scanner.config import Settings
 from stock_scanner.plans.rule_texts import money
-from stock_scanner.portfolio.money import plain_number, rounded_decimal
+from stock_scanner.portfolio.money import PER_SHARE_DECIMALS, plain_number, rounded_decimal
+
+if TYPE_CHECKING:
+    from stock_scanner.portfolio.splits import Split
+
+# A ratio with larger numbers is written as a decimal number.
+_LARGEST_SIMPLE = 100
 
 # The notes under every display
 
@@ -102,17 +109,24 @@ def unknown_position_text(position_id: int) -> str:
     return f"There is no position {position_id}. It may have been changed or deleted."
 
 
-def oversold_text(ticker: str, day: date) -> str:
-    """Return on which day more shares are sold than are held."""
-    return f"On {day} more shares of {ticker} would be sold than were held."
+def oversold_text(ticker: str, day: date, waiting: int) -> str:
+    """Return on which day more shares are sold than are held.
+
+    Args:
+        ticker: The stock.
+        day: The day.
+        waiting: How many doubtful splits before it are not applied, which can be the reason.
+    """
+    text = f"On {day} more shares of {ticker} would be sold than were held."
+    return f"{text} {waiting_splits_text(ticker, waiting)}" if waiting else text
 
 
 def broken_history_text(ticker: str, day: date) -> str:
     """Return why the stored transactions of a stock give no position."""
     return (
         f"The records of {ticker} do not add up: on {day} more shares are sold than are held. This "
-        "can happen when a split becomes known after a sale was recorded. Correct or delete one of "
-        "the transactions."
+        "can happen when a split becomes known after a sale was recorded, or when one is not "
+        "applied. Check the splits, or correct or delete one of the transactions."
     )
 
 
@@ -125,19 +139,43 @@ NO_RESULT_TEXT = "The stock has no current price to compare with the index."
 NOT_RATED_NOW_TEXT = "Not rated in the newest scan."
 
 
-def split_text(day: date, ratio: Fraction, *, is_plain: bool) -> str:
-    """Return that a split was applied to the transactions before it, and whether it is odd."""
-    if is_plain:
-        return (
-            f"Split of {day}: {ratio.numerator} new for {ratio.denominator} old shares. Earlier "
-            "transactions are shown in new shares."
+def split_ratio_text(ratio: Fraction) -> str:
+    """Return a ratio as new to old shares: "4:1", or "0.9535:1" if it is not a simple one."""
+    if max(ratio.numerator, ratio.denominator) <= _LARGEST_SIMPLE:
+        return f"{ratio.numerator}:{ratio.denominator}"
+    return f"{_new_shares(ratio)}:1"
+
+
+def split_text(split: "Split") -> str:
+    """Return what a split is, and whether it was applied and why."""
+    ratio = split.ratio
+    if split.is_plain:
+        what = f"Split of {split.day}: {ratio.numerator} new for {ratio.denominator} old shares."
+    else:
+        what = (
+            f"On {split.day} the price source reports {_new_shares(ratio)} new shares for one old "
+            "share. This can be a spin-off or another adjustment that changed the prices but not "
+            "the number of your shares, or a stock dividend, which did change it. Compare the "
+            "number of your shares with your broker's statement."
         )
-    size = plain_number(rounded_decimal(Decimal(ratio.numerator) / ratio.denominator, 4))
-    return (
-        f"On {day} the price source reports {size} new shares for one old share, and earlier "
-        "transactions are shown in new shares. Such a ratio can be a spin-off, in which the number "
-        "of your shares did not change. Compare it with your broker."
-    )
+    if split.is_waiting:
+        return f"{what} It is not applied until you decide."
+    decided = ", as you decided" if split.decision is not None else ""
+    if split.is_applied:
+        return f"{what} Earlier transactions are shown in new shares{decided}."
+    return f"{what} It is not applied{decided}."
+
+
+def waiting_splits_text(ticker: str, count: int) -> str:
+    """Return that doubtful splits of a stock wait for a decision of the user."""
+    if count == 1:
+        return f"1 split of {ticker} was not applied; check it."
+    return f"{count} splits of {ticker} were not applied; check them."
+
+
+def unknown_split_text(ticker: str, day: date) -> str:
+    """Return that the cached prices hold no split of a stock on a day."""
+    return f"No split of {ticker} on {day} is known."
 
 
 def early_purchase_text(first_day: date) -> str:
@@ -238,3 +276,8 @@ def snapshot_date_text(scan_date: date, bought: date) -> str | None:
         f"Recorded after the fact: the ratings are those of {scan_date}, not of the purchase on "
         f"{bought}."
     )
+
+
+def _new_shares(ratio: Fraction) -> str:
+    exact = Decimal(ratio.numerator) / ratio.denominator
+    return plain_number(rounded_decimal(exact, PER_SHARE_DECIMALS))

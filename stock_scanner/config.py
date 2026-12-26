@@ -787,7 +787,8 @@ class PortfolioSettings(_Section):
     price_decimals: int = Field(ge=2, le=12)
     max_number: int = Field(gt=0)
     cached_price_digits: int = Field(ge=6, le=15)
-    max_plain_split: int = Field(ge=1)
+    max_plain_smaller: int = Field(ge=1)
+    max_plain_larger: int = Field(ge=1)
 
 
 class Settings(_Section):

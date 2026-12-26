@@ -138,11 +138,11 @@ def test_only_transactions_before_the_split_day_are_adjusted(
     assert entry.shares * entry.price == entry.transaction.shares * entry.transaction.price
 
 
-def test_the_cache_and_the_portfolio_mean_the_same_split_day() -> None:
+def test_the_cache_and_the_portfolio_mean_the_same_split_day(settings: Settings) -> None:
     bars = make_bars({"2024-02-29": 100.0, "2024-03-01": 101.0}, split_ratio={"2024-03-01": 4.0})
     # 400 was traded on the day before; on the split day the price is that of new shares.
     assert adjusted_bars(bars)["raw_close"].tolist() == [400.0, 101.0]
-    assert splits_in(bars, 20) == (FOUR_FOR_ONE,)
+    assert splits_in(bars, settings.portfolio, {}) == (FOUR_FOR_ONE,)
 
 
 def test_two_splits_and_a_reverse_split() -> None:
@@ -157,23 +157,88 @@ def test_two_splits_and_a_reverse_split() -> None:
 @pytest.mark.parametrize(
     ("ratio", "expected", "is_plain"),
     [
+        (4.0, Fraction(4), True),
+        (1.5, Fraction(3, 2), True),
+        (0.125, Fraction(1, 8), True),
+        (0.0333333333333333, Fraction(1, 30), True),
         (0.333333333333333, Fraction(1, 3), True),
-        (0.2, Fraction(1, 5), True),
-        (1.05, Fraction(21, 20), True),
-        (50.0, Fraction(50), True),
+        # The smaller number is at most 10, the larger one at most 100.
+        (1.1, Fraction(11, 10), True),
+        (12 / 11, Fraction(repr(12 / 11)), False),
+        (100.0, Fraction(100), True),
+        (101.0, Fraction(101), False),
+        (0.01, Fraction(1, 100), True),
+        (1 / 101, Fraction(1, 101), False),
+        (99 / 10, Fraction(99, 10), True),
+        (10 / 99, Fraction(10, 99), True),
+        (1.05, Fraction(21, 20), False),
         (1.061, Fraction(1061, 1000), False),
-        (0.9535, Fraction(9535, 10000), False),
+        (2.39, Fraction(239, 100), False),
+        (0.9535, Fraction(1907, 2000), False),
     ],
 )
-def test_ratios_of_the_cache(ratio: float, expected: Fraction, is_plain: bool) -> None:
+def test_plain_and_doubtful_ratios(
+    ratio: float, expected: Fraction, is_plain: bool, settings: Settings
+) -> None:
     bars = make_bars({"2024-03-01": 10.0}, split_ratio={"2024-03-01": ratio})
-    (split,) = splits_in(bars, 20)
+    (split,) = splits_in(bars, settings.portfolio, {})
     assert (split.ratio, split.is_plain) == (expected, is_plain)
+    assert (split.is_applied, split.is_waiting) == (is_plain, not is_plain)
+    for decision in (True, False):
+        (split,) = splits_in(bars, settings.portfolio, {date(2024, 3, 1): decision})
+        assert (split.is_applied, split.is_waiting) == (decision, False)
+
+
+def test_only_applied_splits_change_a_transaction() -> None:
+    odd = Split(date(2024, 5, 1), Fraction(1907, 2000), is_plain=False)
+    own = typed(1, BUY, "2024-01-02", "4", "254")
+    entry = adjust_for_splits(own, [FOUR_FOR_ONE, odd])
+    assert (entry.shares, entry.price, entry.splits) == (16, D("63.5"), (FOUR_FOR_ONE, odd))
+    assert adjust_for_splits(own, [replace(odd, decision=True)]).shares == D("3.814")
+    assert adjust_for_splits(own, [replace(FOUR_FOR_ONE, decision=False)]).shares == 4
+
+
+def test_a_refusal_names_a_doubtful_split_that_can_be_the_reason() -> None:
+    dividend = Split(date(2024, 2, 1), Fraction(21, 20), is_plain=False)
+    bought, sold = (
+        typed(1, BUY, "2024-01-02", "100", "10"),
+        typed(2, SELL, "2024-03-01", "105", "9"),
+    )
+    with pytest.raises(OversoldError, match="1 split of ABC was not applied; check it"):
+        positions(bought, sold, splits=(dividend,))
+    (closed,) = positions(bought, sold, splits=(replace(dividend, decision=True),))
+    assert not closed.is_open
+
+
+def test_a_closed_position_waits_for_no_later_split() -> None:
+    odd = Split(date(2024, 5, 1), Fraction(1061, 1000), is_plain=False)
+    buy, sell = typed(1, BUY, "2024-01-02", "5", "10"), typed(2, SELL, "2024-03-01", "5", "9")
+    assert positions(buy, sell, splits=(odd,))[0].waiting_splits == ()
+    assert positions(buy, splits=(odd,))[0].waiting_splits == (odd,)
+
+
+@pytest.mark.parametrize(
+    ("split", "parts"),
+    [
+        (FOUR_FOR_ONE, ("4 new for 1 old", "are shown in new shares.")),
+        (replace(FOUR_FOR_ONE, decision=False), ("4 new for 1 old", "not applied, as you decided")),
+        (
+            Split(date(2024, 3, 1), Fraction(1907, 2000), is_plain=False),
+            ("0.9535 new shares", "spin-off", "broker's statement", "until you decide"),
+        ),
+        (
+            Split(date(2024, 3, 1), Fraction(1907, 2000), is_plain=False, decision=True),
+            ("0.9535 new shares", "in new shares, as you decided."),
+        ),
+    ],
+)
+def test_the_sentence_of_a_split(split: Split, parts: tuple[str, ...]) -> None:
+    assert all(part in texts.split_text(split) for part in parts)
 
 
 def test_a_split_never_changes_the_cost() -> None:
     entries = (typed(1, BUY, "2024-01-02", "7", "33.33", "1.11"),)
-    odd = Split(date(2024, 2, 1), Fraction(1061, 1000), is_plain=False)
+    odd = Split(date(2024, 2, 1), Fraction(1061, 1000), is_plain=False, decision=True)
     assert positions(*entries, splits=(odd,))[0].cost_basis == positions(*entries)[0].cost_basis
 
 
@@ -317,13 +382,17 @@ def test_totals_say_what_they_leave_out() -> None:
         position_figures(unpriced, None, index),
         position_figures(replace(early, ticker="OLD"), price, index),
     ]
-    totals = portfolio_totals(entries, ["BAD"])
+    totals = portfolio_totals(entries, ["BAD"], {"HON": 1, "IBM": 2})
     assert (totals.invested, totals.value, totals.unrealised) == (2100, 1320, 220)
     # Only of what the valued shares cost.
     assert totals.unrealised_return == Decimal(220) / 1100
     assert totals.without_price == ("NOP",)
     assert totals.index.left_out == ("NOP", "OLD")
     assert (totals.index.figures.result, totals.index.difference) == (100, 100)
+    assert totals.waiting_splits == (
+        "1 split of HON was not applied; check it.",
+        "2 splits of IBM were not applied; check them.",
+    )
     assert len(totals.left_out) == 3
     assert all(
         name in text for name, text in zip(("NOP", "OLD", "BAD"), totals.left_out, strict=True)
@@ -331,7 +400,7 @@ def test_totals_say_what_they_leave_out() -> None:
 
 
 def test_totals_of_nothing() -> None:
-    totals = portfolio_totals([], [])
+    totals = portfolio_totals([], [], {})
     assert (totals.invested, totals.value, totals.realised) == (0, 0, 0)
     assert (totals.unrealised_return, totals.index.figures, totals.left_out) == (None, None, ())
 

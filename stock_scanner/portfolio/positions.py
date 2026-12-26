@@ -19,9 +19,12 @@ from stock_scanner.portfolio.transactions import Transaction, TransactionError, 
 class OversoldError(TransactionError):
     """More shares are sold than are held on a day."""
 
-    def __init__(self, ticker: str, day: date) -> None:
-        """Say which stock and which day; the numbers of shares are left out on purpose."""
-        super().__init__(texts.oversold_text(ticker, day))
+    def __init__(self, ticker: str, day: date, waiting: int = 0) -> None:
+        """Say which stock and which day; the numbers of shares are left out on purpose.
+
+        `waiting` is how many doubtful splits of the shares held on that day are not applied.
+        """
+        super().__init__(texts.oversold_text(ticker, day, waiting))
         self.day = day
 
 
@@ -117,6 +120,17 @@ class Position:
         return None if self.is_open else self.changed_on
 
     @property
+    def splits(self) -> tuple[Split, ...]:
+        """All splits after its first purchase, applied or not, oldest first."""
+        return self.movements[0].entry.splits
+
+    @property
+    def waiting_splits(self) -> tuple[Split, ...]:
+        """The splits that the user has to decide on: a later one changes no closed position."""
+        end = self.closed_on or date.max
+        return tuple(split for split in self.splits if split.is_waiting and split.day <= end)
+
+    @property
     def total_cost(self) -> Decimal:
         """What all purchases cost together."""
         return sum((entry.transaction.money for entry in self.purchases), ZERO)
@@ -201,7 +215,13 @@ def build_positions(
         tolerance = half * entry.factor.numerator / entry.factor.denominator
         left = shares - entry.shares
         if not movements or left < -tolerance:
-            raise OversoldError(ticker, transaction.day)
+            before = {
+                split
+                for movement in movements
+                for split in movement.entry.splits
+                if split.is_waiting and split.day <= transaction.day
+            }
+            raise OversoldError(ticker, transaction.day, len(before))
         if left <= tolerance:
             movements.append(Movement(entry, ZERO, ZERO, sold_cost=cost, sold_share=Decimal(1)))
             positions.append(Position(ticker, tuple(movements)))

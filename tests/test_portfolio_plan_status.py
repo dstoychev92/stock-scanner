@@ -20,7 +20,13 @@ from stock_scanner.portfolio.plan_status import (
     plan_status,
 )
 from stock_scanner.portfolio.snapshot import PurchaseSnapshot, ShownLevel, SnapshotState
-from stock_scanner.portfolio.splits import AdjustedTransaction, Split, adjust_for_splits, splits_in
+from stock_scanner.portfolio.splits import (
+    AdjustedTransaction,
+    Split,
+    adjust_for_splits,
+    bars_in_own_shares,
+    splits_in,
+)
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.strategies import Strategy
 from tests.plan_helpers import QUIET, Bar, ohlc, signal_on
@@ -182,8 +188,37 @@ def test_a_split_after_the_purchase(settings: Settings) -> None:
     bars = after_quiet(QUIET, QUIET)
     bars.loc[pd.Timestamp(day(32)), "split_ratio"] = 4.0
     # The cache is in new shares: 400 was paid for an old one.
-    found = status(bars, settings, price="400", splits=splits_in(bars, 20))
+    found = status(bars, settings, price="400", splits=splits_in(bars, settings.portfolio, {}))
     assert (found.paid, found.stop, found.target) == (100, 98.5, 103)
+
+
+def test_a_split_that_is_not_applied(settings: Settings) -> None:
+    """The levels are in the dollars that were paid, on both sides of a spin-off."""
+    # Before it 100 was traded. The source shows 80 there, a quarter more shares for each old one.
+    bars = after_quiet(QUIET, QUIET, (81, 82, 79, 80))
+    spin_off = pd.Timestamp(day(33))
+    before = bars.index < spin_off
+    bars.loc[before, ["open", "high", "low", "close", "adj_close"]] /= 1.251
+    bars.loc[spin_off, "split_ratio"] = 1.251
+    splits = splits_in(bars, settings.portfolio, {})
+    assert [split.is_applied for split in splits] == [False]
+    own = bars_in_own_shares(bars, splits)
+    assert own["close"].iloc[[BOUGHT, -1]].tolist() == pytest.approx([100, 80])
+    found = status(own, settings, splits=splits)
+    # The price fell with the spin-off, as it does with a dividend.
+    assert (found.paid, found.stop, found.target) == (100, 98.5, 103)
+    assert found.stop_reached_on == day(33)
+    held = level_status(bought(splits=splits), snapshot(day(29)), own, splits, None, settings)
+    assert (held.price, held.closed_below_on) == (98, day(33))
+
+    applied = splits_in(bars, settings.portfolio, {day(33): True})
+    assert bars_in_own_shares(bars, applied) is bars
+    found = status(bars, settings, splits=applied)
+    assert found.paid == pytest.approx(100 / 1.251)
+    assert found.stop_reached_on is None
+    held = level_status(bought(splits=applied), snapshot(day(29)), bars, applied, None, settings)
+    assert held.price == pytest.approx(98 / 1.251, abs=1e-4)
+    assert held.closed_below_on is None
 
 
 def test_a_dividend_is_no_adjustment_of_the_levels(settings: Settings) -> None:

@@ -1,6 +1,6 @@
 """The figures of a position together, and the totals over all of them."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -50,6 +50,8 @@ class Totals:
         index: All positions together beside the same money in the index.
         without_price: The tickers whose value is not known.
         left_out: Sentences about what the figures leave out.
+        waiting_splits: Sentences about doubtful splits that are not applied: the figures of these
+            stocks can be wrong until the user decides.
     """
 
     invested: Decimal
@@ -60,6 +62,7 @@ class Totals:
     index: TotalComparison
     without_price: tuple[str, ...]
     left_out: tuple[str, ...]
+    waiting_splits: tuple[str, ...]
 
 
 def position_figures(
@@ -75,12 +78,15 @@ def position_figures(
     return PositionFigures(position, valuation, compare_with_index(position, result, index))
 
 
-def portfolio_totals(entries: Sequence[PositionFigures], broken: Sequence[str]) -> Totals:
+def portfolio_totals(
+    entries: Sequence[PositionFigures], broken: Sequence[str], waiting: Mapping[str, int]
+) -> Totals:
     """Add up the figures of all positions.
 
     Args:
         entries: The positions.
         broken: The stocks whose records give no position.
+        waiting: How many splits of which stocks wait for a decision.
     """
     held = [entry for entry in entries if entry.position.is_open]
     valued = [entry for entry in held if entry.valuation is not None]
@@ -104,5 +110,8 @@ def portfolio_totals(entries: Sequence[PositionFigures], broken: Sequence[str]) 
                 ("All totals leave", broken),
             )
             if tickers
+        ),
+        waiting_splits=tuple(
+            texts.waiting_splits_text(ticker, count) for ticker, count in waiting.items()
         ),
     )

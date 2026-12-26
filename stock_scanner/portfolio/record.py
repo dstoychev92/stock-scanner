@@ -1,11 +1,13 @@
 """Records, changes and deletes purchases and sales, and refuses what cannot be right.
 
+It also stores what the user decided about a split.
+
 Log messages name the stock and the number of the transaction, never shares or money.
 """
 
 import logging
-from collections.abc import Callable, Sequence
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -37,6 +39,10 @@ logger = logging.getLogger(__name__)
 
 class UnknownStockError(TransactionError):
     """The app knows neither a price nor a member list entry of the ticker."""
+
+
+class UnknownSplitError(TransactionError):
+    """The cached prices hold no split of the stock on this day."""
 
 
 class UnknownTransactionError(TransactionError):
@@ -105,8 +111,8 @@ def record_transaction(
     draft = make_draft(name, kind, form, local_day(moment), settings.portfolio)
     is_purchase = kind is TransactionKind.BUY
     snapshot = take_snapshot(name, strategy, settings, moment) if is_purchase else None
-    splits = _splits(name, settings)
     with closing(PortfolioStore(settings.storage.portfolio_db)) as store, store.alone():
+        splits = _splits(store, name, settings)
         transaction_id = store.add(draft, moment, snapshot)
         if not is_purchase:
             build_positions(
@@ -126,15 +132,12 @@ def change_transaction(
         TransactionError: If it cannot be right. `UnknownTransactionError` if it is not stored,
             `OversoldError` if more would be sold than held on some day.
     """
-
-    def change(store: PortfolioStore, old: Transaction) -> None:
-        draft = make_draft(old.ticker, old.kind, form, local_day(moment), settings.portfolio)
-        store.change(transaction_id, draft, moment)
-
     with closing(PortfolioStore(settings.storage.portfolio_db)) as store, store.alone():
         old = _find(store, transaction_id)
-        splits = _splits(old.ticker, settings)
-        _change_history(store, old, change, splits, settings)
+        splits = _splits(store, old.ticker, settings)
+        draft = make_draft(old.ticker, old.kind, form, local_day(moment), settings.portfolio)
+        with _whole_history(store, old.ticker, settings):
+            store.change(transaction_id, draft, moment)
         stored = _find(store, transaction_id)
         snapshot = store.snapshots(old.ticker).get(transaction_id)
     logger.info("changed transaction %d of %s", transaction_id, old.ticker)
@@ -150,33 +153,61 @@ def delete_transaction(transaction_id: int, settings: Settings) -> Transaction:
     """
     with closing(PortfolioStore(settings.storage.portfolio_db)) as store, store.alone():
         old = _find(store, transaction_id)
-        splits = _splits(old.ticker, settings)
-        _change_history(store, old, lambda own, _: own.delete(transaction_id), splits, settings)
+        with _whole_history(store, old.ticker, settings):
+            store.delete(transaction_id)
     logger.info("deleted transaction %d of %s", transaction_id, old.ticker)
     return old
 
 
-def _change_history(
-    store: PortfolioStore,
-    old: Transaction,
-    change: Callable[[PortfolioStore, Transaction], None],
-    splits: Sequence[Split],
-    settings: Settings,
-) -> None:
-    """Make a change and refuse it if a sale is then larger than what was held.
+def decide_split(
+    ticker: str, day: date, applied: bool, settings: Settings, moment: datetime
+) -> Split:
+    """Store whether a split changes the user's number of shares, and return it with the decision.
+
+    Args:
+        ticker: The stock, in any spelling that `canonical_ticker` knows.
+        day: The day of the split in the price cache.
+        applied: Whether earlier transactions are turned into new shares.
+        settings: Application settings.
+        moment: The current time.
+
+    Raises:
+        TransactionError: `UnknownSplitError` if the price cache has no such split,
+            `OversoldError` if more would be sold than held on some day.
+    """
+    name = canonical_ticker(ticker)
+    with closing(PortfolioStore(settings.storage.portfolio_db)) as store, store.alone():
+        if all(split.day != day for split in _splits(store, name, settings)):
+            raise UnknownSplitError(texts.unknown_split_text(name, day))
+        with _whole_history(store, name, settings):
+            store.decide_split(name, day, applied, moment)
+        decided = next(split for split in _splits(store, name, settings) if split.day == day)
+    logger.info("split of %s on %s: applied is now %s", name, day, applied)
+    return decided
+
+
+@contextmanager
+def _whole_history(store: PortfolioStore, ticker: str, settings: Settings) -> Iterator[None]:
+    """Refuse the change that the block makes if a sale is then larger than what was held.
 
     A history that is broken already, by a split that became known later, can be changed freely:
     else it could only be repaired in one step.
     """
-    decimals = settings.portfolio.share_decimals
+
+    def check() -> None:
+        splits = _splits(store, ticker, settings)
+        build_positions(
+            ticker, store.transactions(ticker), splits, settings.portfolio.share_decimals
+        )
+
     try:
-        build_positions(old.ticker, store.transactions(old.ticker), splits, decimals)
+        check()
         was_whole = True
     except OversoldError:
         was_whole = False
-    change(store, old)
+    yield
     if was_whole:
-        build_positions(old.ticker, store.transactions(old.ticker), splits, decimals)
+        check()
 
 
 def _find(store: PortfolioStore, transaction_id: int) -> Transaction:
@@ -186,6 +217,7 @@ def _find(store: PortfolioStore, transaction_id: int) -> Transaction:
     return found
 
 
-def _splits(ticker: str, settings: Settings) -> tuple[Split, ...]:
+def _splits(store: PortfolioStore, ticker: str, settings: Settings) -> tuple[Split, ...]:
     with closing(PriceStore(settings.storage.price_db)) as prices:
-        return splits_in(prices.load_bars(ticker), settings.portfolio.max_plain_split)
+        bars = prices.load_bars(ticker)
+    return splits_in(bars, settings.portfolio, store.split_decisions(ticker))

@@ -42,6 +42,16 @@ CREATE TABLE purchase_snapshots (
     document TEXT NOT NULL
 );
 """,
+    # What the user decided about a split of the price cache; without a row, the default counts.
+    """
+CREATE TABLE split_decisions (
+    ticker TEXT NOT NULL,
+    date TEXT NOT NULL,
+    applied INTEGER NOT NULL CHECK (applied IN (0, 1)),
+    changed_at TEXT NOT NULL,
+    PRIMARY KEY (ticker, date)
+) WITHOUT ROWID;
+""",
 ]
 
 
@@ -99,7 +109,23 @@ class PortfolioStore:
             for row in rows
         }
 
+    def split_decisions(self, ticker: str) -> dict[date, bool]:
+        """Return whether the user wants splits of a stock applied, by the day of the split."""
+        rows = self._connection.execute(
+            "SELECT date, applied FROM split_decisions WHERE ticker = ?", (ticker,)
+        )
+        return {date.fromisoformat(row["date"]): bool(row["applied"]) for row in rows}
+
     # Writing: only inside `alone`
+
+    def decide_split(self, ticker: str, day: date, applied: bool, moment: datetime) -> None:
+        """Store whether a split is applied, in place of an earlier decision."""
+        self._connection.execute(
+            "INSERT INTO split_decisions (ticker, date, applied, changed_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT (ticker, date) DO UPDATE"
+            " SET applied = excluded.applied, changed_at = excluded.changed_at",
+            (ticker, day.isoformat(), int(applied), moment_text(moment)),
+        )
 
     def add(
         self, draft: TransactionDraft, moment: datetime, snapshot: PurchaseSnapshot | None

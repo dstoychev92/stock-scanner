@@ -13,6 +13,7 @@ from stock_scanner.portfolio.money import (
     rounded_decimal,
 )
 from stock_scanner.portfolio.splits import AdjustedTransaction
+from stock_scanner.portfolio.texts import split_ratio_text, split_text
 from stock_scanner.portfolio.view import PortfolioView, PositionView
 
 TRANSACTIONS_FILE = "transactions.csv"
@@ -31,6 +32,7 @@ TRANSACTION_COLUMNS = [
     "changed_at",
     "split_adjusted_shares",
     "split_adjusted_price",
+    "applied_splits",
 ]
 POSITION_COLUMNS = [
     "ticker",
@@ -77,6 +79,11 @@ def transactions_csv(entries: Iterable[AdjustedTransaction], share_decimals: int
             entry.transaction.changed_at.isoformat(timespec="seconds"),
             plain_number(rounded_decimal(entry.shares, share_decimals)),
             plain_number(rounded_decimal(entry.price, share_decimals)),
+            "; ".join(
+                f"{split.day} {split_ratio_text(split.ratio)}"
+                for split in entry.splits
+                if split.is_applied
+            ),
         ]
         for entry in entries
     ]
@@ -97,7 +104,8 @@ def positions_csv(view: PortfolioView, benchmark: str, share_decimals: int) -> s
 def _position_row(entry: PositionView, benchmark: str, share_decimals: int) -> list[object]:
     position, valuation, index = entry.position, entry.figures.valuation, entry.figures.index
     figures = index.figures
-    remarks = [*entry.notices, *([index.problem] if index.problem else [])]
+    splits = [split_text(split) for split in position.splits]
+    remarks = [*splits, *entry.notices, *([index.problem] if index.problem else [])]
     return [
         position.ticker,
         entry.name,
