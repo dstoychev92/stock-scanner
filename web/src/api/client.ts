@@ -15,6 +15,8 @@ import type {
   Company,
   CompanyStatus,
   ExplanationAnswer,
+  Learning,
+  LearningCount,
   LoggedOutlooks,
   Meta,
   News,
@@ -250,6 +252,42 @@ export const api = {
 
   markAllAlertsSeen: (): Promise<AlertCounts> =>
     answer(client.PUT("/api/alerts/seen")),
+
+  learning: (signal?: AbortSignal): Promise<Learning> =>
+    answer(client.GET("/api/learning", { signal })),
+
+  learningCount: (signal?: AbortSignal): Promise<LearningCount> =>
+    answer(client.GET("/api/learning/count", { signal })),
+
+  reviewLearning: (): Promise<Learning> =>
+    answer(client.POST("/api/learning/review", { body: {} })),
+
+  decideProposal: (
+    id: number,
+    decision: "approve" | "reject"
+  ): Promise<Learning> => {
+    const init = { params: { path: { proposal_id: id } }, body: {} }
+    return answer(
+      decision === "approve"
+        ? client.POST("/api/learning/proposals/{proposal_id}/approve", init)
+        : client.POST("/api/learning/proposals/{proposal_id}/reject", init)
+    )
+  },
+
+  undoWeight: (version: number): Promise<Learning> =>
+    answer(
+      client.POST("/api/learning/weights/{version}/undo", {
+        params: { path: { version } },
+        body: {},
+      })
+    ),
+
+  removeLesson: (id: number): Promise<Learning> =>
+    answer(
+      client.DELETE("/api/learning/lessons/{lesson_id}", {
+        params: { path: { lesson_id: id } },
+      })
+    ),
 }
 
 /** The files of the portfolio, for links that download them. */

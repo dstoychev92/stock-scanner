@@ -1,4 +1,4 @@
-import type { TrackRecord } from "@/api/types"
+import type { AdjustmentRecord, DescribedName } from "@/api/types"
 import {
   formatCorrelation,
   formatCount,
@@ -9,11 +9,21 @@ import {
 import { fewCasesOf } from "./fewCases"
 import { SideBySideTable } from "./SideBySideTable"
 
+interface AdjustmentTablesProps {
+  name: string
+  adjustment: AdjustmentRecord
+  /** The mark of figures from too few cases. */
+  tooFewCases: DescribedName
+}
+
 /** What followed the news adjustments, and whether they made the ratings better. */
-export function AdjustmentTables({ record }: { record: TrackRecord }) {
-  const { groups, correlations, correlation_text: text } = record.adjustment
-  const { name } = record.texts.adjustment
-  const fewCases = fewCasesOf(record)
+export function AdjustmentTables({
+  name,
+  adjustment,
+  tooFewCases,
+}: AdjustmentTablesProps) {
+  const { groups, correlations, correlation_text: text } = adjustment
+  const fewCases = fewCasesOf(tooFewCases)
   return (
     <>
       <SideBySideTable

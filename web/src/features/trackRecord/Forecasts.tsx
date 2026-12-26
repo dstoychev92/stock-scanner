@@ -42,7 +42,7 @@ export function FiguresTable({ label, record, sides }: ForecastsProps) {
           className: "w-26",
         },
       ]}
-      fewCases={fewCasesOf(record)}
+      fewCases={fewCasesOf(record.texts.too_few_cases)}
     />
   )
 }
@@ -81,7 +81,7 @@ export function CalibrationTable({
           className: "w-54",
         },
       ]}
-      fewCases={fewCasesOf(record)}
+      fewCases={fewCasesOf(record.texts.too_few_cases)}
     />
   )
 }

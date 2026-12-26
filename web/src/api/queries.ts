@@ -16,6 +16,8 @@ import type {
   Alerts,
   ChartRange,
   Check,
+  Learning,
+  LearningCount,
   ScanStatus,
   Split,
   StoredCheck,
@@ -24,6 +26,7 @@ import type {
 } from "./types"
 
 const STATUS_POLL_MS = 1000
+const REVIEW_POLL_MS = 3000
 // How long a position is held changes at midnight, without any scan.
 const PORTFOLIO_FRESH_MS = 10 * 60 * 1000
 
@@ -54,6 +57,10 @@ const keys = {
   alertCounts: ["alerts", "count"],
   alertLog: ["alerts", "log"],
   markAlerts: ["mark-alerts"],
+  learning: ["learning"],
+  learningPage: ["learning", "all"],
+  learningCount: ["learning", "count"],
+  reviewLearning: ["review-learning"],
 }
 
 export function createQueryClient(): QueryClient {
@@ -234,6 +241,7 @@ export function useScanStatus() {
             .add(keys.loggedOutlooks)
             .add(keys.portfolio)
             .add(keys.alerts)
+            .add(keys.learning)
         }
       }
       for (const queryKey of outdated) {
@@ -539,6 +547,118 @@ export function useMarkAllAlertsSeen() {
     () => api.markAllAlertsSeen(),
     (alert) => alert.seen_at ?? new Date().toISOString()
   )
+}
+
+/**
+ * The newest review of the results, the proposals and what was approved. Asked for again and again
+ * while the server makes a review that this page did not ask for, or did before a reload.
+ */
+export function useLearning() {
+  const queryClient = useQueryClient()
+  return useQuery({
+    queryKey: keys.learningPage,
+    queryFn: async ({ signal }) => {
+      const learning = await api.learning(signal)
+      showWaiting(queryClient, learning)
+      return learning
+    },
+    // When the next review is due changes with the day, without any scan.
+    staleTime: PORTFOLIO_FRESH_MS,
+    refetchInterval: (query) =>
+      query.state.data?.review_running ? REVIEW_POLL_MS : false,
+  })
+}
+
+/** How many proposals wait for the user. */
+export function useLearningCount() {
+  return useQuery({
+    queryKey: keys.learningCount,
+    queryFn: ({ signal }) => api.learningCount(signal),
+    staleTime: PORTFOLIO_FRESH_MS,
+  })
+}
+
+/** The number beside the navigation follows what the page shows. */
+function showWaiting(queryClient: QueryClient, { waiting }: Learning) {
+  queryClient.setQueryData<LearningCount>(keys.learningCount, { waiting })
+}
+
+/** Shows the answer to a change, which has everything about learning in it. */
+async function showLearning(queryClient: QueryClient, learning: Learning) {
+  // An older answer that is still on its way must not replace this one.
+  await queryClient.cancelQueries({ queryKey: keys.learning })
+  queryClient.setQueryData(keys.learningPage, learning)
+  showWaiting(queryClient, learning)
+}
+
+/** Makes a review, which takes about a minute. It goes on when the user leaves the page. */
+export function useReviewLearning() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: keys.reviewLearning,
+    mutationFn: () => api.reviewLearning(),
+    onSuccess: (learning) => showLearning(queryClient, learning),
+    // Another window may have started one: show that it runs.
+    onError: () => queryClient.invalidateQueries({ queryKey: keys.learning }),
+  })
+}
+
+/** A review that was asked for here, and what came of it. */
+export interface ReviewRequest {
+  isPending: boolean
+  submittedAt: number
+  message: string | null
+  error: Error | null
+}
+
+/** The last review that was asked for here; null if none was. */
+export function useLastReviewRequest(): ReviewRequest | null {
+  const requests = useMutationState({
+    filters: { mutationKey: keys.reviewLearning },
+    select: ({ state }) => ({
+      isPending: state.status === "pending",
+      submittedAt: state.submittedAt,
+      message: (state.data as Learning | undefined)?.message ?? null,
+      error: state.error,
+    }),
+  })
+  return requests.at(-1) ?? null
+}
+
+/** What the user decides, by the id of the proposal or lesson or the version of the weights. */
+export interface LearningDecision {
+  kind: "approve" | "reject" | "undo" | "remove"
+  id: number
+}
+
+function sendDecision({ kind, id }: LearningDecision): Promise<Learning> {
+  switch (kind) {
+    case "undo":
+      return api.undoWeight(id)
+    case "remove":
+      return api.removeLesson(id)
+    default:
+      return api.decideProposal(id, kind)
+  }
+}
+
+/**
+ * Puts a decision into effect. No stored rating changes, only those of the next scan run, but the
+ * shares of the parts in the meta data are those of the weights in effect.
+ */
+export function useDecideLearning() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: sendDecision,
+    onSuccess: async (learning, { kind }) => {
+      await showLearning(queryClient, learning)
+      if (kind === "approve" || kind === "undo") {
+        void queryClient.invalidateQueries({ queryKey: keys.meta })
+      }
+    },
+    // The reason can be a decision in another window.
+    onError: () => queryClient.invalidateQueries({ queryKey: keys.learning }),
+  })
 }
 
 /** Asks again for everything that could not be loaded. */

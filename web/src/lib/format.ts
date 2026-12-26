@@ -170,6 +170,32 @@ export function formatReturn(fraction: number | null): string {
   return fraction === null ? DASH : `${signedTwoDecimals(100 * fraction)}%`
 }
 
+/** The weight of a part of a strategy, relative to the others: "2", "0.75". */
+export function formatPartWeight(weight: number | null): string {
+  return weight === null ? DASH : upToFourDecimals(weight)
+}
+
+/** A mean return, given in percent: -3.1 as "-3.10%". */
+export function formatMeanReturn(percent: number | null): string {
+  return percent === null ? DASH : `${signedTwoDecimals(percent)}%`
+}
+
+/**
+ * A difference between two returns in percentage points: "+0.32". One that would read as none
+ * gets another decimal, because its sign counts: "-0.004".
+ */
+export function formatDifference(points: number | null): string {
+  if (points === null) return DASH
+  const text = signedTwoDecimals(points)
+  return Number(text) === 0 && points !== 0 ? signedThreeDecimals(points) : text
+}
+
+/** The uncertainty of such a difference: "±1.17". */
+export function formatUncertainty(points: number): string {
+  const text = twoDecimals(points)
+  return `±${Number(text) === 0 && points !== 0 ? threeDecimals(points) : text}`
+}
+
 /** A share, given as a fraction: 0.5422 as "54.2%". */
 export function formatShare(fraction: number | null): string {
   return fraction === null ? DASH : `${exactlyOneDecimal(100 * fraction)}%`

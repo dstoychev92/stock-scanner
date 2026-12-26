@@ -106,3 +106,25 @@ export type AlertLog = Schemas["AlertLogResponse"]
 export type LoggedAlert = Schemas["LoggedAlertOut"]
 export type AlertAfter = Schemas["AlertAfterOut"]
 export type AlertTriggerFigures = Schemas["AlertTriggerFiguresOut"]
+export type AdjustmentRecord = Schemas["AdjustmentRecordOut"]
+export type Learning = Schemas["LearningResponse"]
+export type LearningCount = Schemas["LearningCountResponse"]
+export type LearningReview = Schemas["LearningReviewOut"]
+export type LearningPart = Schemas["LearningPartOut"]
+/** What a part of a review and a proposed weight have in common: the figures. */
+export type LearningEvidence = Pick<
+  LearningPart,
+  | "horizon"
+  | "live"
+  | "live_dates"
+  | "enough_dates"
+  | "live_judged_difference"
+  | "live_standard_error"
+  | "live_is_clear"
+  | "backtest"
+>
+export type LearningSide = Schemas["LearningSideOut"]
+export type LearningSummary = Schemas["LearningSummaryOut"]
+export type WeightProposal = Schemas["WeightProposalOut"]
+export type LessonProposal = Schemas["LessonProposalOut"]
+export type Lesson = Schemas["LessonOut"]
