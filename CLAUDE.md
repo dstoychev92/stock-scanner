@@ -340,7 +340,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   with the comparison with the baseline and the correlation of the rating bands,
   `run.py` puts it together (each strategy is checked at its own `check_horizons`; one that is not
   in `[backtest] horizons` has figures for the bands of these strategies only),
-  `texts.py` names, sentences (also what followed a sign, `sign_past_text`) and the notes that every
+  `texts.py` names, sentences (also what followed a sign, `sign_past_text`, and in one line for the alerts, `sign_past_line`) and the notes that every
   display must show. Figures whose `enough_cases` is false are stored, but a display must
   not show them.
 - `stock_scanner/chance/`: the "chance of gain", a probability by a model that code fits to past
@@ -468,7 +468,9 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   changed record `check_after_change`, called by the API and the commands), `after.py` what the
   price did after the alerts, `notify.py` the desktop notification of a run (stocks only, never a
   price; tests must not show a real one), `view.py` reads everything for the screens, `texts.py` the
-  sentences, built from the stored facts when they are read. No price in a log line.
+  sentences, built from the stored facts when they are read. No price in a log line. The level of an
+  alert is that of the registry now; the one in the log is only a record of the day. `view.py` says
+  once why a rule could not be checked for any stock (`not_checked_for_all`).
 - `stock_scanner/storage/alert_store.py`: the log of alerts and their ends (append-only, the
   database refuses changes), the marks "seen" and the last check per stock. In
   `data/portfolio.sqlite` with the migration list of `portfolio_store.py`, never in `app.sqlite`.
@@ -493,7 +495,9 @@ In `web/src/`:
 - `api/`: `schema.d.ts` (generated), `types.ts` (short names for it),
   `client.ts` (the only code that calls the API), `queries.ts` (hooks).
 - `app/`: routes, navigation (`sections.ts`), header, footer. The header stays on one row from
-  1280 px on: the market sentence gives way first, then the scan time while a scan runs.
+  1280 px on: the market sentence gives way first, then the scan time while a scan runs or below
+  1360 px, then during a run the date of the prices, last the name of the phase, which is cut off.
+  `AlertCount.tsx` is the number of alerts not marked as seen, as the server counts them.
   `AppShell.tsx` holds the forms of the portfolio, `RecordProvider.tsx`, for every page.
   `CheckBox.tsx` is its box for any ticker.
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
@@ -554,14 +558,26 @@ In `web/src/`:
   there are several. `PositionPage.tsx` (`/portfolio/:id`) has `TransactionTable.tsx`,
   `SplitList.tsx`, `IndexSection.tsx` and a `PurchaseSection.tsx` per purchase with
   `PurchaseComparison.tsx`, then beside now. The id of a position is that of its first purchase and
-  can change: `findPosition.ts` finds it again. `HeldTag.tsx` is the mark of a held stock; it asks
-  for the portfolio itself, because the rows of the table are memoised.
+  can change: `findPosition.ts` finds it again. `HeldTag.tsx` is the mark of a held stock, with a
+  triangle to its alerts while a serious one is not seen; it asks for the portfolio itself, because
+  the rows of the table are memoised.
   `record/`: `recordContext.ts` opens the dialogs from anywhere, `BuyButton.tsx`,
   `RowBuyButton.tsx` and `SellButton.tsx` do so. `TransactionDialog.tsx` is the form for a purchase, a sale
   and a correction, with `TransactionForm.tsx`; `DeleteDialog.tsx` asks before a deletion;
   `RecordedNotice.tsx` says above the footer what was stored. `readNumber.ts` reads a typed comma
   as a decimal point and refuses separators for thousands; whether a value is allowed is decided
   by the API. No wording may read like an order to a broker.
+- `features/alerts/`: the alerts for held stocks, `/alerts`. Sentences, suggested actions, rules and
+  counts come from the API, the names of the levels from `/api/meta`. `view.ts` is the state of the
+  page (list, level, seen ones, stock) and the form of it in the URL. `CurrentAlerts.tsx` puts the
+  current list together: the alert about the market, a `StockBlock.tsx` per stock (`stocks.ts`
+  groups, sorts and filters), `AlertRules.tsx`, the folded rule table. `useUnseenAtFirst.ts` keeps an
+  alert in its place, and in the filtered list, when it is marked. `AlertLogSections.tsx` is the
+  log: `AfterFigures.tsx`, what the price did by trigger, and `AlertLogTable.tsx`. `AlertItem.tsx` is
+  one alert with its mark, also in `PositionAlerts.tsx`, the section on the page of a position.
+  `AlertMark.tsx` is the mark in the table of positions. `LevelTag.tsx` shows a level always as a word
+  with an icon; only "serious" has a colour, and a seen one has none. `UnseenDot.tsx` marks what is
+  not seen. A mark shows at once (`useMarkAlerts` in `queries.ts`) and is taken back if it fails.
 - `features/plans/`: the plans and their test on past prices. `HowToAct.tsx` is the section in the
   details of a stock: `PlanLevels.tsx` the prices with their rules, and always with them
   `PlanTestSummary.tsx`, what the same rules did against just holding. `StockDetails.tsx` loads the
@@ -582,7 +598,7 @@ In `web/src/`:
   (green, or red with a triangle: never by colour alone), `SignText.tsx`, its tooltip with what
   followed in the past, `ActiveSigns.tsx`, a list of signs with their names, `Notes.tsx`, the notes under every display of
   statistics, `PageSection.tsx`, a titled section of a page of statistics,
-  `FiguresOrReason.tsx`, a table or why there is none yet, and `LogSourceTag.tsx`, the mark of what a check on demand logged; `components/ui/` comes from shadcn/ui, without its
+  `FilterSelect.tsx`, a choice among many or none, `FiguresOrReason.tsx`, a table or why there is none yet, and `LogSourceTag.tsx`, the mark of what a check on demand logged; `components/ui/` comes from shadcn/ui, without its
   shadows and with the colours of `index.css`.
 - `lib/`: `format.ts` is how numbers, dates and times are written, with the same
   rounding as `rounded` in `stock_scanner/numeric.py`; `formatRating` adds decimals to a rating that
