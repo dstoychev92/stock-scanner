@@ -83,9 +83,11 @@ function Loaded({
       {alerts.empty_text !== null ? (
         <p>
           {alerts.empty_text}{" "}
-          <Link to={PORTFOLIO.path} className="underline underline-offset-2">
-            Open the Portfolio
-          </Link>
+          {!alerts.has_positions && (
+            <Link to={PORTFOLIO.path} className="underline underline-offset-2">
+              Open the Portfolio
+            </Link>
+          )}
         </p>
       ) : (
         <>
@@ -130,6 +132,10 @@ function Loaded({
       )}
       {quiet.length > 0 && !isFiltered && <WithoutAlert entries={quiet} />}
       <AlertRules rules={alerts.rules} meta={meta} />
+      <NotCheckedLines
+        entries={alerts.not_checked_for_all}
+        label="Not checked for any stock"
+      />
       <Notes notes={alerts.notes} />
     </div>
   )

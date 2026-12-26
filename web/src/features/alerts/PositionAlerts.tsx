@@ -52,7 +52,10 @@ function Content({ ticker }: { ticker: string }) {
         <p>This stock has no current alert.</p>
       )}
       <NotCheckedLines
-        entries={alerts.not_checked.filter((entry) => entry.ticker === ticker)}
+        entries={[
+          ...alerts.not_checked.filter((entry) => entry.ticker === ticker),
+          ...alerts.not_checked_for_all,
+        ]}
       />
       <p>
         <Link

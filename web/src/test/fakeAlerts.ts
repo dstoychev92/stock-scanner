@@ -67,7 +67,7 @@ export const SIGN = alert({
   level: "warning",
   happened_on: "2026-12-15",
   sentence: "The warning sign “Downtrend” has been active.",
-  past: "In the past stocks rose by 0.3% after it.",
+  past: "In the past, 20 sessions after this sign: +0.30%, 400 cases.",
 })
 /** The serious alert of CCC was seen already. */
 export const EXIT = alert({
@@ -138,7 +138,7 @@ function rule(
     action: {
       kind: "keep_watching",
       name: "Keep watching",
-      text: `Keep watching after ${name}.`,
+      text: `Keep watching: look at ${name}.`,
     },
   }
 }
@@ -155,10 +155,13 @@ export const NO_ALERTS: Alerts = {
     alerts: [],
   })),
   market: null,
+  has_positions: false,
   not_checked: [],
+  not_checked_for_all: [],
   rules: [
     rule("serious", "stop_reached", "Stop-loss reached"),
     rule("warning", "new_warning_sign", "New warning sign"),
+    rule("notice", "rating_fell", "Rating fell sharply"),
     rule("notice", "market_turned_down", "Weak market"),
     rule("plan", "sell_level_reached", "Sell level reached"),
   ],
@@ -173,7 +176,11 @@ const NOT_CHECKED: Alerts["not_checked"] = [
     triggers: ["Rating fell sharply", "Uptrend lost"],
     reason: "Recorded after the fact.",
   },
-  { ticker: "FFF", triggers: ["Negative news"], reason: "No text is stored." },
+  {
+    ticker: "FFF",
+    triggers: ["Earnings report soon"],
+    reason: "No date is known.",
+  },
 ]
 
 /** Positions without a current alert. */
@@ -181,7 +188,14 @@ export const ALL_QUIET: Alerts = {
   ...NO_ALERTS,
   checked_on: "2026-12-21",
   empty_text: "There is no current alert.",
+  has_positions: true,
   not_checked: NOT_CHECKED.slice(1),
+  not_checked_for_all: [
+    {
+      triggers: ["Negative news"],
+      reason: "No text by an AI model is stored.",
+    },
+  ],
 }
 
 /** What the server counts: all alerts that are not marked as seen. */
@@ -281,7 +295,7 @@ function figures(
     median_change: median,
     fell_share: fell,
     enough_alerts: enough,
-    few_text: enough ? null : "fewer than 30 alerts",
+    few_text: enough ? null : "Fewer than 30 alerts: too few to judge by.",
   }
 }
 

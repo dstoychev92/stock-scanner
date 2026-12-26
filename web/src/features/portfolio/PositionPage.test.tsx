@@ -335,6 +335,8 @@ it("lists the current alerts of the position, which can be marked", async () => 
   )
   expect(list.getAllByRole("listitem")).toHaveLength(2)
   expect(section.getByText(/Recorded after the fact/)).toBeVisible()
+  // What holds for every stock holds for this one too.
+  expect(section.getByText(/^Not checked: Negative news\./)).toBeVisible()
   expect(section.getByText("Decision support, not advice.")).toBeVisible()
   expect(
     section.getByRole("link", { name: "All logged alerts of AAA" })

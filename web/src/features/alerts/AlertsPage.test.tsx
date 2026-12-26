@@ -92,7 +92,20 @@ it("says that there is no alert, and what was not checked", async () => {
   )
   expect(quiet.getByText("FFF")).toBeVisible()
   expect(
-    quiet.getByText("Not checked: Negative news. No text is stored.")
+    quiet.getByText("Not checked: Earnings report soon. No date is known.")
+  ).toBeVisible()
+  // A position is open, so there is nothing to do in the Portfolio.
+  expect(screen.queryByRole("link", { name: "Open the Portfolio" })).toBeNull()
+})
+
+it("says once what was not checked for any stock", async () => {
+  open()
+  await stock("AAA")
+  expect(
+    main().getAllByText(/No text by an AI model is stored\./)
+  ).toHaveLength(1)
+  expect(
+    main().getByText(/^Not checked for any stock: Negative news\./)
   ).toBeVisible()
 })
 
@@ -151,7 +164,9 @@ it("shows an alert in the words of the API", async () => {
     "Happened on 8 Dec 2026, first logged with the scan of 9 Dec 2026"
   )
   expect(stop).toHaveTextContent("Not marked as seen")
-  expect(sign).toHaveTextContent("In the past stocks rose by 0.3% after it.")
+  expect(sign).toHaveTextContent(
+    "In the past, 20 sessions after this sign: +0.30%, 400 cases."
+  )
 })
 
 it("has the alert about the market apart, before the stocks", async () => {
@@ -313,11 +328,14 @@ it("explains the rules by level when asked", async () => {
     [
       ["SeriousBroken by its own rule.", "Stop-loss reached"],
       ["WarningThe picture got worse.", "New warning sign"],
-      ["NoticeSomething to know about.", "Weak market"],
+      ["NoticeSomething to know about.", "Rating fell sharply", "Weak market"],
       ["Plan eventThis is no bad news.", "Sell level reached"],
-    ].map(([level, name]) => [
+    ].map(([level, ...names]) => [
       level,
-      `${name}The rule of ${name}.How long ${name} counts.Keep watching after ${name}.`,
+      ...names.map(
+        (name) =>
+          `${name}The rule of ${name}.How long ${name} counts.Keep watching: look at ${name}.`
+      ),
     ])
   )
 })
@@ -380,7 +398,9 @@ it("marks figures from too few alerts", async () => {
   expect(cells(stop as HTMLElement).slice(6)).toEqual([
     ...["0", "–", "–", "–", ""],
   ])
-  expect(screen.getByText(/Marked: fewer than 30 alerts/)).toBeVisible()
+  expect(
+    screen.getByText("Fewer than 30 alerts: too few to judge by.")
+  ).toBeVisible()
 })
 
 it("filters the log by stock", async () => {

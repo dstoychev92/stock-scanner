@@ -1,13 +1,22 @@
-import type { AlertsNotChecked } from "@/api/types"
+import type { AlertsNotCheckedForAll } from "@/api/types"
 
-/** Which rules could not be checked for a stock, and why; nothing if all were. */
-export function NotCheckedLines({ entries }: { entries: AlertsNotChecked[] }) {
+interface NotCheckedLinesProps {
+  entries: AlertsNotCheckedForAll[]
+  /** What stands before the names of the rules. */
+  label?: string
+}
+
+/** Which rules could not be checked, and why; nothing if all were. */
+export function NotCheckedLines({
+  entries,
+  label = "Not checked",
+}: NotCheckedLinesProps) {
   if (entries.length === 0) return null
   return (
-    <ul aria-label="Not checked" className="text-xs text-muted-foreground">
+    <ul aria-label={label} className="text-xs text-muted-foreground">
       {entries.map(({ triggers, reason }) => (
-        <li key={reason}>
-          Not checked: {triggers.join(", ")}. {reason}
+        <li key={`${triggers.join()} ${reason}`}>
+          {label}: {triggers.join(", ")}. {reason}
         </li>
       ))}
     </ul>

@@ -117,7 +117,7 @@ export function AfterFigures({ figures }: { figures: AlertTriggerFigures[] }) {
         </table>
       </div>
       {fewText != null && (
-        <p className="text-xs text-muted-foreground">Marked: {fewText}</p>
+        <p className="text-xs text-muted-foreground">{fewText}</p>
       )}
     </>
   )

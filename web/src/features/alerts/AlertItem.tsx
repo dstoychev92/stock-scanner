@@ -37,9 +37,6 @@ export function AlertItem({ alert }: { alert: Alert }) {
           {!isSeen && <UnseenDot />}
         </h4>
         <p id={sentenceId}>{alert.sentence}</p>
-        {alert.past !== null && (
-          <p className="text-muted-foreground">{alert.past}</p>
-        )}
         <p className="text-xs text-muted-foreground">
           Happened on <DateText date={alert.happened_on} />, first logged with
           the scan of <DateText date={alert.first_logged_on} />
@@ -63,6 +60,12 @@ export function AlertItem({ alert }: { alert: Alert }) {
       >
         {action}
       </Button>
+      {alert.past !== null && (
+        // Across the columns, so that it stays on one line.
+        <p className="col-span-3 col-start-2 text-xs text-muted-foreground">
+          {alert.past}
+        </p>
+      )}
       {mark.error && (
         <p
           role="alert"
