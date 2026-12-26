@@ -112,7 +112,7 @@ def record_transaction(
     is_purchase = kind is TransactionKind.BUY
     snapshot = take_snapshot(name, strategy, settings, moment) if is_purchase else None
     with closing(PortfolioStore(settings.storage.portfolio_db)) as store, store.alone():
-        splits = _splits(store, name, settings)
+        splits = known_splits(store, name, settings)
         transaction_id = store.add(draft, moment, snapshot)
         if not is_purchase:
             build_positions(
@@ -134,7 +134,7 @@ def change_transaction(
     """
     with closing(PortfolioStore(settings.storage.portfolio_db)) as store, store.alone():
         old = _find(store, transaction_id)
-        splits = _splits(store, old.ticker, settings)
+        splits = known_splits(store, old.ticker, settings)
         draft = make_draft(old.ticker, old.kind, form, local_day(moment), settings.portfolio)
         with _whole_history(store, old.ticker, settings):
             store.change(transaction_id, draft, moment)
@@ -177,11 +177,11 @@ def decide_split(
     """
     name = canonical_ticker(ticker)
     with closing(PortfolioStore(settings.storage.portfolio_db)) as store, store.alone():
-        if all(split.day != day for split in _splits(store, name, settings)):
+        if all(split.day != day for split in known_splits(store, name, settings)):
             raise UnknownSplitError(texts.unknown_split_text(name, day))
         with _whole_history(store, name, settings):
             store.decide_split(name, day, applied, moment)
-        decided = next(split for split in _splits(store, name, settings) if split.day == day)
+        decided = next(split for split in known_splits(store, name, settings) if split.day == day)
     logger.info("split of %s on %s: applied is now %s", name, day, applied)
     return decided
 
@@ -195,7 +195,7 @@ def _whole_history(store: PortfolioStore, ticker: str, settings: Settings) -> It
     """
 
     def check() -> None:
-        splits = _splits(store, ticker, settings)
+        splits = known_splits(store, ticker, settings)
         build_positions(
             ticker, store.transactions(ticker), splits, settings.portfolio.share_decimals
         )
@@ -217,7 +217,8 @@ def _find(store: PortfolioStore, transaction_id: int) -> Transaction:
     return found
 
 
-def _splits(store: PortfolioStore, ticker: str, settings: Settings) -> tuple[Split, ...]:
+def known_splits(store: PortfolioStore, ticker: str, settings: Settings) -> tuple[Split, ...]:
+    """Return all splits of a stock that the price cache has, with what the user decided."""
     with closing(PriceStore(settings.storage.price_db)) as prices:
         bars = prices.load_bars(ticker)
     return splits_in(bars, settings.portfolio, store.split_decisions(ticker))
