@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from stock_scanner.about import DISCLAIMER, app_version
+from stock_scanner.alerts.definitions import LEVELS
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.schemas import RatingsOut
 from stock_scanner.backtest.result import BandMeasure, Regime, Statistic
@@ -114,6 +115,10 @@ def test_meta_is_in_step_with_the_definitions(client: TestClient, small: Setting
         assert [part["id"] for part in entry["components"]] == list(own.components)
         assert all(part["name"] and part["description"] for part in entry["components"])
         assert sum(part["weight"] for part in entry["components"]) == pytest.approx(1)
+    assert meta["alert_levels"] == [
+        {"id": level, "name": info.name, "description": info.description}
+        for level, info in LEVELS.items()
+    ]
     assert meta["strategies"][0]["components"][0]["signals"] == ["P2", "M1", "M2", "M3"]
     assert [(entry["id"], entry["name"]) for entry in meta["orders"]] == [
         (order, info.name) for order, info in ORDERS.items()

@@ -2553,7 +2553,7 @@ def _print_alerts_of(entry: PositionView, settings: Settings) -> None:
             seen = "" if alert.seen_at is None else " (seen)"
             level = LEVELS[alert.level].name
             print(f"    {alert.id}: {level}. {alert_texts.alert_sentence(alert)}{seen}")
-            print(f"      {TRIGGERS[alert.trigger].action_text}")
+            print(f"      {alert_texts.suggestion_text(alert.trigger)}")
         print(f"    {alert_texts.ACTION_NOTE}")
 
 
@@ -2591,11 +2591,13 @@ def _alerts_show(settings: Settings, options: argparse.Namespace) -> int:
             _print_alert(entry, settings)
     if not any(groups.values()):
         print(view.empty_text or alert_texts.NO_NEW_ALERTS_TEXT)
-    if view.not_checked:
+    skipped = [(left.ticker, left) for left in view.not_checked]
+    skipped += [("All stocks", left) for left in view.not_checked_for_all]
+    if skipped:
         print("\nNot checked")
-    for left in view.not_checked:
+    for name, left in skipped:
         names = ", ".join(alert_texts.trigger_name(own, settings) for own in left.triggers)
-        print(f"  {left.ticker}: {names}. {left.reason}")
+        print(f"  {name}: {names}. {left.reason}")
     if view.notice is not None:
         print(f"\nNOTE: {view.notice}")
     _print_alert_notes(view.notes)

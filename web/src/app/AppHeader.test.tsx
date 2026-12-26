@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
 import type { CompanyStatus, Scan, ScanStatus } from "@/api/types"
+import { NONE_UNSEEN } from "@/test/fakeAlerts"
 import {
   type Answer,
   apiDown,
@@ -60,6 +61,7 @@ it("shows the market conditions, the dates and the footer note", async () => {
   ).toEqual([
     "Scanner",
     "Portfolio",
+    "Alerts",
     "Backtest",
     "Track record",
     "Chance model",
@@ -228,6 +230,30 @@ it("loads the scan when it is stored, and again after the company figures", asyn
   await waitFor(() => {
     expect(screen.queryByText("Figures are due.")).toBeNull()
   })
+})
+
+it("counts the alerts again after a run", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  let status: ScanStatus = RUNNING
+  let counts = NONE_UNSEEN
+  fakeApi({
+    [STATUS]: () => ok(status),
+    "GET /api/alerts/count": () => ok(counts),
+  })
+  renderApp()
+  await screen.findByText("Updating prices")
+  const link = () => header().getByRole("link", { name: /^Alerts/ })
+  expect(link()).toHaveTextContent(/^Alerts$/)
+  counts = {
+    unseen: 3,
+    by_level: { serious: 1, warning: 2, notice: 0, plan: 0 },
+  }
+  status = { ...IDLE, state: "succeeded", run_id: 2 }
+  await waitFor(() => {
+    expect(link()).toHaveTextContent(/^Alerts3 not marked as seen, serious/)
+  })
+  expect(within(link()).getByTestId("warning-mark")).toBeInTheDocument()
+  expect(within(link()).getByTitle(/Serious: 1\sWarning: 2$/)).toBeVisible()
 })
 
 it("tells what a scan will do about missing company figures", async () => {

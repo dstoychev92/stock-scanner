@@ -759,7 +759,7 @@ export interface components {
         };
         /**
          * AlertActionOut
-         * @description What an alert suggests: decision support, never an order. `text` is the whole sentence.
+         * @description What an alert suggests: decision support, never an order. `text` is all of it, in words.
          */
         AlertActionOut: {
             kind: components["schemas"]["ActionKind"];
@@ -859,6 +859,17 @@ export interface components {
          * @enum {string}
          */
         AlertLevel: "serious" | "warning" | "notice" | "plan";
+        /**
+         * AlertLevelInfo
+         * @description A level of alerts, the most serious first; that of plan events is last.
+         */
+        AlertLevelInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            id: components["schemas"]["AlertLevel"];
+        };
         /**
          * AlertLogResponse
          * @description All logged alerts, the newest first, and what followed the alerts of each trigger.
@@ -983,6 +994,16 @@ export interface components {
             after: components["schemas"]["AlertAfterFiguresOut"][];
         };
         /**
+         * AlertsNotCheckedForAllOut
+         * @description Triggers that could not be checked for any held stock, by name, and why.
+         */
+        AlertsNotCheckedForAllOut: {
+            /** Triggers */
+            triggers: string[];
+            /** Reason */
+            reason: string;
+        };
+        /**
          * AlertsNotCheckedOut
          * @description Triggers that could not be checked for a stock, by name, and why.
          */
@@ -1001,7 +1022,9 @@ export interface components {
          *     `market` is the alert about the market, which is in no group. `scan_date` is that of the
          *     newest scan and null without one, `checked_on` that of the scan the alerts are as of and null
          *     if no position was checked. `notice` says that the two differ, `empty_text` why there is no
-         *     alert at all; both are null otherwise. `notes` must be shown with every display of alerts.
+         *     alert at all; both are null otherwise. `has_positions` says whether a position is open.
+         *     `not_checked_for_all` holds for every held stock and is not repeated in `not_checked`. `notes`
+         *     must be shown with every display of alerts.
          */
         AlertsResponse: {
             /** Scan Date */
@@ -1012,8 +1035,12 @@ export interface components {
             /** Groups */
             groups: components["schemas"]["AlertGroupOut"][];
             market: components["schemas"]["AlertOut"] | null;
+            /** Has Positions */
+            has_positions: boolean;
             /** Not Checked */
             not_checked: components["schemas"]["AlertsNotCheckedOut"][];
+            /** Not Checked For All */
+            not_checked_for_all: components["schemas"]["AlertsNotCheckedForAllOut"][];
             /** Rules */
             rules: components["schemas"]["AlertRuleOut"][];
             /** Notice */
@@ -2769,6 +2796,8 @@ export interface components {
             chance: components["schemas"]["ChanceInfo"];
             plans: components["schemas"]["PlansInfo"];
             portfolio: components["schemas"]["PortfolioInfo"];
+            /** Alert Levels */
+            alert_levels: components["schemas"]["AlertLevelInfo"][];
             quality: components["schemas"]["DescribedName"];
             /** Company Figures */
             company_figures: components["schemas"]["CompanyFigureInfo"][];
@@ -4500,7 +4529,7 @@ export interface components {
          * @description What can raise an alert, in the order in which alerts of one level are shown.
          * @enum {string}
          */
-        TriggerId: "invalidation_broken" | "stop_reached" | "exit_level_broken" | "uptrend_lost" | "large_fall" | "below_average_50" | "below_average_200" | "long_trend_lost" | "rating_fell" | "new_warning_sign" | "news_negative" | "earnings_soon" | "weaker_than_index" | "market_turned_down" | "sell_level_reached" | "time_limit_passed";
+        TriggerId: "invalidation_broken" | "stop_reached" | "exit_level_broken" | "uptrend_lost" | "large_fall" | "below_average_50" | "below_average_200" | "long_trend_lost" | "new_warning_sign" | "news_negative" | "rating_fell" | "earnings_soon" | "weaker_than_index" | "market_turned_down" | "sell_level_reached" | "time_limit_passed";
         /**
          * UnrankedOut
          * @description Why a rated stock has no rank: it is rated only because the user holds it.

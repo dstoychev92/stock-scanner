@@ -13,7 +13,7 @@ from stock_scanner.alerts.after import After, TriggerFigures, changes_after, tri
 from stock_scanner.alerts.alert import LoggedAlert
 from stock_scanner.alerts.definitions import AlertLevel, TriggerId
 from stock_scanner.backtest.subjects import Subject, SubjectKind
-from stock_scanner.backtest.texts import sign_cases_text, sign_past_text
+from stock_scanner.backtest.texts import sign_past_line
 from stock_scanner.config import Settings
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.portfolio.held import held_stocks
@@ -59,6 +59,14 @@ class NotChecked:
 
 
 @dataclass(frozen=True)
+class NotCheckedForAll:
+    """Rules that could not be checked for any of several stocks, and the reason they share."""
+
+    triggers: tuple[TriggerId, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
 class CurrentAlerts:
     """What is current.
 
@@ -71,7 +79,9 @@ class CurrentAlerts:
         market: The alert about the market; None if there is none. It is in no level above.
         unseen: How many alerts per level the user has not marked as seen, that about the market
             included.
-        not_checked: The rules that could not be checked.
+        not_checked: The rules that could not be checked for single stocks.
+        not_checked_for_all: Those that could not be checked for any stock, for one reason. They
+            are not in `not_checked`. Empty with a single position.
         notice: That a newer scan was not checked yet; None if all is up to date.
     """
 
@@ -84,6 +94,7 @@ class CurrentAlerts:
     market: ShownAlert | None = None
     unseen: Mapping[AlertLevel, int] = field(default_factory=lambda: dict.fromkeys(AlertLevel, 0))
     not_checked: tuple[NotChecked, ...] = ()
+    not_checked_for_all: tuple[NotCheckedForAll, ...] = ()
     notice: str | None = None
 
     @property
@@ -133,6 +144,8 @@ def current_alerts(settings: Settings) -> CurrentAlerts:
     held = held_stocks(settings).since
     days = [None if (check := checks.get(ticker)) is None else check.scan_date for ticker in held]
     checked_on = min((day for day in days if day is not None), default=None)
+    left = {ticker: check.not_checked for ticker, check in checks.items() if ticker is not None}
+    shared = _shared_reasons(left)
     is_outdated = scan_date is not None and any(day != scan_date for day in days)
     return CurrentAlerts(
         scan_date=scan_date,
@@ -150,9 +163,14 @@ def current_alerts(settings: Settings) -> CurrentAlerts:
         unseen=unseen,
         not_checked=tuple(
             NotChecked(ticker, tuple(triggers), reason)
-            for ticker, check in checks.items()
-            if ticker is not None
-            for reason, triggers in _by_reason(check.not_checked).items()
+            for ticker, own in left.items()
+            for reason, triggers in _by_reason(
+                [(trigger, reason) for trigger, reason in own if trigger not in shared]
+            ).items()
+        ),
+        not_checked_for_all=tuple(
+            NotCheckedForAll(tuple(triggers), reason)
+            for reason, triggers in _by_reason(shared.items()).items()
         ),
         notice=texts.outdated_text(None if None in days else checked_on, scan_date)
         if is_outdated and scan_date is not None
@@ -292,10 +310,30 @@ def _past_texts(
     for sign in signs:
         subject = Subject(SubjectKind.WARNING, str(sign))
         horizon = settings.backtest.default_horizon
-        if (movement := sign_past_text(backtest, subject, horizon)) is not None:
-            cases = sign_cases_text(backtest, subject, horizon)
-            found[str(sign)] = texts.past_text(movement, cases)
+        if (line := sign_past_line(backtest, subject, horizon)) is not None:
+            found[str(sign)] = line
     return found
+
+
+def _shared_reasons(
+    left: Mapping[str, Collection[tuple[TriggerId, str]]],
+) -> dict[TriggerId, str]:
+    """Return the rules that could not be checked for any stock for one reason, with it.
+
+    Args:
+        left: What could not be checked, by stock. With a single one nothing is shared.
+    """
+    if len(left) < 2:  # noqa: PLR2004
+        return {}
+    reasons: dict[TriggerId, list[str]] = defaultdict(list)
+    for own in left.values():
+        for trigger, reason in own:
+            reasons[trigger].append(reason)
+    return {
+        trigger: common
+        for trigger, found in reasons.items()
+        if len(found) == len(left) and (common := texts.common_reason(found)) is not None
+    }
 
 
 def _by_reason(

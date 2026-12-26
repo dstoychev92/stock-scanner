@@ -9,12 +9,18 @@ export function ScanProgress() {
   const counted = done !== null && total !== null
   const count = counted ? `: ${formatCount(done)} of ${formatCount(total)}` : ""
   return (
-    <label className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
-      {phase}
-      {count}
+    <label
+      title={`${phase ?? ""}${count}`}
+      className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground tabular-nums"
+    >
+      {/* The name is cut off before the header needs a second row; the count never is. */}
+      <span className="flex min-w-0 whitespace-nowrap">
+        <span className="truncate">{phase}</span>
+        {count}
+      </span>
       <progress
         // Below this width the header has room for the words only.
-        className="h-1.5 w-24 accent-foreground max-[1400px]:sr-only"
+        className="h-1.5 w-24 shrink-0 accent-foreground max-[1500px]:sr-only"
         {...(counted ? { value: done, max: total } : {})}
       />
     </label>

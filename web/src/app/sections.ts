@@ -1,5 +1,6 @@
 export const SCANNER = { path: "/scanner", name: "Scanner" }
 export const PORTFOLIO = { path: "/portfolio", name: "Portfolio" }
+export const ALERTS = { path: "/alerts", name: "Alerts" }
 export const BACKTEST = { path: "/backtest", name: "Backtest" }
 export const TRACK_RECORD = { path: "/track-record", name: "Track record" }
 
@@ -19,5 +20,17 @@ export function positionPath(id: number): string {
   return `${PORTFOLIO.path}/${id}`
 }
 
+/** The page of the alerts, for one stock only. */
+export function alertsPath(ticker: string): string {
+  return `${ALERTS.path}?${new URLSearchParams({ stock: ticker }).toString()}`
+}
+
 /** The sections in the navigation. Only those that exist. */
-export const SECTIONS = [SCANNER, PORTFOLIO, BACKTEST, TRACK_RECORD, CHANCE]
+export const SECTIONS = [
+  SCANNER,
+  PORTFOLIO,
+  ALERTS,
+  BACKTEST,
+  TRACK_RECORD,
+  CHANCE,
+]

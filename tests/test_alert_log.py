@@ -25,6 +25,7 @@ from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.storage import portfolio_store
 from stock_scanner.storage.alert_store import AlertStore
 from stock_scanner.storage.portfolio_store import PortfolioStore
+from stock_scanner.storage.sqlite import insert_rows, moment_text
 
 NOW = datetime(2024, 6, 15, 12, tzinfo=UTC)
 OPENED = date(2024, 5, 1)
@@ -283,6 +284,34 @@ def test_marks_and_counts(log: Log) -> None:
     assert store.unseen()[AlertLevel.WARNING] == 0
 
 
+def test_an_alert_has_the_level_that_the_registry_has_now(log: Log) -> None:
+    trigger = TriggerId.RATING_FELL
+    assert TRIGGERS[trigger].level is AlertLevel.NOTICE
+    # Logged when it was a warning. The log cannot be changed.
+    insert_rows(
+        log.store._connection,
+        "alerts",
+        [
+            {
+                "ticker": "ABC",
+                "opened_on": OPENED.isoformat(),
+                "trigger_id": trigger,
+                "sign": None,
+                "level": "warning",
+                "happened_on": session(3).isoformat(),
+                "purchase_id": 1,
+                "facts": "{}",
+                "first_logged_on": session(3).isoformat(),
+                "logged_at": moment_text(NOW),
+            }
+        ],
+    )
+    [alert] = log.store.alerts()
+    assert alert.level is AlertLevel.NOTICE
+    unseen = log.store.unseen()
+    assert (unseen[AlertLevel.NOTICE], unseen[AlertLevel.WARNING]) == (1, 0)
+
+
 def test_the_last_check_is_kept(store: AlertStore) -> None:
     first = PositionCheck("ABC", session(1), ((STOP, "Because."),))
     market = PositionCheck(None, session(2))
@@ -326,7 +355,6 @@ def logged(
         ticker="ABC",
         opened_on=OPENED,
         finding=Finding(trigger, day),
-        level=AlertLevel.SERIOUS,
         first_logged_on=day,
         logged_at=NOW,
         end=None if reason is None else AlertEnd(day, reason),

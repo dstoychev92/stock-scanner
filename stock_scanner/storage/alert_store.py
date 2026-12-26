@@ -80,13 +80,18 @@ class AlertStore:
         return row is not None
 
     def unseen(self) -> dict[AlertLevel, int]:
-        """Return how many alerts per level are neither over nor marked as seen."""
+        """Return how many alerts per level are neither over nor marked as seen.
+
+        The level is that of the registry, as in `LoggedAlert`, not the one it was logged with.
+        """
         rows = self._connection.execute(
-            "SELECT level, COUNT(*) FROM alerts"
+            "SELECT trigger_id, COUNT(*) FROM alerts"
             " WHERE id NOT IN (SELECT alert_id FROM alert_ends)"
-            " AND id NOT IN (SELECT alert_id FROM alert_seen) GROUP BY level"
+            " AND id NOT IN (SELECT alert_id FROM alert_seen) GROUP BY trigger_id"
         )
-        counts = Counter({row[0]: row[1] for row in rows})
+        counts: Counter[AlertLevel] = Counter()
+        for trigger, count in rows:
+            counts[TRIGGERS[TriggerId(trigger)].level] += count
         return {level: counts[level] for level in AlertLevel}
 
     def position_ids(self) -> dict[tuple[str, date], int]:
@@ -133,6 +138,7 @@ class AlertStore:
             "opened_on": None if opened_on is None else opened_on.isoformat(),
             "trigger_id": finding.trigger,
             "sign": finding.sign,
+            # A record only: an alert is shown with the level that the registry has then.
             "level": TRIGGERS[finding.trigger].level,
             "happened_on": finding.happened_on.isoformat(),
             "purchase_id": finding.purchase_id,
@@ -188,7 +194,6 @@ def _to_alert(row: Row) -> LoggedAlert:
             sign=row["sign"],
             purchase_id=row["purchase_id"],
         ),
-        level=AlertLevel(row["level"]),
         first_logged_on=date.fromisoformat(row["first_logged_on"]),
         logged_at=datetime.fromisoformat(row["logged_at"]),
         end=end,

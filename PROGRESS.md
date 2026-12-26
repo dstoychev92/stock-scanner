@@ -9,7 +9,7 @@ Read this at the start of a session. It is updated at the end of every stage.
 | Setup | Repository, `.gitignore`, `CLAUDE.md`, README | Done (2026-12-23) |
 | 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
 | 2 | Signals, score and a plain results table | Done and approved (2026-12-23), pull requests 2 to 5; layout for 1600 px in 6 |
-| 9b | Alerts for held stocks (added by the user, see below) | In progress (started 2026-12-26): the engine (branch `stage-09d-alert-engine`), then the screens |
+| 9b | Alerts for held stocks (added by the user, see below) | Done on 2026-12-26 (pull requests 33 and 34), waiting for the user's approval |
 | 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
@@ -21,10 +21,10 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | Done on 2026-12-26 (pull requests 28 to 30) |
 | 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the alerts stage in two pull requests: the engine (triggers, alert
-log, pipeline phase, notification, API, commands), then the screens. Stage 9
-was approved by the user on 2026-12-26. The three open points of stage 8c are
-still unanswered. Ideas of the user for later are under "Ideas for later".
+Next step: the user's approval of the alerts stage, then stage 10 of the brief
+(read its section and ask its open questions first). Stage 9 was approved by
+the user on 2026-12-26. The three open points of stage 8c are still unanswered.
+Ideas of the user for later are under "Ideas for later".
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -1393,6 +1393,39 @@ Design decisions taken by the lead, fixed before the first run on real data:
 - No real case, hand-made tests only: `news_negative` (only sample texts),
   `earnings_soon`, `market_turned_down`, and the "5 sessions earlier" half of
   `rating_fell` (the stored scans begin on 2026-12-21).
+
+### Alerts, the screens (pull request 34, 2026-12-26)
+
+- Decided by the user after the trial of the engine: "Rating fell sharply" is a
+  notice, not a warning. The level stored with a logged alert stays as the record
+  of its day; what is shown reads the level from the registry.
+- `web/src/features/alerts/`: the Alerts page (current alerts grouped by stock,
+  the alert for the whole market apart, filters by level and stock, "mark as
+  seen" for one and for all, the rule table, the notes), its log (every alert
+  with what the price did 5 and 20 sessions later, and figures per trigger,
+  marked below 30 alerts), the count in the header with a triangle when a serious
+  one is unseen, the marks on the Portfolio page, the section on the page of a
+  position, a small icon on the held mark in the Scanner.
+- Changed in the API on the way: the names of the levels in `/api/meta`; one
+  form of every suggested action ("Take a precaution: decide at which price
+  ..."); the past of a warning sign in one line (`sign_past_line`); reasons why
+  a rule was not checked that hold for every stock are given once; whether a
+  position is open.
+- The header with six entries: the layout without the market sentence applies
+  below 1500 px, the scan time is hidden below 1360 px.
+- Verified by the lead: 1,700 Python and 383 web tests; the Alerts page, the log
+  and the Portfolio page at 1600 px and 1280 px on the subagent's invented
+  positions, served from its worktree; the empty state on the real data; a run
+  on the real data with the alerts phase (97 s). Not seen in a browser by
+  anybody: the position page in dark or at 1280 px. Tests only: a failed mark,
+  the count refreshing after a real run.
+- Incident during the review: the lead ran `alerts check` in the main checkout,
+  which migrated `data/portfolio.sqlite` to version 3 while the app on port 8321
+  still ran the older code; its Portfolio page answered with an error for about
+  twenty minutes, until the app was restarted. No data was affected. Restart the
+  app right after any migration of a file it has open.
+- Known: API sentences write dates as 2026-12-01 while the screens write
+  1 Dec 2026; a stock with many alerts makes a long block.
 
 ## Known issues and notes for later stages
 

@@ -1,6 +1,7 @@
 import { Link, Navigate, Route, Routes } from "react-router"
 
 import { Message } from "@/components/Message"
+import { AlertsPage } from "@/features/alerts/AlertsPage"
 import { BacktestPage } from "@/features/backtest/BacktestPage"
 import { ChancePage } from "@/features/chance/ChancePage"
 import { CheckPage } from "@/features/check/CheckPage"
@@ -11,6 +12,7 @@ import { TrackRecordPage } from "@/features/trackRecord/TrackRecordPage"
 
 import { AppShell } from "./AppShell"
 import {
+  ALERTS,
   BACKTEST,
   CHANCE,
   CHECK,
@@ -28,6 +30,7 @@ export function AppRoutes() {
         <Route path={SCANNER.path} element={<ScannerPage />} />
         <Route path={PORTFOLIO.path} element={<PortfolioPage />} />
         <Route path={POSITION.path} element={<PositionPage />} />
+        <Route path={ALERTS.path} element={<AlertsPage />} />
         <Route path={BACKTEST.path} element={<BacktestPage />} />
         <Route path={TRACK_RECORD.path} element={<TrackRecordPage />} />
         <Route path={CHANCE.path} element={<ChancePage />} />

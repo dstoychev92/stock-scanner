@@ -1,10 +1,11 @@
 /** Recording purchases and sales from every place that has a button for it, and the held mark. */
 
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { beforeEach, expect, it, vi } from "vitest"
 
+import { EXIT, shortAlert, SIGN, STOP } from "@/test/fakeAlerts"
 import {
   type Answer,
   fakeApi,
@@ -17,6 +18,7 @@ import { CHECK, stored } from "@/test/fakeChecks"
 import { stockEndpoints } from "@/test/fakeExplanations"
 import {
   EMPTY_PORTFOLIO,
+  HELD,
   ONE_HELD,
   PORTFOLIO,
   PREFILL,
@@ -291,4 +293,45 @@ it("marks only held stocks in the table, and the mark leads to the position", as
   )
   await user.click(mark)
   expect(address()).toBe("/portfolio/11")
+})
+
+it("counts the alerts again after a purchase", async () => {
+  const { asked } = open("/scanner", { [LIST]: ok(EMPTY_PORTFOLIO) })
+  await user.click(await screen.findByRole("button", { name: BUY }))
+  await screen.findByLabelText("Date")
+  await user.type(field("Number of shares"), "3")
+  const before = asked("GET /api/alerts/count")
+  await press("Record purchase")
+  await waitFor(() => {
+    expect(asked("GET /api/alerts/count")).toBe(before + 1)
+  })
+})
+
+it("counts the alerts again after a decision about a split", async () => {
+  const { asked } = open("/portfolio", {
+    [LIST]: ok(PORTFOLIO),
+    "PUT /api/portfolio/splits/QQQQ/2026-06-29": ok(
+      PORTFOLIO.broken[0]?.splits[0]
+    ),
+  })
+  const toggle = await screen.findByRole("switch")
+  const before = asked("GET /api/alerts/count")
+  await user.click(toggle)
+  await waitFor(() => {
+    expect(asked("GET /api/alerts/count")).toBe(before + 1)
+  })
+})
+
+it("leads from the held mark to serious alerts that are not seen", async () => {
+  const held = (alerts: typeof HELD.alerts) =>
+    ok({ ...ONE_HELD, open_positions: [{ ...HELD, alerts }] })
+  open("/scanner", { [LIST]: held([STOP, SIGN].map(shortAlert)) })
+  expect(
+    await screen.findByRole("link", { name: "AAA has alerts: open them" })
+  ).toHaveAttribute("href", "/alerts?stock=AAA")
+  cleanup()
+  // The serious one is seen, the other one is only a warning.
+  open("/scanner", { [LIST]: held([EXIT, SIGN].map(shortAlert)) })
+  await screen.findByRole("link", { name: /Held since/ })
+  expect(screen.queryByRole("link", { name: /has alerts/ })).toBeNull()
 })

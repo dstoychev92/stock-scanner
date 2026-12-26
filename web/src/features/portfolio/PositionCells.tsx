@@ -6,6 +6,7 @@ import type { Meta, Position, PurchaseSnapshot, ShownRating } from "@/api/types"
 import { positionPath } from "@/app/sections"
 import { Hint } from "@/components/Hint"
 import { RatingChip } from "@/components/RatingChip"
+import { AlertMark } from "@/features/alerts/AlertMark"
 import { RatingCheckMark } from "@/features/backtest/RatingCheckMark"
 import {
   DASH,
@@ -36,7 +37,9 @@ function None({ title }: { title?: string | undefined }) {
 }
 
 /** The name is the ticker as long as no other is known. */
-export function StockCell({ position: { id, ticker, name } }: CellProps) {
+export function StockCell({
+  position: { id, ticker, name, alerts },
+}: CellProps) {
   return (
     <>
       <Link
@@ -50,6 +53,7 @@ export function StockCell({ position: { id, ticker, name } }: CellProps) {
           {name}
         </span>
       )}
+      <AlertMark ticker={ticker} alerts={alerts} />
     </>
   )
 }

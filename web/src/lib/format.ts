@@ -319,9 +319,14 @@ export function formatCompanyFigure(
   }
 }
 
+/** "1 session", "12 sessions". */
+export function formatSessionCount(sessions: number): string {
+  return `${formatCount(sessions)} ${sessions === 1 ? "session" : "sessions"}`
+}
+
 /** How far a session is away: "in 1 session", "in 12 sessions". */
 export function formatSessionsAway(sessions: number): string {
-  return `in ${formatCount(sessions)} ${sessions === 1 ? "session" : "sessions"}`
+  return `in ${formatSessionCount(sessions)}`
 }
 
 /** A session date such as "2026-12-21" as "Mon, 21 Dec 2026". */

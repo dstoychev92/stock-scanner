@@ -4,7 +4,7 @@ The sentences are built from the stored facts when they are read, so better word
 alerts that are logged already.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import date
 
 from stock_scanner.about import DISCLAIMER
@@ -93,8 +93,8 @@ def unknown_change_text(is_waiting: bool) -> str:
 
 
 def few_alerts_text(least: int) -> str:
-    """Return the mark of figures from too few alerts."""
-    return f"fewer than {least} alerts: too few to judge by"
+    """Return the mark of figures from too few alerts, as a sentence."""
+    return f"Fewer than {least} alerts: too few to judge by."
 
 
 # The rules
@@ -206,12 +206,9 @@ def duration_text(trigger: TriggerId, settings: Settings) -> str:
 
 
 def suggestion_text(trigger: TriggerId) -> str:
-    """Return the suggested action in one line; its name stands before a sentence without it."""
+    """Return the suggested action as a sentence: its name, a colon and what to think about."""
     entry = TRIGGERS[trigger]
-    name = ACTION_NAMES[entry.action]
-    if name in entry.action_text:
-        return entry.action_text
-    return f"{name}. {entry.action_text}"
+    return f"{ACTION_NAMES[entry.action]}: {entry.action_text}"
 
 
 # The sentence of an alert
@@ -384,8 +381,26 @@ NO_FITTING_STRATEGY_TEXT = "No strategy was named for the purchase, and none fit
 NO_STRATEGY_NAMED_TEXT = "No strategy was named for the purchase, so no plan is followed."
 SAMPLE_TEXT = "The newest text about the stock is a sample that no AI model wrote."
 NO_WRITTEN_TEXT = "No text about the stock is stored for the scan."
+NO_MODEL_TEXT = "No text by an AI model is stored for any of your stocks."
 NO_REPORT_DATE_TEXT = "No date of the next earnings report is known."
 BROKEN_TEXT = "The records of the stock do not add up, so its position is not known."
+
+
+def common_reason(reasons: Collection[str]) -> str | None:
+    """Return the one reason why a rule could not be checked for several stocks.
+
+    A sample and no text at all are the same to the user: no model wrote about the stock.
+
+    Args:
+        reasons: The reason of each stock.
+
+    Returns:
+        The reason; None if the stocks have different ones.
+    """
+    different = set(reasons)
+    if different <= {SAMPLE_TEXT, NO_WRITTEN_TEXT}:
+        return NO_MODEL_TEXT
+    return different.pop() if len(different) == 1 else None
 
 
 def no_bar_text(scan_date: date) -> str:
@@ -439,11 +454,6 @@ def notification_text(alerts: Sequence[LoggedAlert], *, only_serious: bool) -> s
     kind = "new serious" if only_serious else "new"
     plural = "alert" if len(alerts) == 1 else "alerts"
     return f"{len(alerts)} {kind} {plural}: {', '.join(names)}"
-
-
-def past_text(movement: str, cases: str | None) -> str:
-    """Return what followed a warning sign in the past, with the number of cases if known."""
-    return movement if cases is None else f"{movement} {cases}"
 
 
 def _plan(facts: Facts) -> str:

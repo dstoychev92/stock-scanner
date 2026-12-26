@@ -11,6 +11,9 @@ import {
 
 import { api } from "./client"
 import type {
+  Alert,
+  AlertCounts,
+  Alerts,
   ChartRange,
   Check,
   ScanStatus,
@@ -46,6 +49,11 @@ const keys = {
   runCheck: ["run-check"],
   portfolio: ["portfolio"],
   portfolioPrefill: ["portfolio-prefill"],
+  alerts: ["alerts"],
+  currentAlerts: ["alerts", "current"],
+  alertCounts: ["alerts", "count"],
+  alertLog: ["alerts", "log"],
+  markAlerts: ["mark-alerts"],
 }
 
 export function createQueryClient(): QueryClient {
@@ -201,6 +209,7 @@ export function useScanStatus() {
           .add(keys.news)
           .add(keys.stockPlans)
           .add(keys.portfolio)
+          .add(keys.alerts)
       }
       if (isNew("backtest_run_id")) {
         outdated
@@ -224,6 +233,7 @@ export function useScanStatus() {
             .add(keys.trackRecord)
             .add(keys.loggedOutlooks)
             .add(keys.portfolio)
+            .add(keys.alerts)
         }
       }
       for (const queryKey of outdated) {
@@ -378,7 +388,7 @@ export function usePortfolioPrefill(ticker: string) {
   })
 }
 
-/** A change of the records, after which every view of the portfolio is loaded again. */
+/** A change of the records, after which the portfolio and its alerts are loaded again. */
 function useChangeOfPortfolio<T, R>(change: (order: T) => Promise<R>) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -387,6 +397,7 @@ function useChangeOfPortfolio<T, R>(change: (order: T) => Promise<R>) {
     // Also after a refusal: its reason can be a change in another window.
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: keys.portfolio })
+      void queryClient.invalidateQueries({ queryKey: keys.alerts })
     },
   })
 }
@@ -422,6 +433,111 @@ export function useDecideSplit() {
       applied,
     }: Pick<Split, "date" | "applied"> & { ticker: string }) =>
       api.decideSplit(ticker, date, applied)
+  )
+}
+
+/** The current alerts for the held stocks, with the rules. */
+export function useAlerts() {
+  return useQuery({
+    queryKey: keys.currentAlerts,
+    queryFn: ({ signal }) => api.alerts(signal),
+    staleTime: PORTFOLIO_FRESH_MS,
+  })
+}
+
+/** How many current alerts are not marked as seen. */
+export function useAlertCounts() {
+  return useQuery({
+    queryKey: keys.alertCounts,
+    queryFn: ({ signal }) => api.alertCounts(signal),
+    staleTime: PORTFOLIO_FRESH_MS,
+  })
+}
+
+/** Every alert that was ever logged, and what the price did after each. */
+export function useAlertLog() {
+  return useQuery({
+    queryKey: keys.alertLog,
+    queryFn: ({ signal }) => api.alertLog(signal),
+    staleTime: PORTFOLIO_FRESH_MS,
+  })
+}
+
+/**
+ * Marks alerts, and shows the mark at once: `change` says which mark an alert will have. The marks
+ * from before come back if the server refuses. The counts are always those of the server.
+ */
+function useMarkAlerts<T>(
+  send: (order: T) => Promise<AlertCounts>,
+  change: (alert: Alert, order: T) => Alert["seen_at"]
+) {
+  const queryClient = useQueryClient()
+  const update = (mark: (alert: Alert) => Alert["seen_at"]) => {
+    const changed = (alert: Alert) => ({ ...alert, seen_at: mark(alert) })
+    queryClient.setQueryData<Alerts>(
+      keys.currentAlerts,
+      (alerts) =>
+        alerts && {
+          ...alerts,
+          market: alerts.market && changed(alerts.market),
+          groups: alerts.groups.map((group) => ({
+            ...group,
+            alerts: group.alerts.map(changed),
+          })),
+        }
+    )
+  }
+  return useMutation({
+    mutationKey: keys.markAlerts,
+    mutationFn: send,
+    onMutate: async (order) => {
+      // An older answer that is still on its way must not replace the new marks.
+      await queryClient.cancelQueries({ queryKey: keys.alerts })
+      const before = new Map<Alert["id"], Alert["seen_at"]>()
+      update((alert) => {
+        const seenAt = change(alert, order)
+        if (seenAt !== alert.seen_at) before.set(alert.id, alert.seen_at)
+        return seenAt
+      })
+      return before
+    },
+    onSuccess: (counts) => {
+      queryClient.setQueryData(keys.alertCounts, counts)
+      queryClient.setQueryData<Alerts>(
+        keys.currentAlerts,
+        (alerts) => alerts && { ...alerts, counts }
+      )
+    },
+    // Only the marks of this attempt: another one may have worked in the meantime.
+    onError: (_error, _order, before) => {
+      update((alert) => {
+        const seenAt = before?.get(alert.id)
+        return seenAt === undefined ? alert.seen_at : seenAt
+      })
+    },
+    onSettled: () => {
+      // The last of several marks loads again, or the answer would lack the later ones.
+      if (queryClient.isMutating({ mutationKey: keys.markAlerts }) > 1) return
+      void queryClient.invalidateQueries({ queryKey: keys.alerts })
+      void queryClient.invalidateQueries({ queryKey: keys.portfolio })
+    },
+  })
+}
+
+/** Marks an alert as seen, or takes the mark away. */
+export function useMarkAlert() {
+  return useMarkAlerts(
+    ({ id, seen }: { id: number; seen: boolean }) => api.markAlert(id, seen),
+    (alert, { id, seen }) =>
+      alert.id !== id ? alert.seen_at : seen ? new Date().toISOString() : null
+  )
+}
+
+/** Marks all current alerts as seen. */
+export function useMarkAllAlertsSeen() {
+  return useMarkAlerts(
+    () => api.markAllAlertsSeen(),
+    (alert) => alert.seen_at ?? new Date().toISOString()
   )
 }
 

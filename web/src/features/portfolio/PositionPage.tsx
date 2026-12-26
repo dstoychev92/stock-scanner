@@ -8,6 +8,7 @@ import { LoadState } from "@/components/LoadState"
 import { Message } from "@/components/Message"
 import { Notes } from "@/components/Notes"
 import { PageSection } from "@/components/PageSection"
+import { PositionAlerts } from "@/features/alerts/PositionAlerts"
 import { ScannerLink } from "@/features/scanner/ScannerLink"
 
 import { DateText } from "./DateText"
@@ -153,6 +154,8 @@ function Details({ details, meta }: { details: PositionDetails; meta: Meta }) {
           </ul>
         )}
       </header>
+
+      {isOpen && <PositionAlerts ticker={ticker} />}
 
       <PageSection text={{ name: "Transactions" }}>
         <TransactionTable
