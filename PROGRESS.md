@@ -1356,6 +1356,44 @@ Design decisions taken by the lead, fixed before the first run on real data:
 - The notification sits behind one small interface (macOS notification centre);
   tests use a fake.
 
+### Alerts, the engine (pull request 33, 2026-12-26)
+
+- `stock_scanner/alerts/`, `storage/alert_store.py`, `api/convert_alerts.py`;
+  migration step 3 of `data/portfolio.sqlite`; the pipeline phase "Checking your
+  stocks for alerts"; commands `alerts show | check | log | rules | seen`; the
+  API under `/api/alerts`, and the current alerts of each position in
+  `/api/portfolio`. A rule has three outcomes: raised, not raised, not checked
+  (with the reason, for example a snapshot recorded after the fact).
+- Corrections by the lead after the first run on real prices, made without
+  looking at what prices did after any alert, and all three are faults of the
+  first design, not thresholds moved towards a result: (1) only the event that
+  ended a plan by the rules of its test raises an alert (the time limit passing
+  after the stop-loss raised one before); (2) a fall of at least 10% on high
+  volume always counts as a large fall (`large_fall_always`; a 22% fall of a
+  volatile stock was only 1.67 average true ranges and did not count); (3) every
+  large fall is an alert of its own, also within `repeat_after_sessions` of
+  another.
+- Trial by the subagent, on a copy of the real data: 60 random stocks that
+  fitted a strategy on 2026-10-15, "bought" by their best strategy and checked
+  on 2026-12-24 (SPY fell about 4%): 43 of 60 had a current serious alert
+  (invalidation level broken 29, uptrend lost 29, stop-loss reached 22), 4.2
+  current alerts per position, 5 positions with none. **`rating_fell` fired for
+  40 of 60**: a rating includes entry signs that last days, so it falls when
+  they pass. Left as fixed; the user is asked. Plan-event counts of that trial
+  are from before correction (1).
+- Checked by hand by the subagent from the raw bars: a large fall (SN,
+  2026-12-22: -6.95%, 2.06 ranges, 1.55 times the volume), one correctly not
+  raised, an exit level (ACIW), weaker than the index (ACIW). Times with 10
+  positions: the phase 0.44 s, one stock after a changed record 59 ms, the
+  unseen count 2 ms.
+- By the lead: 1,697 Python and 348 web tests; `alerts check`, `show` and
+  `rules` on the real data with the empty portfolio (its file backed up first);
+  one real test notification sent through `MacNotifier` and accepted by the
+  system (whether it appeared on the screen only the user can say).
+- No real case, hand-made tests only: `news_negative` (only sample texts),
+  `earnings_soon`, `market_turned_down`, and the "5 sessions earlier" half of
+  `rating_fell` (the stored scans begin on 2026-12-21).
+
 ## Known issues and notes for later stages
 
 - Yahoo publishes the newest session late. On 2026-12-23 at 13:30 UTC, more

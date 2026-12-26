@@ -105,7 +105,7 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals, warning signs and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
-uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log, company profiles; rates, explains and logs the stocks you hold in any case
+uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log, alerts for held stocks, company profiles; rates, explains and logs the stocks you hold in any case
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
     --no-company                # download no company figures, profiles, earnings dates or news
@@ -177,6 +177,15 @@ uv run python -m stock_scanner.cli portfolio split    # decide whether a split c
     --apply                     # or --ignore
 uv run python -m stock_scanner.cli portfolio export   # write transactions.csv and positions.csv
     --out DIR                   # required; a folder outside the repository or under data/
+
+uv run python -m stock_scanner.cli alerts show        # current alerts for the held stocks, with suggested actions
+    --all                       # also those marked as seen
+uv run python -m stock_scanner.cli alerts check       # check all positions against the newest scan now; `scan run` does it too
+uv run python -m stock_scanner.cli alerts log         # all alerts, also those over, and what the price did afterwards
+    --tickers "AAPL,JPM"        # only these stocks
+uv run python -m stock_scanner.cli alerts rules       # what raises an alert, with the numbers of the settings
+uv run python -m stock_scanner.cli alerts seen        # mark as seen, so that it no longer counts
+    --id N                      # or --all, every current one
 
 uv run python -m stock_scanner.cli app                # start the app and open the browser
     --port N                    # another port than the configured one (8321)
@@ -367,8 +376,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/charts.py`: bars, averages and levels of a price chart.
 - `stock_scanner/pipeline.py`: the daily pipeline and the names of its phases, used by
   `scan run` and by the background job. Outcomes are filled in before the explanations,
-  which are given them; the history log follows, and the company profiles, which nothing else
-  waits for, are last. After the backtest the chance of gain is fitted again if it is due, which
+  which are given them; the history log follows, then the alerts for held stocks, and the company
+  profiles, which nothing else waits for, are last. After the backtest the chance of gain is fitted again if it is due, which
   gives another scan; else the stored model is applied. `score_chances` compares the logged chances
   with what happened. The scan is stored before the long download of
   company figures; new figures give a second scan. Problems with company data become
@@ -447,6 +456,22 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   about splits, and refuses what would sell more than was held on any date, `view.py` reads
   everything for the screens, `export.py` the CSV files, `texts.py`. `held.py` is all that the run,
   the AI step and the scan screens get: which stocks are held and since when.
+- `stock_scanner/alerts/`: alerts for the held stocks. Fixed rules, no AI model, and nothing about an
+  alert may reach one. The settings under `[alerts]` were fixed before the rules were first run on
+  real prices, but for one correction after it (`large_fall_always`): never tune them on the results.
+  All is as of the newest scan, never a later bar. Only the event that ended a plan raises an alert.
+  `definitions.py` the registry of the triggers (level, condition or event, suggested action) and of
+  the facts, `alert.py` the data types, `position.py` what the rules know about a position,
+  `rules.py` one function per trigger, which finds something, nothing, or says why it cannot be
+  checked (that never ends an alert), `log.py` what is new, over or too soon to repeat, as pure
+  functions, `evaluate.py` checks the positions and stores the result (`check_alerts`; after a
+  changed record `check_after_change`, called by the API and the commands), `after.py` what the
+  price did after the alerts, `notify.py` the desktop notification of a run (stocks only, never a
+  price; tests must not show a real one), `view.py` reads everything for the screens, `texts.py` the
+  sentences, built from the stored facts when they are read. No price in a log line.
+- `stock_scanner/storage/alert_store.py`: the log of alerts and their ends (append-only, the
+  database refuses changes), the marks "seen" and the last check per stock. In
+  `data/portfolio.sqlite` with the migration list of `portfolio_store.py`, never in `app.sqlite`.
 - `stock_scanner/storage/portfolio_store.py`: transactions, the snapshots of purchases and the
   decisions about splits, in a file of its own, `data/portfolio.sqlite`, with its own migration
   list. Unlike the logs it can be changed: the user corrects typing errors. Numbers are stored as
@@ -455,7 +480,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes (a sample explanation loses its marker in each text there and gets one
   notice instead), `convert_history.py` the same for the track record and the history log,
-  `convert_check.py` for a check on demand, `convert_portfolio.py` for the portfolio, `convert_plans.py` for the plans
+  `convert_check.py` for a check on demand, `convert_portfolio.py` for the portfolio, `convert_alerts.py` for the alerts, `convert_plans.py` for the plans
   and their tests, `convert_chance.py` for the chance of gain,
   `convert_figures.py` the figures on forecasts that it shares with the track record, `routes.py` the endpoints (only the POST of a check
   starts one; the GET never does), `app.py` puts the app together
