@@ -500,6 +500,31 @@ Stage 9a, the portfolio engine (pull request 28, 2026-12-26):
 - Not verified: a snapshot with a real AI text; the stored invalidation level
   against later closes on real data; the API in a browser (no screens yet).
 
+Stage 9c, the portfolio screens (pull request 29, 2026-12-26):
+
+- "Buy" on every rated row, in the details header and on the check page; "Sell"
+  on each open position and in the details of a held stock. The forms are titled
+  "Record a purchase" and "Record a sale" and say that the app only records. One
+  comma in a number is read as a decimal point. A form does not close by a click
+  outside it.
+- The Portfolio page (totals, open and closed positions, notices, notes, CSV
+  links) and the page of one position (transactions with edit and delete, the
+  same money in SPY, splits with their switch, "at the purchase" beside "now",
+  the plan since the purchase). The held mark in the tables and the details.
+- No figure is computed in the browser. A position's total result (realised plus
+  unrealised) is not served by the API and so not shown.
+- A position's address is the id of its first purchase and can change when that
+  purchase is deleted; the page then redirects.
+- Fixed on the way: after a reverse split the prefilled "all shares held" was
+  not rounded and the sale was refused.
+- Verified by the lead at 1600x900 on the subagent's invented portfolio (served
+  from its worktree on another port, so that the user's own portfolio file
+  stayed empty): the Portfolio page, a position, the purchase form; no console
+  errors. 1,586 Python and 343 web tests.
+- Seen in tests only: broken histories, a missing price, the empty, loading and
+  error states, several purchases of one stock, an outlook in a snapshot, the
+  CSV downloads. At 1280 px some plan states wrap to a third line.
+
 Design decisions taken by the lead:
 
 - Two database files. `data/prices.sqlite` is the price cache and can always be
