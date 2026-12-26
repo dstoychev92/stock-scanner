@@ -10,6 +10,21 @@ from pathlib import Path
 
 import pandas as pd
 
+from stock_scanner.alerts import texts as alert_texts
+from stock_scanner.alerts.after import After, AfterFigures
+from stock_scanner.alerts.alert import LoggedAlert
+from stock_scanner.alerts.definitions import ACTION_NAMES, LEVELS, TRIGGERS
+from stock_scanner.alerts.evaluate import AlertReport, check_after_change, check_alerts
+from stock_scanner.alerts.notify import make_notifier
+from stock_scanner.alerts.view import (
+    ShownAlert,
+    UnknownAlertError,
+    alert_log,
+    alerts_by_position,
+    current_alerts,
+    mark_all_seen,
+    mark_seen,
+)
 from stock_scanner.analysis import ScanError
 from stock_scanner.api.app import create_app, openapi_document
 from stock_scanner.api.server import serve
@@ -308,7 +323,7 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
     groups = parser.add_subparsers(
         required=True,
-        metavar="{prices,universe,signals,scan,backtest,chance,company,explain,check,history,track,portfolio,app,api}",
+        metavar="{prices,universe,signals,scan,backtest,chance,company,explain,check,history,track,portfolio,alerts,app,api}",
     )
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
@@ -498,6 +513,10 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         groups.add_parser("portfolio", help="what you bought and sold; it is only recorded")
     )
 
+    _add_alert_commands(
+        groups.add_parser("alerts", help="what happened to the stocks that you hold")
+    )
+
     app = groups.add_parser("app", help="start the app and open it in the browser")
     app.add_argument("--port", type=int, default=settings.app.port)
     app.add_argument("--no-browser", action="store_true", help="only start the server")
@@ -548,6 +567,25 @@ def _add_portfolio_commands(portfolio: argparse.ArgumentParser) -> None:
     export = commands.add_parser("export", help="write everything to two CSV files")
     export.add_argument("--out", type=Path, required=True, help="folder for the files")
     export.set_defaults(command=_portfolio_export)
+
+
+def _add_alert_commands(alerts: argparse.ArgumentParser) -> None:
+    commands = alerts.add_subparsers(required=True)
+    show = commands.add_parser("show", help="show the current alerts that you have not seen")
+    show.add_argument("--all", action="store_true", help="also those marked as seen")
+    show.set_defaults(command=_alerts_show)
+    check = commands.add_parser("check", help="check all positions against the newest scan now")
+    check.set_defaults(command=_alerts_check)
+    log = commands.add_parser("log", help="show all alerts and what the price did afterwards")
+    log.add_argument("--tickers", help="only these stocks: A,B,C")
+    log.set_defaults(command=_alerts_log)
+    rules = commands.add_parser("rules", help="show what raises an alert")
+    rules.set_defaults(command=_alerts_rules)
+    seen = commands.add_parser("seen", help="mark alerts as seen")
+    which = seen.add_mutually_exclusive_group(required=True)
+    which.add_argument("--id", type=int, help="this alert")
+    which.add_argument("--all", action="store_true", help="all current alerts")
+    seen.set_defaults(command=_alerts_seen)
 
 
 def _decimal(text: str) -> Decimal:
@@ -717,6 +755,7 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
             company=None if options.no_company else make_company_provider,
             profiles=None if options.no_company else make_profile_provider,
             explain=None if options.no_explain else make_explanation_model,
+            notifier=make_notifier,
             preset=options.preset,
             directory=UNIVERSE_DIR,
             observer=_PipelinePrinter(settings),
@@ -736,6 +775,8 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
         _print_log_report(outcome.logged)
     if outcome.outcomes is not None:
         _print_fill_report(outcome.outcomes)
+    if outcome.alerts is not None:
+        _print_alert_report(outcome.alerts)
     # After an unsuccessful update the exit code tells a scheduler to try again.
     return 1 if outcome.update is not None and outcome.update.unsuccessful else 0
 
@@ -2256,6 +2297,7 @@ def _portfolio_record(settings: Settings, options: argparse.Namespace) -> int:
     )
     if recorded.snapshot is not None:
         _print_snapshot(recorded.snapshot, own.day)
+    check_after_change(own.ticker, settings, moment)
     return 0
 
 
@@ -2265,6 +2307,7 @@ def _portfolio_split(settings: Settings, options: argparse.Namespace) -> int:
     except TransactionError as error:
         print(error)
         return 1
+    check_after_change(canonical_ticker(options.ticker), settings, utc_now())
     print(portfolio_texts.split_text(split))
     return 0
 
@@ -2278,6 +2321,7 @@ def _portfolio_show(settings: Settings, options: argparse.Namespace) -> int:
     if view.open_positions:
         print("\nOpen positions")
         _print_open_positions(view.open_positions)
+        _print_positions_with_alerts(view.open_positions, settings)
     if view.closed_positions:
         print("\nClosed positions")
         _print_closed_positions(view.closed_positions)
@@ -2393,6 +2437,7 @@ def _portfolio_position(settings: Settings, options: argparse.Namespace) -> int:
         return 1
     for entry in view.positions:
         _print_position(entry, settings)
+        _print_alerts_of(entry, settings)
     _print_portfolio_notes(settings)
     return 0
 
@@ -2484,6 +2529,187 @@ def _shown_ratings(ratings: Mapping[Strategy, ShownRating]) -> str:
         + (f" (news {rating.adjustment:+d})" if rating.adjustment else "")
         for strategy, rating in ratings.items()
     )
+
+
+def _print_positions_with_alerts(entries: Sequence[PositionView], settings: Settings) -> None:
+    """Mark the positions with current alerts, in a list of their own under the table."""
+    alerts = alerts_by_position(settings)
+    lines = []
+    for entry in entries:
+        own = alerts.get((entry.position.ticker, entry.position.opened_on), ())
+        names = dict.fromkeys(alert_texts.trigger_name(alert.trigger, settings) for alert in own)
+        if names:
+            lines.append(f"  {_row_name(entry)}: {', '.join(names)}")
+    if lines:
+        print("\nWith current alerts (see 'alerts show')")
+        print("\n".join(lines))
+
+
+def _print_alerts_of(entry: PositionView, settings: Settings) -> None:
+    key = entry.position.ticker, entry.position.opened_on
+    if own := alerts_by_position(settings).get(key):
+        print(f"  Current {alert_texts.TITLE.lower()}")
+        for alert in own:
+            seen = "" if alert.seen_at is None else " (seen)"
+            level = LEVELS[alert.level].name
+            print(f"    {alert.id}: {level}. {alert_texts.alert_sentence(alert)}{seen}")
+            print(f"      {TRIGGERS[alert.trigger].action_text}")
+        print(f"    {alert_texts.ACTION_NOTE}")
+
+
+def _print_alert_report(report: AlertReport) -> None:
+    print(alert_texts.report_text(report.new, report.current, report.ended))
+
+
+def _alerts_check(settings: Settings, options: argparse.Namespace) -> int:
+    report = check_alerts(settings, utc_now())
+    if report.scan_date is None:
+        print(alert_texts.NOTHING_CHECKED_TEXT)
+        return 0
+    _print_alert_report(report)
+    if report.failed:
+        print(alert_texts.check_failed_text(report.failed))
+        return 1
+    return 0
+
+
+def _alerts_show(settings: Settings, options: argparse.Namespace) -> int:
+    view = current_alerts(settings)
+
+    def chosen(entries: Collection[ShownAlert]) -> list[ShownAlert]:
+        return [entry for entry in entries if options.all or entry.alert.seen_at is None]
+
+    unseen = sum(view.unseen.values())
+    print(f"{alert_texts.TITLE}: {unseen} not marked as seen")
+    groups = {LEVELS[level].name: chosen(entries) for level, entries in view.by_level.items()}
+    if view.market is not None:
+        groups[alert_texts.MARKET_NAME] = chosen([view.market])
+    for name, entries in groups.items():
+        if entries:
+            print(f"\n{name}")
+        for entry in entries:
+            _print_alert(entry, settings)
+    if not any(groups.values()):
+        print(view.empty_text or alert_texts.NO_NEW_ALERTS_TEXT)
+    if view.not_checked:
+        print("\nNot checked")
+    for left in view.not_checked:
+        names = ", ".join(alert_texts.trigger_name(own, settings) for own in left.triggers)
+        print(f"  {left.ticker}: {names}. {left.reason}")
+    if view.notice is not None:
+        print(f"\nNOTE: {view.notice}")
+    _print_alert_notes(view.notes)
+    return 0
+
+
+def _print_alert(entry: ShownAlert, settings: Settings) -> None:
+    alert = entry.alert
+    trigger = TRIGGERS[alert.trigger]
+    seen = "" if alert.seen_at is None else " (seen)"
+    print(
+        f"  {alert.id}: {_alert_subject(alert)}, "
+        f"{alert_texts.trigger_name(alert.trigger, settings)}{seen}"
+    )
+    print(f"    {entry.sentence}")
+    if entry.past is not None:
+        print(f"    {entry.past}")
+    print(
+        f"    {alert_texts.ACTION_TITLE}: {ACTION_NAMES[trigger.action].lower()}. "
+        f"{trigger.action_text}"
+    )
+
+
+def _alert_subject(alert: LoggedAlert) -> str:
+    return alert.ticker or alert_texts.MARKET_NAME
+
+
+def _print_alert_notes(notes: Sequence[str]) -> None:
+    print("\nNotes")
+    for note in notes:
+        print(f"  {note}")
+
+
+def _alerts_log(settings: Settings, options: argparse.Namespace) -> int:
+    tickers = None if options.tickers is None else unique_tickers(options.tickers.split(","))
+    log = alert_log(settings, utc_now(), tickers)
+    if not log.entries:
+        print(alert_texts.NO_LOG_TEXT)
+        return 0
+    headings = [f"after {sessions}" for sessions in settings.alerts.after_sessions]
+    rows = {
+        f"{alert.id}: {_alert_subject(alert)}, "
+        f"{alert_texts.trigger_name(alert.trigger, settings)}": [
+            str(alert.happened_on),
+            str(alert.first_logged_on),
+            "current" if alert.end is None else str(alert.end.day),
+            *map(_after_cell, after),
+        ]
+        for entry, after in log.entries
+        for alert in [entry.alert]
+    }
+    _print_table(["happened", "logged", "over", *headings], rows)
+    print("\nWhat was logged")
+    for entry, _ in log.entries:
+        print(f"  {entry.alert.id}: {_alert_subject(entry.alert)}. {entry.sentence}")
+        if entry.alert.end is not None:
+            print(f"    {alert_texts.end_text(entry.alert.end)}")
+    print("\nWhat the price did after them, by trigger")
+    figures = {
+        f"{alert_texts.trigger_name(figures.trigger, settings)}, after {own.sessions}": [
+            str(figures.alerts),
+            *_after_figures(own, settings),
+        ]
+        for figures in log.figures
+        for own in figures.after
+    }
+    _print_table(["alerts", "known", "average", "median", "fell", ""], figures)
+    _print_alert_notes(log.notes)
+    return 0
+
+
+def _after_cell(after: After) -> str:
+    if after.change is None:
+        return alert_texts.unknown_change_text(after.is_waiting)
+    return _percent(after.change, sign="+")
+
+
+def _after_figures(figures: AfterFigures, settings: Settings) -> list[str]:
+    few = alert_texts.few_alerts_text(settings.alerts.min_alerts)
+    return [
+        str(figures.known),
+        _percent(figures.mean_change, sign="+"),
+        _percent(figures.median_change, sign="+"),
+        _percent(figures.fell_share),
+        "" if figures.enough_alerts else few,
+    ]
+
+
+def _alerts_rules(settings: Settings, options: argparse.Namespace) -> int:
+    for level, description in LEVELS.items():
+        print(f"{description.name}. {description.description}")
+        for trigger, entry in TRIGGERS.items():
+            if entry.level is level:
+                print(f"  {alert_texts.trigger_name(trigger, settings)}")
+                print(f"    {alert_texts.rule_text(trigger, settings)}")
+                print(f"    {alert_texts.duration_text(trigger, settings)}")
+                print(f"    {ACTION_NAMES[entry.action]}. {entry.action_text}")
+        print()
+    _print_alert_notes(alert_texts.alert_notes(None))
+    return 0
+
+
+def _alerts_seen(settings: Settings, options: argparse.Namespace) -> int:
+    if options.all:
+        mark_all_seen(settings, utc_now())
+        print("All current alerts are marked as seen.")
+        return 0
+    try:
+        mark_seen(options.id, settings, utc_now())
+    except UnknownAlertError as error:
+        print(error)
+        return 1
+    print(f"Alert {options.id} is marked as seen.")
+    return 0
 
 
 def _portfolio_export(settings: Settings, options: argparse.Namespace) -> int:

@@ -791,6 +791,33 @@ class PortfolioSettings(_Section):
     max_plain_larger: int = Field(ge=1)
 
 
+class AlertSettings(_Section):
+    """The rules of the alerts for held stocks, how long they count and who is told."""
+
+    notify: Literal["serious", "all", "off"]
+    large_fall_min: float = Field(gt=0, lt=1)
+    large_fall_atr: float = Field(ge=0)
+    high_volume: float = Field(ge=0)
+    volume_sessions: int = Field(ge=1)
+    rating_fall_since_purchase: float = Field(gt=0, le=100)
+    rating_fall_recent: float = Field(gt=0, le=100)
+    recent_sessions: int = Field(ge=1)
+    news_adjustment: int = Field(ge=-100, lt=0)
+    min_sessions_held: int = Field(ge=1)
+    weaker_than_index: float = Field(gt=0)
+    market_low: float = Field(ge=0, le=100)
+    event_sessions: int = Field(ge=0)
+    repeat_after_sessions: int = Field(ge=0)
+    after_sessions: list[Annotated[int, Field(ge=1)]] = Field(min_length=1)
+    min_alerts: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _spans_increase(self) -> "AlertSettings":
+        if self.after_sessions != sorted(set(self.after_sessions)):
+            raise ValueError("after_sessions must be increasing")
+        return self
+
+
 class Settings(_Section):
     """All application settings."""
 
@@ -816,6 +843,7 @@ class Settings(_Section):
     app: AppSettings
     plans: PlanSettings
     portfolio: PortfolioSettings
+    alerts: AlertSettings
 
     @model_validator(mode="after")
     def _volatility_index_is_downloaded(self) -> "Settings":

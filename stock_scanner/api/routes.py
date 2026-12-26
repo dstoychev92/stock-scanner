@@ -9,8 +9,20 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Response
 
 from stock_scanner.about import app_version
+from stock_scanner.alerts.evaluate import check_after_change
+from stock_scanner.alerts.view import (
+    UnknownAlertError,
+    alert_log,
+    alerts_by_position,
+    current_alerts,
+    mark_all_seen,
+    mark_seen,
+    mark_unseen,
+    unseen_counts,
+)
 from stock_scanner.api import (
     convert,
+    convert_alerts,
     convert_chance,
     convert_check,
     convert_history,
@@ -18,6 +30,9 @@ from stock_scanner.api import (
     convert_portfolio,
 )
 from stock_scanner.api.schemas import (
+    AlertCountsResponse,
+    AlertLogResponse,
+    AlertsResponse,
     BacktestResponse,
     ChanceResponse,
     ChartResponse,
@@ -408,7 +423,9 @@ def api_router(
     @router.get("/portfolio")
     def portfolio() -> PortfolioResponse:
         """Return what the user recorded: open and closed positions and the totals."""
-        return convert_portfolio.portfolio_response(load_portfolio(settings, utc_now()), settings)
+        return convert_portfolio.portfolio_response(
+            load_portfolio(settings, utc_now()), alerts_by_position(settings), settings
+        )
 
     @router.get("/portfolio/positions/{position_id}", responses=_NOT_FOUND)
     def portfolio_position(position_id: int) -> PositionResponse:
@@ -417,25 +434,29 @@ def api_router(
         found = load_position(position_id, settings, moment)
         if found is None:
             raise HTTPException(404, portfolio_texts.unknown_position_text(position_id))
-        return convert_portfolio.position_response(found, local_day(moment), settings)
+        return convert_portfolio.position_response(
+            found, alerts_by_position(settings), local_day(moment), settings
+        )
 
     # Like the start of a check, these need a JSON body or a method that no page of another origin
     # can send without asking first.
     @router.post("/portfolio/transactions", status_code=201, responses=_REFUSED)
     def add_transaction(request: TransactionRequest) -> RecordedTransactionResponse:
         """Record a purchase or a sale that the user made. Nothing is bought or sold here."""
+        moment = utc_now()
         try:
             recorded = record_transaction(
                 request.ticker,
                 request.kind,
                 convert_portfolio.transaction_form(request),
                 settings,
-                utc_now(),
+                moment,
                 strategy=request.strategy,
                 directory=universe_dir,
             )
         except TransactionError as error:
             raise _refusal(error) from error
+        check_after_change(recorded.entry.transaction.ticker, settings, moment)
         return convert_portfolio.recorded_response(recorded.entry, recorded.snapshot, settings)
 
     @router.put("/portfolio/transactions/{transaction_id}", responses=_REFUSED)
@@ -448,6 +469,7 @@ def api_router(
             recorded = change_transaction(transaction_id, form, settings, utc_now())
         except TransactionError as error:
             raise _refusal(error) from error
+        check_after_change(recorded.entry.transaction.ticker, settings, utc_now())
         return convert_portfolio.recorded_response(recorded.entry, recorded.snapshot, settings)
 
     @router.delete(
@@ -458,9 +480,10 @@ def api_router(
     def remove_transaction(transaction_id: int) -> None:
         """Delete a recorded transaction, with the snapshot of a purchase, for good."""
         try:
-            delete_transaction(transaction_id, settings)
+            deleted = delete_transaction(transaction_id, settings)
         except TransactionError as error:
             raise _refusal(error) from error
+        check_after_change(deleted.ticker, settings, utc_now())
 
     @router.put(
         "/portfolio/splits/{ticker}/{day}",
@@ -472,6 +495,7 @@ def api_router(
             split = decide_split(ticker, day, request.applied, settings, utc_now())
         except TransactionError as error:
             raise _refusal(error) from error
+        check_after_change(canonical_ticker(ticker), settings, utc_now())
         return convert_portfolio.split_response(split)
 
     @router.get("/portfolio/prefill/{ticker}", responses=_NOT_FOUND)
@@ -498,6 +522,45 @@ def api_router(
             view, settings.universe.benchmark, settings.portfolio.share_decimals
         )
         return _csv_file(POSITIONS_FILE, content)
+
+    @router.get("/alerts")
+    def alerts() -> AlertsResponse:
+        """Return the current alerts for the held stocks, as of the last check."""
+        return convert_alerts.alerts_response(current_alerts(settings), settings)
+
+    @router.get("/alerts/count")
+    def alert_count() -> AlertCountsResponse:
+        """Return how many current alerts are not marked as seen. Cheap enough for every page."""
+        return convert_alerts.counts_response(unseen_counts(settings))
+
+    @router.get("/alerts/log")
+    def logged_alerts() -> AlertLogResponse:
+        """Return all alerts, also those that are over, with what the price did after them."""
+        return convert_alerts.log_response(alert_log(settings, utc_now()), settings)
+
+    @router.put("/alerts/seen")
+    def see_all_alerts() -> AlertCountsResponse:
+        """Mark all current alerts as seen."""
+        mark_all_seen(settings, utc_now())
+        return convert_alerts.counts_response(unseen_counts(settings))
+
+    @router.put("/alerts/{alert_id}/seen", responses=_NOT_FOUND)
+    def see_alert(alert_id: int) -> AlertCountsResponse:
+        """Mark an alert as seen."""
+        try:
+            mark_seen(alert_id, settings, utc_now())
+        except UnknownAlertError as error:
+            raise HTTPException(404, str(error)) from error
+        return convert_alerts.counts_response(unseen_counts(settings))
+
+    @router.delete("/alerts/{alert_id}/seen", responses=_NOT_FOUND)
+    def unsee_alert(alert_id: int) -> AlertCountsResponse:
+        """Take the mark of an alert away."""
+        try:
+            mark_unseen(alert_id, settings)
+        except UnknownAlertError as error:
+            raise HTTPException(404, str(error)) from error
+        return convert_alerts.counts_response(unseen_counts(settings))
 
     @router.get("/company/status")
     def company_status() -> CompanyStatusResponse:

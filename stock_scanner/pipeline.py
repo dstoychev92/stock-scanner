@@ -12,6 +12,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import NamedTuple
 
+from stock_scanner.alerts.evaluate import AlertReport, check_alerts, has_current_alerts
+from stock_scanner.alerts.notify import NotifierFactory, notify_about
+from stock_scanner.alerts.texts import CHECK_FAILED_TEXT, check_failed_text
 from stock_scanner.analysis import PriceAnalysis, UniverseAnalysis, analyse_universe
 from stock_scanner.api_keys import ApiKeyError, read_api_key
 from stock_scanner.backtest.result import BacktestResult
@@ -96,6 +99,7 @@ class JobPhase(StrEnum):
     FILLING_OUTCOMES = "filling_outcomes"
     EXPLAINING = "explaining"
     RECORDING_HISTORY = "recording_history"
+    CHECKING_ALERTS = "checking_alerts"
     REFRESHING_PROFILES = "refreshing_profiles"
 
 
@@ -111,6 +115,7 @@ PHASE_NAMES: dict[JobPhase, str] = {
     JobPhase.FILLING_OUTCOMES: "Filling in what happened since",
     JobPhase.EXPLAINING: "Writing explanations",
     JobPhase.RECORDING_HISTORY: "Recording the history",
+    JobPhase.CHECKING_ALERTS: "Checking your stocks for alerts",
     JobPhase.REFRESHING_PROFILES: "Downloading company profiles",
 }
 
@@ -156,6 +161,7 @@ class PipelineResult:
         explanations: The report on the explanations; None if the run wrote none.
         outcomes: The outcomes of earlier entries that were filled in; None if that failed.
         logged: What was added to the history log; None if that failed.
+        alerts: What the check of the alerts found; None if it failed, or if no stock is held.
     """
 
     run_id: int
@@ -168,6 +174,7 @@ class PipelineResult:
     explanations: ExplainReport | None = None
     outcomes: FillReport | None = None
     logged: LogReport | None = None
+    alerts: AlertReport | None = None
 
 
 def run_pipeline(
@@ -177,6 +184,7 @@ def run_pipeline(
     company: CompanyProviderFactory | None = None,
     profiles: ProfileProviderFactory | None = None,
     explain: ModelFactory | None = None,
+    notifier: NotifierFactory | None = None,
     preset: str | None = None,
     directory: Path = UNIVERSE_DIR,
     observer: PipelineObserver | None = None,
@@ -199,6 +207,9 @@ def run_pipeline(
     them, because it records all of this. The company profiles come last: nothing else uses them,
     so nothing has to wait for their first download, which takes long too.
 
+    The alerts for held stocks are checked after the history log, against the final scan. The user
+    is told about new ones outside the app if there is a notifier.
+
     The run holds `PIPELINE_LOCK` until everything but the profiles is stored. A check on demand is
     refused that long, because it reads what the run changes. It can go on beside the download of
     the profiles, which changes nothing else.
@@ -214,6 +225,7 @@ def run_pipeline(
         company: Creates the source of company data; None to download none.
         profiles: Creates the source of company profiles; None to download none.
         explain: Creates the writer of the explanations; None to write none.
+        notifier: Creates what tells the user about new alerts; None to tell nobody.
         preset: Preset name; the configured one if omitted.
         directory: Folder with the member lists.
         observer: Is told how the run goes on.
@@ -225,7 +237,7 @@ def run_pipeline(
     run = _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now)
     # Waits for a check on demand that is downloading, which takes seconds.
     with file_lock(settings.storage.lock_dir / PIPELINE_LOCK, shared=True):
-        result = run.run(provider, company, explain)
+        result = run.run(provider, company, explain, notifier)
     if profiles is None:
         return result
     return replace(result, notices=[*result.notices, *run.refresh_profiles(profiles)])
@@ -259,6 +271,7 @@ class _PipelineRun:
         prices: PriceProvider | None,
         company: CompanyProviderFactory | None,
         explain: ModelFactory | None,
+        notifier: NotifierFactory | None,
     ) -> PipelineResult:
         """Do everything but the download of the company profiles."""
         self._held = self._held_stocks()
@@ -295,6 +308,7 @@ class _PipelineRun:
         outcomes = self._fill_outcomes()
         explanations = None if explain is None else self._explain(scan, backtest, explain)
         logged = self._log(scan, run_id)
+        alerts = self._check_alerts(notifier)
         return PipelineResult(
             run_id=run_id,
             scan=scan,
@@ -306,7 +320,29 @@ class _PipelineRun:
             explanations=explanations,
             outcomes=outcomes,
             logged=logged,
+            alerts=alerts,
         )
+
+    def _check_alerts(self, notifier: NotifierFactory | None) -> AlertReport | None:
+        """Check the held stocks for alerts and tell the user; None if there is nothing to check."""
+        settings = self._settings
+        try:
+            # Alerts of stocks that were sold in the meantime still have to be ended.
+            if not (self._held.since or self._held.broken or has_current_alerts(settings)):
+                return None
+            self._observer.phase_started(JobPhase.CHECKING_ALERTS)
+            report = check_alerts(settings, self._now())
+            if report.failed:
+                self._notice(check_failed_text(report.failed))
+            channel = None if notifier is None else notifier(settings)
+            if channel is not None:
+                notify_about(report.new, channel, settings)
+        except Exception as error:
+            # Only the kind of error: its text could quote what the user recorded.
+            logger.error("checking the alerts failed: %s", type(error).__name__)
+            self._notice(CHECK_FAILED_TEXT)
+            return None
+        return report
 
     def refresh_profiles(self, factory: ProfileProviderFactory) -> list[str]:
         """Download the company profiles that are due, after `run`; return the new notices."""

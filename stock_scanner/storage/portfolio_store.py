@@ -3,6 +3,9 @@
 Nothing here can be computed or downloaded again, so it does not share a file with what the app
 computes. Unlike the records in `app_store.py` it is not append-only: the user can correct and
 delete what was typed in. Numbers are stored as text, exactly as typed.
+
+The alerts for held stocks are in the same file (`alert_store.py`), because their levels follow
+from the prices that were paid. Their log is append-only.
 """
 
 from collections.abc import Iterator
@@ -10,7 +13,7 @@ from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from sqlite3 import Row
+from sqlite3 import Connection, Row
 
 from stock_scanner.portfolio.money import plain_number
 from stock_scanner.portfolio.snapshot import PurchaseSnapshot
@@ -52,7 +55,75 @@ CREATE TABLE split_decisions (
     PRIMARY KEY (ticker, date)
 ) WITHOUT ROWID;
 """,
+    # The alerts (`AlertStore`). The log and the ends are append-only; the marks of the user and
+    # the state of the last check are not. Without a ticker an alert is about the market. A
+    # purchase can be deleted, so its id is no reference.
+    """
+CREATE TABLE alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticker TEXT,
+    opened_on TEXT,
+    trigger_id TEXT NOT NULL,
+    sign TEXT,
+    level TEXT NOT NULL,
+    happened_on TEXT NOT NULL,
+    purchase_id INTEGER,
+    facts TEXT NOT NULL,
+    first_logged_on TEXT NOT NULL,
+    logged_at TEXT NOT NULL,
+    CHECK ((ticker IS NULL) = (opened_on IS NULL))
+);
+
+CREATE INDEX alerts_by_ticker ON alerts (ticker);
+
+CREATE TRIGGER alerts_no_update BEFORE UPDATE ON alerts
+BEGIN SELECT RAISE(ABORT, 'the log of alerts is append-only'); END;
+
+CREATE TRIGGER alerts_no_delete BEFORE DELETE ON alerts
+BEGIN SELECT RAISE(ABORT, 'the log of alerts is append-only'); END;
+
+CREATE TRIGGER alerts_no_replace BEFORE INSERT ON alerts
+WHEN EXISTS (SELECT 1 FROM alerts WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'the log of alerts is append-only'); END;
+
+CREATE TABLE alert_ends (
+    alert_id INTEGER PRIMARY KEY REFERENCES alerts (id),
+    ended_on TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    logged_at TEXT NOT NULL
+);
+
+CREATE TRIGGER alert_ends_no_update BEFORE UPDATE ON alert_ends
+BEGIN SELECT RAISE(ABORT, 'the ends of alerts are append-only'); END;
+
+CREATE TRIGGER alert_ends_no_delete BEFORE DELETE ON alert_ends
+BEGIN SELECT RAISE(ABORT, 'the ends of alerts are append-only'); END;
+
+CREATE TRIGGER alert_ends_no_replace BEFORE INSERT ON alert_ends
+WHEN EXISTS (SELECT 1 FROM alert_ends WHERE alert_id = NEW.alert_id)
+BEGIN SELECT RAISE(ABORT, 'the ends of alerts are append-only'); END;
+
+CREATE TABLE alert_seen (
+    alert_id INTEGER PRIMARY KEY REFERENCES alerts (id),
+    seen_at TEXT NOT NULL
+);
+
+CREATE TABLE alert_checks (
+    ticker TEXT PRIMARY KEY,
+    scan_date TEXT NOT NULL,
+    not_checked TEXT NOT NULL
+) WITHOUT ROWID;
+""",
 ]
+
+
+def open_portfolio_database(path: Path) -> Connection:
+    """Open the file that the records of the user and the alerts share.
+
+    Raises:
+        DatabaseVersionError: If the file is newer than this code.
+    """
+    return open_database(path, _MIGRATIONS)
 
 
 class PortfolioStore:
@@ -64,7 +135,7 @@ class PortfolioStore:
         Raises:
             DatabaseVersionError: If the file is newer than this code.
         """
-        self._connection = open_database(path, _MIGRATIONS)
+        self._connection = open_portfolio_database(path)
 
     def close(self) -> None:
         """Close the database connection."""

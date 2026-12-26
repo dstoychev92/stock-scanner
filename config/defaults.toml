@@ -504,3 +504,26 @@ cached_price_digits = 7      # digits that count in a cached price: Yahoo sends 
 max_plain_smaller = 10       # a ratio such as 4 for 1 or 3 for 2 is a plain split if, in lowest
 max_plain_larger = 100       # terms, its smaller and larger numbers are at most these. Any other
                              # can be a spin-off and is not applied before the user says so
+
+# Alerts for the stocks that the user holds: fixed rules on the prices, the newest scan and what was
+# stored at the purchase. All of this was fixed before the rules were first run on real prices. The
+# averages are those of [signals], the average true range has the length of [plans.short_term], and
+# a report counts as soon by [scan] earnings_sessions. Triggers, levels and suggested actions:
+# stock_scanner/alerts/definitions.py.
+[alerts]
+notify = "serious"           # desktop notification after a scan run with new alerts: "serious", "all", "off"
+large_fall_min = 0.05        # a large fall in one session: at least this share of the close before ...
+large_fall_atr = 2.0         # ... and at least this many average true ranges as of the day before ...
+high_volume = 1.5            # ... on at least this many times the usual volume,
+volume_sessions = 50         # which is the mean of this many sessions before the day
+rating_fall_since_purchase = 25.0   # points that a rating lost since the purchase ...
+rating_fall_recent = 20.0    # ... or against the scan of
+recent_sessions = 5          # this many sessions earlier
+news_adjustment = -5         # points of the news, by an AI model, from which on they are negative
+min_sessions_held = 20       # sessions after the first purchase before the index comparison counts
+weaker_than_index = 0.10     # by how much the return since the purchase is behind: 0.10 is 10 points
+market_low = 40.0            # market conditions below this are weak
+event_sessions = 5           # an event is current for this many sessions after its day
+repeat_after_sessions = 10   # the same alert is not logged again for a position within this many sessions
+after_sessions = [5, 20]     # sessions after an alert at which its log shows what the price did
+min_alerts = 30              # figures from fewer alerts are shown, but marked as too few to judge by

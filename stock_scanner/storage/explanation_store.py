@@ -134,6 +134,15 @@ class ExplanationStore:
             {"ticker": ticker, "day": scan_date.isoformat()},
         )
 
+    def adjustments(self, ticker: str) -> dict[date, int]:
+        """Return the points of the news in the newest written explanation of each scan date."""
+        rows = self._connection.execute(
+            "SELECT scan_date, json_extract(explanation, '$.news_adjustment.points') AS points"
+            " FROM explanations WHERE ticker = ? AND explanation IS NOT NULL ORDER BY id",
+            (ticker,),
+        )
+        return {date.fromisoformat(row["scan_date"]): row["points"] for row in rows}
+
     def newest_record(self, ticker: str, scan_date: date) -> ExplanationRecord | None:
         """Return the newest record of a stock for a scan date, a failure included."""
         return self._newest(

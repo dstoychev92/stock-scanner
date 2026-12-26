@@ -69,6 +69,7 @@ class PlanStatus:
         time_limit_on: The day it passed.
         exit_level: The moving level of the long-term plan as of `until`; None for the others.
         closed_below_on: The first day that closed below the level of that day.
+        level_closed_below: That level.
         ended_by: What ended the plan first by the rules of the test; None if nothing has.
         ended_on: When: the day of a sale, for the long-term plan the open after the close below.
     """
@@ -87,6 +88,7 @@ class PlanStatus:
     time_limit_on: date | None = None
     exit_level: float | None = None
     closed_below_on: date | None = None
+    level_closed_below: float | None = None
     ended_by: ExitReason | None = None
     ended_on: date | None = None
 
@@ -317,23 +319,28 @@ def _moving(
     since: _Since,
 ) -> PlanStatus:
     """Return the status of the long-term plan. Closes and levels are both adjusted ones."""
-    below, ended_by, ended_on = None, None, None
+
+    def in_dollars(bar: int) -> float:
+        return float(level[bar] * bars["close"].iloc[bar] / adjusted["close"].iloc[bar])
+
+    below, level_below, ended_by, ended_on = None, None, None, None
     if since.sessions:
         start = np.array([since.entry])
-        below = since.day_of(int(first_closes_below(adjusted, start, level)[0]))
+        first = int(first_closes_below(adjusted, start, level)[0])
+        below = since.day_of(first)
+        level_below = None if below is None else in_dollars(first)
         exits = moving_exits(adjusted, start, level)
         if exits.reason_of(0) is ExitReason.MOVING_EXIT:
             ended_by, ended_on = ExitReason.MOVING_EXIT, since.day_of(int(exits.bar[0]))
-    last = len(adjusted) - 1
-    today = level[last] * bars["close"].iloc[last] / adjusted["close"].iloc[last]
     return PlanStatus(
         strategy=Strategy.LONG_TERM,
         day=day,
         paid=paid,
         session=since.sessions,
         until=since.until,
-        exit_level=float(today),
+        exit_level=in_dollars(len(adjusted) - 1),
         closed_below_on=below,
+        level_closed_below=level_below,
         ended_by=ended_by,
         ended_on=ended_on,
     )

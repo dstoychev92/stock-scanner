@@ -506,6 +506,23 @@ class BacktestRun:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class ScannedDay:
+    """What the newest scan of a date had about the market and about one stock.
+
+    Attributes:
+        scan_date: The date.
+        market_score: The market conditions number; None if it was not known.
+        ratings: The rating of the stock by strategy, without the news; empty if it had none.
+        warnings: Its active warning signs; None if they were not known.
+    """
+
+    scan_date: date
+    market_score: float | None
+    ratings: dict[Strategy, float]
+    warnings: tuple[str, ...] | None
+
+
 class AppStore:
     """Adds and reads the application's records.
 
@@ -618,6 +635,34 @@ class AppStore:
             "SELECT ratings FROM scan_results WHERE run_id = ? AND ticker = ?", (run_id, ticker)
         ).fetchone()
         return {} if row is None or row["ratings"] is None else _to_ratings(row["ratings"])
+
+    def scanned_days(self, ticker: str | None, since: date | None = None) -> list[ScannedDay]:
+        """Return what the newest scan of each date had about a stock, the newest date first.
+
+        Args:
+            ticker: The stock; None for the market alone.
+            since: The first date; all if omitted.
+        """
+        rows = self._connection.execute(
+            "SELECT r.scan_date, json_extract(r.market, '$.score') AS score, s.ratings, s.warnings"
+            " FROM scan_runs r LEFT JOIN scan_results s ON s.run_id = r.id AND s.ticker = :ticker"
+            " WHERE r.id IN (SELECT MAX(id) FROM scan_runs WHERE min_rating IS NOT NULL"
+            " AND (:since IS NULL OR scan_date >= :since) GROUP BY scan_date)"
+            " ORDER BY r.scan_date DESC",
+            {"ticker": ticker, "since": since and since.isoformat()},
+        )
+        return [
+            ScannedDay(
+                scan_date=date.fromisoformat(row["scan_date"]),
+                market_score=row["score"],
+                ratings={
+                    Strategy(name): rating.rating
+                    for name, rating in _to_ratings(row["ratings"] or "{}").items()
+                },
+                warnings=None if row["warnings"] is None else tuple(json.loads(row["warnings"])),
+            )
+            for row in rows
+        ]
 
     def stock_chance(self, run_id: int, ticker: str) -> StockChance | None:
         """Return the chance of gain of a stock in a run; None if it has none."""

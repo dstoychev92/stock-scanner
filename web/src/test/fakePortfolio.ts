@@ -152,6 +152,7 @@ export const HELD: Position = {
     message: null,
   },
   splits: [],
+  alerts: [],
   notices: [],
 }
 

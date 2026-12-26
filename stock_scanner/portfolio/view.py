@@ -163,13 +163,15 @@ class Prefill:
 
 
 @dataclass(frozen=True)
-class _Stock:
+class CachedStock:
     """The cached prices of a stock, and what is read from them.
 
     `bars` know only the splits that are applied. `closes` are those of the cache, without a jump.
+    `source_bars` are the bars of the cache as they are, from which the signals are computed.
     """
 
     ticker: str
+    source_bars: pd.DataFrame
     bars: pd.DataFrame
     splits: tuple[Split, ...]
     closes: SplitAdjustedCloses
@@ -217,7 +219,7 @@ def load_adjusted_transactions(settings: Settings) -> list[AdjustedTransaction]:
     ):
         transactions = store.transactions()
         splits = {
-            ticker: _read_stock(ticker, prices, store, settings).splits
+            ticker: read_stock(ticker, prices, store, settings).splits
             for ticker in {transaction.ticker for transaction in transactions}
         }
     return [adjust_for_splits(entry, splits[entry.ticker]) for entry in transactions]
@@ -237,7 +239,7 @@ def load_prefill(
         closing(PortfolioStore(settings.storage.portfolio_db)) as store,
         closing(PriceStore(settings.storage.price_db)) as prices,
     ):
-        stock = _read_stock(name, prices, store, settings)
+        stock = read_stock(name, prices, store, settings)
         transactions = store.transactions(name)
     held: Decimal | None
     try:
@@ -264,9 +266,9 @@ def load_prefill(
     )
 
 
-def _read_stock(
+def read_stock(
     ticker: str, prices: PriceStore, store: PortfolioStore, settings: Settings
-) -> _Stock:
+) -> CachedStock:
     """Read the cached prices of a ticker; they can be none."""
     own = settings.portfolio
     bars = prices.load_bars(ticker)
@@ -274,7 +276,7 @@ def _read_stock(
     # newest one is the price that was traded (`raw_close` of `adjusted_bars`).
     closes = SplitAdjustedCloses(ticker, bars["close"], own.cached_price_digits)
     splits = splits_in(bars, own, store.split_decisions(ticker))
-    return _Stock(ticker, bars_in_own_shares(bars, splits), splits, closes)
+    return CachedStock(ticker, bars, bars_in_own_shares(bars, splits), splits, closes)
 
 
 class _Loader:
@@ -296,10 +298,10 @@ class _Loader:
         for transaction in transactions:
             by_ticker[transaction.ticker].append(transaction)
         benchmark = self._settings.universe.benchmark
-        index = _read_stock(benchmark, self._prices, self._store, self._settings).closes
+        index = read_stock(benchmark, self._prices, self._store, self._settings).closes
         positions, broken = [], []
         for ticker, own in by_ticker.items():
-            stock = _read_stock(ticker, self._prices, self._store, self._settings)
+            stock = read_stock(ticker, self._prices, self._store, self._settings)
             try:
                 found = build_positions(
                     ticker, own, stock.splits, self._settings.portfolio.share_decimals
@@ -325,7 +327,7 @@ class _Loader:
     def _views(
         self,
         positions: Iterable[Position],
-        stock: _Stock,
+        stock: CachedStock,
         index: SplitAdjustedCloses,
         snapshots: dict[int, PurchaseSnapshot],
     ) -> list[PositionView]:
@@ -352,7 +354,7 @@ class _Loader:
         ]
 
     def _purchase(
-        self, movement: Movement, snapshot: PurchaseSnapshot, position: Position, stock: _Stock
+        self, movement: Movement, snapshot: PurchaseSnapshot, position: Position, stock: CachedStock
     ) -> PurchaseView:
         settings, until = self._settings, position.closed_on
         return PurchaseView(
@@ -373,7 +375,7 @@ def _waiting_splits(entries: Iterable[Position | BrokenHistory]) -> dict[str, in
     return {ticker: len(splits) for ticker, splits in sorted(waiting.items()) if splits}
 
 
-def _notices(position: Position, stock: _Stock) -> list[str]:
+def _notices(position: Position, stock: CachedStock) -> list[str]:
     """Return what to know about the shares and prices of a position."""
     if stock.bars.empty:
         return [texts.NO_PRICE_TEXT]

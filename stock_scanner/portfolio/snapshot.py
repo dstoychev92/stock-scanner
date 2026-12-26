@@ -188,7 +188,7 @@ class ScannedStock:
         written = None if self.assessment is None else self.assessment.explanation
         points = None if written is None else written.news_adjustment.points
         return {
-            Strategy(name): _shown_rating(rating.rating, points)
+            Strategy(name): shown_rating(rating.rating, points)
             for name, rating in self.row.ratings.items()
         }
 
@@ -254,7 +254,8 @@ def _of_row(found: ScannedStock, settings: Settings) -> Mapping[str, object]:
     }
 
 
-def _shown_rating(base: float, points: int | None) -> ShownRating:
+def shown_rating(base: float, points: int | None) -> ShownRating:
+    """Return a rating with the points of the news; `points` is None if nothing was written."""
     # The limits of an adjustment were checked when the text was written.
     final = base if points is None else adjusted_rating(base, points, points, points).final
     return ShownRating(base=base, adjustment=points, final=final)
