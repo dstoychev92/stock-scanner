@@ -759,7 +759,7 @@ export interface components {
         };
         /**
          * AlertActionOut
-         * @description What an alert suggests: decision support, never an order. `text` is the whole sentence.
+         * @description What an alert suggests: decision support, never an order. `text` is all of it, in words.
          */
         AlertActionOut: {
             kind: components["schemas"]["ActionKind"];
@@ -859,6 +859,17 @@ export interface components {
          * @enum {string}
          */
         AlertLevel: "serious" | "warning" | "notice" | "plan";
+        /**
+         * AlertLevelInfo
+         * @description A level of alerts, the most serious first; that of plan events is last.
+         */
+        AlertLevelInfo: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            id: components["schemas"]["AlertLevel"];
+        };
         /**
          * AlertLogResponse
          * @description All logged alerts, the newest first, and what followed the alerts of each trigger.
@@ -2769,6 +2780,8 @@ export interface components {
             chance: components["schemas"]["ChanceInfo"];
             plans: components["schemas"]["PlansInfo"];
             portfolio: components["schemas"]["PortfolioInfo"];
+            /** Alert Levels */
+            alert_levels: components["schemas"]["AlertLevelInfo"][];
             quality: components["schemas"]["DescribedName"];
             /** Company Figures */
             company_figures: components["schemas"]["CompanyFigureInfo"][];

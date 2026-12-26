@@ -127,7 +127,7 @@ def _alert(entry: ShownAlert, settings: Settings) -> AlertOut:
 def _action(trigger: TriggerId) -> AlertActionOut:
     entry = TRIGGERS[trigger]
     return AlertActionOut(
-        kind=entry.action, name=ACTION_NAMES[entry.action], text=entry.action_text
+        kind=entry.action, name=ACTION_NAMES[entry.action], text=texts.suggestion_text(trigger)
     )
 
 

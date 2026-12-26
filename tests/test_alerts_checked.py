@@ -540,6 +540,8 @@ def test_the_alerts_in_the_api(watch: Watch, tmp_path: Path) -> None:
     assert found["market"]["ticker"] is None
     assert found["market"]["trigger"] == "market_turned_down"
     assert len(found["rules"]) == len(TriggerId)
+    # Every suggestion names one of the four fixed actions.
+    assert all(rule["action"]["name"] in rule["action"]["text"] for rule in found["rules"])
     assert any(DISCLAIMER in note for note in found["notes"])
     assert any("2024-06-11" in note for note in found["notes"])
     total = sum(len(group["alerts"]) for group in found["groups"]) + 1

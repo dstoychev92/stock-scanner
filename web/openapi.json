@@ -1672,7 +1672,7 @@
           "text"
         ],
         "title": "AlertActionOut",
-        "description": "What an alert suggests: decision support, never an order. `text` is the whole sentence."
+        "description": "What an alert suggests: decision support, never an order. `text` is all of it, in words."
       },
       "AlertAfterFiguresOut": {
         "properties": {
@@ -1899,6 +1899,29 @@
         ],
         "title": "AlertLevel",
         "description": "How serious an alert is, the most serious first. Plan events are apart."
+      },
+      "AlertLevelInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "id": {
+            "$ref": "#/components/schemas/AlertLevel"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "id"
+        ],
+        "title": "AlertLevelInfo",
+        "description": "A level of alerts, the most serious first; that of plan events is last."
       },
       "AlertLogResponse": {
         "properties": {
@@ -6617,6 +6640,13 @@
           "portfolio": {
             "$ref": "#/components/schemas/PortfolioInfo"
           },
+          "alert_levels": {
+            "items": {
+              "$ref": "#/components/schemas/AlertLevelInfo"
+            },
+            "type": "array",
+            "title": "Alert Levels"
+          },
           "quality": {
             "$ref": "#/components/schemas/DescribedName"
           },
@@ -6729,6 +6759,7 @@
           "chance",
           "plans",
           "portfolio",
+          "alert_levels",
           "quality",
           "company_figures",
           "figure_scopes",

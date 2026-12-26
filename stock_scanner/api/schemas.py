@@ -337,6 +337,12 @@ class HeldInfo(BaseModel):
     no_rank: str
 
 
+class AlertLevelInfo(DescribedName):
+    """A level of alerts, the most serious first; that of plan events is last."""
+
+    id: AlertLevel
+
+
 class MetaResponse(BaseModel):
     """Names and descriptions for everything the other endpoints refer to by id."""
 
@@ -349,6 +355,7 @@ class MetaResponse(BaseModel):
     chance: ChanceInfo
     plans: PlansInfo
     portfolio: PortfolioInfo
+    alert_levels: list[AlertLevelInfo]
     quality: DescribedName
     company_figures: list[CompanyFigureInfo]
     figure_scopes: list[NamedItem]
@@ -2276,7 +2283,7 @@ class PortfolioPrefillResponse(BaseModel):
 
 
 class AlertActionOut(BaseModel):
-    """What an alert suggests: decision support, never an order. `text` is the whole sentence."""
+    """What an alert suggests: decision support, never an order. `text` is all of it, in words."""
 
     kind: ActionKind
     name: str
