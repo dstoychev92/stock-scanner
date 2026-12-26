@@ -15,7 +15,7 @@ import logging
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -74,6 +74,13 @@ from stock_scanner.config import Settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.explain.ask import ask_model
 from stock_scanner.explain.cost import reaches_limit, usage_cost
+from stock_scanner.explain.guidance import (
+    GUIDANCE_PARTS,
+    NO_GUIDANCE,
+    Guidance,
+    given_guidance,
+    guidance_parts,
+)
 from stock_scanner.explain.inputs import HELD_SINCE
 from stock_scanner.explain.provider import ExplanationRequest
 from stock_scanner.explain.selection import ModelFactory, SelectedModel
@@ -82,6 +89,7 @@ from stock_scanner.history.recall import past_entries
 from stock_scanner.history.record import logged_headlines, rated_entry
 from stock_scanner.history.texts import log_failed_text
 from stock_scanner.invalidation import invalidation_level
+from stock_scanner.learning.in_effect import guidance_in_effect, settings_in_effect
 from stock_scanner.locks import CHECK_LOCK, PIPELINE_LOCK, LockHeldError, file_lock
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.numeric import relative_change
@@ -162,7 +170,7 @@ def check_stock(
     Args:
         ticker: The stock, in any spelling that `canonical_ticker` knows. It need not be in the
             preset.
-        settings: Application settings.
+        settings: Application settings, without the approved weights.
         sources: Where data and texts come from.
         refresh: Whether to download again although there is a recent check. If the data then
             says the same as before, the stored answer is kept.
@@ -178,7 +186,8 @@ def check_stock(
     if not name:
         raise UnknownTickerError(NO_TICKER_TEXT)
     with file_lock(settings.storage.lock_dir / CHECK_LOCK):
-        return _Check(name, settings, sources, now, directory).run(refresh=refresh)
+        in_effect = settings_in_effect(settings)
+        return _Check(name, in_effect, sources, now, directory).run(refresh=refresh)
 
 
 def stored_check(ticker: str, settings: Settings) -> CheckResult | None:
@@ -233,7 +242,7 @@ class _Check:
             return _stored_result(recent)
         try:
             with file_lock(self._settings.storage.lock_dir / PIPELINE_LOCK, wait=False):
-                data = self._gather(moment, session)
+                data = self._gather(moment, session, model)
         except LockHeldError:
             raise ScanRunningError(SCAN_RUNNING_TEXT) from None
         if data.document is None:
@@ -260,7 +269,8 @@ class _Check:
 
         One by another model than the chosen one is not wanted: a sample must not stand where
         an AI model is to write. Nor is one that was written when the stock was not held, or was
-        held since another day.
+        held since another day, one with other weights in its rating, or one by a model that was
+        given other lessons or another record of its own.
         """
         with closing(CheckStore(self._app_db)) as store:
             record = store.newest_check(self._ticker)
@@ -268,19 +278,30 @@ class _Check:
             return None
         if moment - record.created_at >= timedelta(hours=self._settings.check.cache_hours):
             return None
+        if record.check.weights_version != self._settings.strategies.weights_version:
+            return None
         key = record.key
         if key is not None and model is not None:
             asked = (key.provider, key.model, key.effort, key.prompt_version)
             if asked != (model.provider, model.model, model.effort, CHECK_PROMPT_VERSION):
                 return None
-            since = json.loads(record.input_document or "{}").get(HELD_SINCE)
-            if since != (self._held_since and self._held_since.isoformat()):
+            given = json.loads(record.input_document or "{}")
+            if given.get(HELD_SINCE) != (self._held_since and self._held_since.isoformat()):
+                return None
+            guidance = guidance_parts(self._guidance(model, record.check.as_of))
+            if guidance != {name: given[name] for name in GUIDANCE_PARTS if name in given}:
                 return None
         return record
 
+    def _guidance(self, model: SelectedModel | None, as_of: date) -> Guidance:
+        """Return the approved lessons and the record of the writer as of a date."""
+        if model is None:
+            return NO_GUIDANCE
+        return guidance_in_effect(self._settings, model.provider, model.model, as_of)
+
     # What code finds out
 
-    def _gather(self, moment: datetime, session: date) -> _Data:
+    def _gather(self, moment: datetime, session: date, model: SelectedModel | None) -> _Data:
         settings = self._settings
         with closing(AppStore(self._app_db)) as store:
             run, backtest = store.find_run(), store.latest_backtest()
@@ -344,9 +365,13 @@ class _Check:
             not_rated_because=reasons,
             quote=quote,
             notices=self._notices,
+            weights_version=settings.strategies.weights_version,
         )
+        guidance = self._guidance(model, as_of)
         document = (
-            None if row is None else self._document(scan, row, backtest, news, reactions, run, gap)
+            None
+            if row is None
+            else self._document(scan, row, backtest, news, reactions, run, gap, guidance)
         )
         return _Data(check, scan, news, document)
 
@@ -465,6 +490,7 @@ class _Check:
             min_rating=settings.strategies.min_rating,
             rows=[],
             excluded=[],
+            weights_version=settings.strategies.weights_version,
         )
         if not rated:
             return scan
@@ -555,6 +581,7 @@ class _Check:
         reactions: list[Reaction],
         run: ScanRun,
         gap: NewsGap | None,
+        guidance: Guidance,
     ) -> CheckInput:
         settings = self._settings
         with closing(HistoryStore(self._app_db)) as store:
@@ -572,6 +599,7 @@ class _Check:
             market_date=run.scan_date,
             news_gap=gap,
             held_since=self._held_since,
+            guidance=guidance,
         )
 
     # What is written about it
@@ -674,6 +702,8 @@ class _Check:
             top_group=False,
             held=self._held_since is not None,
             market_score=data.check.market_score,
+            weights_version=data.scan.weights_version,
+            **asdict(given_guidance(document.stock.text)),
         )
         try:
             with closing(HistoryStore(self._app_db)) as store:

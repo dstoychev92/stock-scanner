@@ -204,7 +204,7 @@ def test_a_database_of_version_14_keeps_its_rows(
         log.add_entries([newer])
         assert log.entries(entry.ticker) == [newer, entry]
     with closing(sqlite3.connect(old)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 17
 
 
 def test_a_backtest_from_before_them_has_no_lines(

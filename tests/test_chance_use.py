@@ -216,7 +216,7 @@ def test_a_database_of_version_11_keeps_its_scans(
     with closing(AppStore(path)) as store:
         store.save_scan(small_scan[0])
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 17
         assert connection.execute("SELECT DISTINCT chance FROM scan_results").fetchall() == [
             (None,)
         ]
