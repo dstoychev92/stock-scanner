@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import date
 
+import numpy as np
 import pandas as pd
 
 from stock_scanner.alerts import texts
@@ -120,6 +121,8 @@ def large_fall(facts: PositionFacts, settings: Settings) -> CheckedRule:
             ),
         }
     )
+    # Prices or a volume that never move give no measure of what is large.
+    figures = figures.replace([np.inf, -np.inf], np.nan)
     falls = figures[
         (figures[FactId.FALL] >= own.large_fall_min)
         & (figures[FactId.AVERAGE_RANGES] >= own.large_fall_atr)
