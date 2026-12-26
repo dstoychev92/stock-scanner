@@ -34,6 +34,10 @@ from stock_scanner.explain.explanation import ExplanationState
 from stock_scanner.explain.schema import Direction
 from stock_scanner.history.entry import LogSource
 from stock_scanner.jobs import JobState
+from stock_scanner.learning.lessons import LessonAction
+from stock_scanner.learning.proposals import DecisionKind
+from stock_scanner.learning.summary import CategoryKind
+from stock_scanner.learning.weights import PartVerdict, WeightAction
 from stock_scanner.market_conditions import FigureKind
 from stock_scanner.pipeline import JobPhase
 from stock_scanner.plans.plan import LevelId
@@ -2456,3 +2460,309 @@ class AlertLogResponse(BaseModel):
     figures: list[AlertTriggerFiguresOut]
     empty_text: str | None
     notes: list[str]
+
+
+# Learning from results
+
+
+class LearningSideOut(BaseModel):
+    """What followed on one side of a part, on or off.
+
+    The mean return is in percent, the share of gains a fraction; both are null without a case.
+    """
+
+    cases: int
+    mean_return_percent: float | None
+    gain_share: float | None
+
+
+class LearningFiguresOut(BaseModel):
+    """What followed where a part was on and where it was off.
+
+    `difference_points` is the mean return where it was on less that where it was off, in
+    percentage points; null if a side has no case.
+    """
+
+    on: LearningSideOut
+    off: LearningSideOut
+    difference_points: float | None
+
+
+class LearningYearOut(BaseModel):
+    """The figures of a part in the backtest for one calendar year."""
+
+    year: int
+    figures: LearningFiguresOut
+
+
+class LearningBacktestOut(BaseModel):
+    """What the backtest says about a part.
+
+    `good_years` of `counted_years`, the years with cases on both sides, have the same sign as the
+    difference over everything.
+    """
+
+    overall: LearningFiguresOut
+    years: list[LearningYearOut]
+    good_years: int
+    counted_years: int
+
+
+class LearningPartOut(BaseModel):
+    """What a review says about a part of a strategy.
+
+    `part` is the id of a component of the strategy, or `quality` for company quality, which has
+    figures but never a proposal: then `weight` and `backtest` are null. `new_weight` is the
+    proposed weight, also that of an earlier proposal that still waits. `text` says all of it in
+    sentences, `verdict_text` only the proposal or why there is none.
+    """
+
+    strategy: Strategy
+    strategy_name: str
+    part: str
+    name: str
+    horizon: int
+    weight: float | None
+    live: LearningFiguresOut
+    backtest: LearningBacktestOut | None
+    verdict: PartVerdict
+    verdict_name: str
+    verdict_text: str
+    new_weight: float | None
+    text: str
+
+
+class LearningProposalBase(BaseModel):
+    """What all proposals have.
+
+    `actionable` is false for one that can never be approved or rejected; `not_actionable_text`
+    then says why. `is_waiting` is true while the user can decide. `decision`, `decision_text` and
+    `decided_at` are null until something became of it.
+    """
+
+    id: int
+    review_id: int
+    actionable: bool
+    not_actionable_text: str | None
+    is_waiting: bool
+    cases: int
+    decision: DecisionKind | None
+    decision_text: str | None
+    decided_at: AwareDatetime | None
+    text: str
+
+
+class WeightProposalOut(LearningProposalBase):
+    """A proposed change of a weight. `cases` is the number of live cases on the smaller side."""
+
+    strategy: Strategy
+    strategy_name: str
+    part: str
+    name: str
+    old_weight: float
+    new_weight: float
+
+
+class LessonOut(BaseModel):
+    """A lesson and the category of outlooks that it rests on.
+
+    `cases` is the number of scored outlooks in the category, `true_share` how many of them came
+    true and `mean_probability` what was stated on average, as fractions; both are null without a
+    case. `basis` says that as a sentence.
+    """
+
+    category: CategoryKind
+    category_name: str
+    value: str
+    value_name: str
+    lesson: str
+    why: str
+    cases: int
+    true_share: float | None
+    mean_probability: float | None
+    basis: str
+
+
+class LessonProposalOut(LearningProposalBase):
+    """A proposed lesson. A sample was written by code and can never be approved."""
+
+    is_sample: bool
+    content: LessonOut
+
+
+class ApprovedLessonOut(BaseModel):
+    """A lesson in use. `flag_text` says how its category did at the newest review.
+
+    `needs_review` is true if its pattern no longer holds. It is never removed by itself.
+    `flag_text` is null if there was no review since it was approved.
+    """
+
+    id: int
+    approved_at: AwareDatetime
+    content: LessonOut
+    needs_review: bool
+    flag_text: str | None
+
+
+class LearningVersionOut(BaseModel):
+    """A version of the weights or of the lessons: when it was made and what it changed."""
+
+    version: int
+    created_at: AwareDatetime
+    proposal_id: int
+    text: str
+
+
+class WeightsVersionOut(LearningVersionOut):
+    """A version of the weights. Its number is the id for taking the change back."""
+
+    action: WeightAction
+    can_be_undone: bool
+
+
+class LessonsVersionOut(LearningVersionOut):
+    """A version of the lessons."""
+
+    action: LessonAction
+
+
+class WeightInEffectOut(BaseModel):
+    """The weight of a part of a strategy, and the one of the settings file."""
+
+    strategy: Strategy
+    strategy_name: str
+    part: str
+    name: str
+    weight: float
+    default: float
+
+
+class LearningCategoryOut(BaseModel):
+    """How the scored outlooks of a category did; shares are fractions.
+
+    `news_helped` lists the strategies whose rating ranked the returns better after the news
+    adjustment, `news_did_not_help` those for which it did not. A strategy with too few cases for
+    the comparison is in neither.
+    """
+
+    kind: CategoryKind
+    kind_name: str
+    value: str
+    name: str
+    cases: int
+    true_share: float
+    mean_probability: float
+    enough_cases: bool
+    news_helped: list[Strategy]
+    news_did_not_help: list[Strategy]
+
+
+class LearningMissOut(BaseModel):
+    """A wrong outlook with a high probability. The reasons are in the words of the model."""
+
+    scan_date: date
+    ticker: str
+    direction: Direction
+    probability_percent: int
+    horizon_sessions: int
+    return_percent: float
+    outlook_reason: str
+    news_adjustment: int
+    news_reason: str
+
+
+class LearningSummaryOut(BaseModel):
+    """The scored outlooks of AI models by category, and the largest misses."""
+
+    cases: int
+    true_share: float | None
+    mean_probability: float | None
+    text: str
+    categories: list[LearningCategoryOut]
+    largest_misses: list[LearningMissOut]
+
+
+class LearningReviewOut(BaseModel):
+    """A review. Its text says which cases it is about; `lessons_text` where lessons come from.
+
+    `first_day` is the scan date of the oldest logged stock with a known outcome; null if there is
+    none.
+    """
+
+    id: int
+    reviewed_at: AwareDatetime
+    first_day: date | None
+    last_day: date
+    backtest_as_of: date
+    weights_version: int
+    lessons_version: int
+    text: str
+    parts: list[LearningPartOut]
+    adjustment: AdjustmentRecordOut
+    summary: LearningSummaryOut
+    lessons_text: str
+
+
+class OwnRecordBandOut(BaseModel):
+    """The scored outlooks of a horizon whose stated probability was in a band, in percent."""
+
+    horizon_sessions: int
+    lower: int
+    upper: int
+    cases: int
+    came_true: int
+
+
+class OwnRecordOut(BaseModel):
+    """What the AI model is told about its own record in a text written now.
+
+    `text` says it over all, or why the model is told nothing; then `bands` is empty and `given`
+    false.
+    """
+
+    as_of: date
+    given: bool
+    text: str
+    bands: list[OwnRecordBandOut]
+
+
+class LearningResponse(BaseModel):
+    """Everything about learning from results.
+
+    `review` is null before the first review, and `no_review_text` then says how one comes about.
+    The proposals are those of the newest review, and earlier ones that still wait. `notes` must be
+    shown with any of it. `message` says what a request that changed something did; else null.
+    """
+
+    title: str
+    review: LearningReviewOut | None
+    no_review_text: str | None
+    weight_proposals: list[WeightProposalOut]
+    lesson_proposals: list[LessonProposalOut]
+    waiting: int
+    weights: list[WeightInEffectOut]
+    weights_version: int
+    weights_versions: list[WeightsVersionOut]
+    lessons: list[ApprovedLessonOut]
+    no_lessons_text: str | None
+    lessons_version: int
+    lessons_versions: list[LessonsVersionOut]
+    own_record: OwnRecordOut
+    next_review: AwareDatetime | None
+    next_review_text: str
+    min_cases: int
+    notes: list[str]
+    message: str | None
+
+
+class LearningCountResponse(BaseModel):
+    """How many proposals wait for the user."""
+
+    waiting: int
+
+
+class LearningRequest(BaseModel):
+    """The empty body of a request that changes something.
+
+    It is required, because a page of another origin cannot send JSON without asking first.
+    """

@@ -109,7 +109,7 @@ def track_record_response(record: TrackRecord, settings: Settings) -> TrackRecor
             )
             for entry, counts in zip(record.base_rate_alone, record.base_rate_counts, strict=True)
         ],
-        adjustment=_adjustment(record.adjustment, settings),
+        adjustment=adjustment_response(record.adjustment, settings),
     )
 
 
@@ -150,7 +150,8 @@ def _model(record: ModelRecord, settings: Settings) -> ModelRecordOut:
     )
 
 
-def _adjustment(record: AdjustmentRecord, settings: Settings) -> AdjustmentRecordOut:
+def adjustment_response(record: AdjustmentRecord, settings: Settings) -> AdjustmentRecordOut:
+    """Return what the news adjustments were worth."""
     return AdjustmentRecordOut(
         horizon_name=horizon_name(record.horizon),
         groups=[

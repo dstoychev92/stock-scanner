@@ -143,6 +143,7 @@ from stock_scanner.explain.texts import (
     NO_BACKTEST_TEXT,
     OUTLOOK_TITLE,
     RISKS_TITLE,
+    SAMPLE_FLAG,
     SAMPLE_MARKER,
     SWITCHED_OFF_TEXT,
     WHY_TITLE,
@@ -165,6 +166,20 @@ from stock_scanner.history.texts import (
     outcome_text,
 )
 from stock_scanner.history.timeline import PastAssessment, stock_history
+from stock_scanner.learning import texts as learning_texts
+from stock_scanner.learning.decide import (
+    DecisionError,
+    approve,
+    reject,
+    remove_lesson,
+    undo_weight,
+)
+from stock_scanner.learning.lessons import LessonProposal
+from stock_scanner.learning.proposals import StoredProposal
+from stock_scanner.learning.summary import CATEGORY_NAMES, LearningSummary
+from stock_scanner.learning.view import LearningView, learning_view
+from stock_scanner.learning.weights import WeightProposal
+from stock_scanner.locks import LockHeldError
 from stock_scanner.logging_setup import setup_logging
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.numeric import rounded
@@ -182,6 +197,7 @@ from stock_scanner.pipeline import (
     make_profile_provider,
     preset_tickers,
     record_history,
+    review_results,
     run_pipeline,
     score_chances,
     update_price_cache,
@@ -246,6 +262,7 @@ from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.download_log import FetchFailure
 from stock_scanner.storage.explanation_store import ExplanationRecord, ExplanationStore
 from stock_scanner.storage.history_store import HistoryStore
+from stock_scanner.storage.learning_store import LearningStore
 from stock_scanner.storage.model_costs import DayTotal
 from stock_scanner.storage.profile_store import ProfileStore, StoredProfile
 from stock_scanner.strategies import (
@@ -323,7 +340,7 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="stock_scanner.cli")
     groups = parser.add_subparsers(
         required=True,
-        metavar="{prices,universe,signals,scan,backtest,chance,company,explain,check,history,track,portfolio,alerts,app,api}",
+        metavar="{prices,universe,signals,scan,backtest,chance,company,explain,check,history,track,learn,portfolio,alerts,app,api}",
     )
 
     prices = groups.add_parser("prices", help="price cache").add_subparsers(required=True)
@@ -513,6 +530,9 @@ def _build_parser(settings: Settings) -> argparse.ArgumentParser:
         groups.add_parser("portfolio", help="what you bought and sold; it is only recorded")
     )
 
+    _add_learn_commands(
+        groups.add_parser("learn", help="what the results say, and what you approved"), settings
+    )
     _add_alert_commands(
         groups.add_parser("alerts", help="what happened to the stocks that you hold")
     )
@@ -567,6 +587,28 @@ def _add_portfolio_commands(portfolio: argparse.ArgumentParser) -> None:
     export = commands.add_parser("export", help="write everything to two CSV files")
     export.add_argument("--out", type=Path, required=True, help="folder for the files")
     export.set_defaults(command=_portfolio_export)
+
+
+def _add_learn_commands(learn: argparse.ArgumentParser, settings: Settings) -> None:
+    commands = learn.add_subparsers(required=True)
+    review = commands.add_parser("review", help="review the results now, from the cached prices")
+    review.add_argument("--preset", choices=sorted(settings.universe.presets))
+    review.set_defaults(command=_learn_review)
+    show = commands.add_parser("show", help="show the newest review with its proposals")
+    show.set_defaults(command=_learn_show)
+    status = commands.add_parser("status", help="show what is in effect and what waits for you")
+    status.set_defaults(command=_learn_status)
+    for name, decide, summary in (
+        ("approve", approve, "approve a proposal, which puts it into effect"),
+        ("reject", reject, "reject a proposal"),
+        ("undo", undo_weight, "take back an approved change of a weight, by its version"),
+    ):
+        decision = commands.add_parser(name, help=summary)
+        decision.add_argument("--id", type=int, required=True)
+        decision.set_defaults(command=_learn_decide, decide=decide)
+    lessons = commands.add_parser("lessons", help="show the lessons that the AI model is given")
+    lessons.add_argument("--remove", type=int, metavar="N", help="remove this lesson")
+    lessons.set_defaults(command=_learn_lessons)
 
 
 def _add_alert_commands(alerts: argparse.ArgumentParser) -> None:
@@ -775,6 +817,9 @@ def _scan_run(settings: Settings, options: argparse.Namespace) -> int:
         _print_log_report(outcome.logged)
     if outcome.outcomes is not None:
         _print_fill_report(outcome.outcomes)
+    if outcome.review is not None:
+        print(learning_texts.review_stored_text(outcome.review))
+        print("See 'learn show'.")
     if outcome.alerts is not None:
         _print_alert_report(outcome.alerts)
     # After an unsuccessful update the exit code tells a scheduler to try again.
@@ -1886,12 +1931,18 @@ def _explain_status(settings: Settings, options: argparse.Namespace) -> int:
     with closing(CheckStore(settings.storage.app_db)) as store:
         spent_on_checks = store.cost_of_day(utc_now().date())
         check_totals = store.day_totals()
+    with closing(LearningStore(settings.storage.app_db)) as store:
+        spent_on_lessons = store.cost_of_day(utc_now().date())
+        lesson_totals = store.day_totals()
     print("Cost today (UTC day):")
     print(f"  explanations {usd(spent)} of at most {usd(explain.max_cost_per_day_usd)}")
     limit = settings.check.max_cost_per_day_usd
     print(f"  checks       {usd(spent_on_checks)} of at most {usd(limit)}")
+    limit = settings.learning.max_cost_per_day_usd
+    print(f"  lessons      {usd(spent_on_lessons)} of at most {usd(limit)}")
     _print_day_totals("Explanations per day", totals)
     _print_day_totals("Checks per day", check_totals)
+    _print_day_totals("Requests for lessons per day", lesson_totals)
     return 0
 
 
@@ -2559,6 +2610,166 @@ def _print_alerts_of(entry: PositionView, settings: Settings) -> None:
 
 def _print_alert_report(report: AlertReport) -> None:
     print(alert_texts.report_text(report.new, report.current, report.ended))
+
+
+def _learn_review(settings: Settings, options: argparse.Namespace) -> int:
+    try:
+        review = review_results(settings, make_explanation_model, options.preset, UNIVERSE_DIR)
+    except LockHeldError:
+        print(learning_texts.REVIEW_RUNNING_TEXT)
+        return 1
+    except ScanError as error:
+        print(f"No review: {error}. Run 'prices update' first.")
+        return 1
+    print(learning_texts.review_stored_text(review))
+    print()
+    return _learn_show(settings, options)
+
+
+def _learn_show(settings: Settings, options: argparse.Namespace) -> int:
+    view = learning_view(settings, utc_now())
+    if view.review is None:
+        print(learning_texts.NO_REVIEW_TEXT)
+        return 0
+    review, rules = view.review, settings.learning
+    print(f"Review {review.id}. {learning_texts.period_text(review)}")
+    print(
+        f"Weights version {review.weights_version}, lessons version {review.lessons_version} "
+        "at the time."
+    )
+    print(f"\n=== {learning_texts.WEIGHTS_TITLE} ===")
+    for part in review.parts:
+        print(f"  {learning_texts.part_text(part, rules)}")
+    _print_weight_proposals(view)
+    _print_adjustments(review.adjustment, settings.track_record.min_cases)
+    print(f"\n=== {learning_texts.OUTLOOKS_TITLE} ===")
+    print(f"  {learning_texts.summary_text(review)}")
+    _print_outlook_categories(review.summary)
+    print(f"\n=== {learning_texts.LESSONS_TITLE} ===")
+    print(f"  {review.lessons_text}")
+    for stored in view.proposals:
+        if isinstance(stored.content, LessonProposal):
+            _print_lesson_proposal(stored, stored.content, settings)
+    for flag in review.flags:
+        print(f"  Lesson {flag.lesson_id} in use: {learning_texts.flag_text(flag)}")
+    print("\nNotes")
+    for note in learning_texts.LEARNING_NOTES:
+        print(f"  {note}")
+    return 0
+
+
+def _print_weight_proposals(view: LearningView) -> None:
+    own = [stored for stored in view.proposals if isinstance(stored.content, WeightProposal)]
+    print("\nProposed changes" if own else "\nNo change of a weight is proposed.")
+    for stored in own:
+        print(f"  {stored.id}: {learning_texts.weight_proposal_text(stored.content)}")
+        _print_state(stored)
+
+
+def _print_state(stored: StoredProposal) -> None:
+    if stored.is_waiting:
+        print(f"     Waits for you: 'learn approve --id {stored.id}' or 'learn reject'.")
+    elif stored.decision is not None:
+        done = learning_texts.DECISION_TEXTS[stored.decision.kind]
+        print(f"     {done.capitalize()}, {stored.decision.decided_at:%Y-%m-%d}.")
+
+
+def _print_lesson_proposal(
+    stored: StoredProposal, lesson: LessonProposal, settings: Settings
+) -> None:
+    mark = f"[{SAMPLE_FLAG}] " if lesson.is_sample else ""
+    print(f"  {stored.id}: {mark}{lesson.text}")
+    print(f"     Why: {lesson.why}")
+    print(f"     {learning_texts.lesson_basis_text(lesson)}")
+    if not stored.actionable:
+        print(f"     {learning_texts.not_actionable_text(stored, settings.learning)}")
+    _print_state(stored)
+
+
+def _print_outlook_categories(summary: LearningSummary) -> None:
+    if not summary.categories:
+        return
+    _print_table(
+        ["cases", "came true", "stated"],
+        {
+            f"  {CATEGORY_NAMES[own.kind]}: {own.name}": [
+                str(own.cases),
+                _percent(own.true_share),
+                _percent(own.mean_probability),
+            ]
+            for own in summary.categories
+        },
+    )
+    if summary.largest_misses:
+        print("  Largest misses")
+    for miss in summary.largest_misses:
+        print(
+            f"    {miss.scan_date} {miss.ticker}: {miss.probability_percent}% "
+            f"{miss.direction.value} over {miss.horizon_sessions} sessions, it was "
+            f"{rounded(miss.return_percent, 1):+.1f}%. {miss.outlook_reason}"
+        )
+
+
+def _learn_status(settings: Settings, options: argparse.Namespace) -> int:
+    view = learning_view(settings, utc_now())
+    print(f"Weights: version {view.weights_version}")
+    changed = [own for own in view.weights if own.weight != own.default]
+    for own in changed:
+        name = learning_texts.part_title(own.strategy, own.part)
+        print(f"  {name}: {own.weight:g} instead of {own.default:g}")
+    if not changed:
+        print("  as in the settings file")
+    for shown in view.weights_versions:
+        hint = f" Take back: 'learn undo --id {shown.version.version}'." * shown.can_be_undone
+        print(
+            f"  {shown.version.version}, {shown.version.created_at:%Y-%m-%d}: "
+            f"{learning_texts.weights_version_text(shown.version)}{hint}"
+        )
+    print(f"Lessons: version {view.lessons_version}, {len(view.lessons)} in use")
+    for version in view.lessons_versions:
+        text = learning_texts.lessons_version_text(version)
+        print(f"  {version.version}, {version.created_at:%Y-%m-%d}: {text}")
+    print(f"Next review: {view.next_review_text}")
+    print(f"Proposals that wait for you: {view.waiting}")
+    print(f"{learning_texts.RECORD_TITLE}, as of {view.record.as_of}:")
+    print(f"  {view.record.text}")
+    if view.record.record is not None:
+        for band in view.record.record.bands:
+            print(
+                f"  {band.horizon} sessions, stated {band.lower} to {band.upper}%: "
+                f"{band.came_true} of {band.cases} came true"
+            )
+    return 0
+
+
+def _learn_decide(settings: Settings, options: argparse.Namespace) -> int:
+    try:
+        print(options.decide(options.id, settings, utc_now()))
+    except DecisionError as error:
+        print(error)
+        return 1
+    return 0
+
+
+def _learn_lessons(settings: Settings, options: argparse.Namespace) -> int:
+    if options.remove is not None:
+        try:
+            print(remove_lesson(options.remove, settings, utc_now()))
+        except DecisionError as error:
+            print(error)
+            return 1
+    view = learning_view(settings, utc_now())
+    if not view.lessons:
+        print(learning_texts.NO_LESSON_IN_USE_TEXT)
+        return 0
+    flags = {} if view.review is None else {flag.lesson_id: flag for flag in view.review.flags}
+    for entry in view.lessons:
+        print(f"{entry.id}, approved on {entry.approved_at:%Y-%m-%d}: {entry.lesson.text}")
+        print(f"   Why: {entry.lesson.why}")
+        print(f"   {learning_texts.lesson_basis_text(entry.lesson)}")
+        if entry.id in flags:
+            print(f"   {learning_texts.flag_text(flags[entry.id])}")
+    return 0
 
 
 def _alerts_check(settings: Settings, options: argparse.Namespace) -> int:

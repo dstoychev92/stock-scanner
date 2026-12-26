@@ -20,12 +20,14 @@ from stock_scanner.alerts.view import (
     mark_unseen,
     unseen_counts,
 )
+from stock_scanner.analysis import ScanError
 from stock_scanner.api import (
     convert,
     convert_alerts,
     convert_chance,
     convert_check,
     convert_history,
+    convert_learning,
     convert_plans,
     convert_portfolio,
 )
@@ -43,6 +45,9 @@ from stock_scanner.api.schemas import (
     ErrorResponse,
     ExplanationResponse,
     HealthResponse,
+    LearningCountResponse,
+    LearningRequest,
+    LearningResponse,
     LoggedOutlooksResponse,
     MetaResponse,
     NewsResponse,
@@ -85,8 +90,23 @@ from stock_scanner.config import ChartRangeId, Settings
 from stock_scanner.history.entry import Track
 from stock_scanner.history.timeline import stock_history
 from stock_scanner.jobs import JobRunningError, PipelineJob
+from stock_scanner.learning.decide import (
+    DecisionError,
+    UnknownItemError,
+    approve,
+    reject,
+    remove_lesson,
+    undo_weight,
+)
+from stock_scanner.learning.in_effect import settings_in_effect
+from stock_scanner.learning.texts import (
+    REVIEW_RUNNING_TEXT,
+    review_stored_text,
+)
+from stock_scanner.learning.view import learning_view, waiting_count
+from stock_scanner.locks import LockHeldError
 from stock_scanner.market_calendar import MarketCalendar
-from stock_scanner.pipeline import company_key_problem, score_chances
+from stock_scanner.pipeline import company_key_problem, review_results, score_chances
 from stock_scanner.plans.on_demand import PlanError, newest_plan_tests, stock_plans
 from stock_scanner.portfolio import texts as portfolio_texts
 from stock_scanner.portfolio.export import (
@@ -128,6 +148,7 @@ from stock_scanner.track_record.record import track_record
 from stock_scanner.universe import canonical_ticker, find_member, preset_members
 
 _NOT_FOUND = {404: {"model": ErrorResponse}}
+_UNDECIDED = {404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}}
 _REFUSED = {
     400: {"model": ErrorResponse},
     404: {"model": ErrorResponse},
@@ -154,6 +175,11 @@ def _refusal(error: TransactionError) -> HTTPException:
     if isinstance(error, UnknownStockError | UnknownSplitError | UnknownTransactionError):
         return HTTPException(404, str(error))
     return HTTPException(409 if isinstance(error, OversoldError) else 400, str(error))
+
+
+def _undecided(error: DecisionError) -> HTTPException:
+    """Return the answer to a decision that is refused: 404 for what does not exist, else 409."""
+    return HTTPException(404 if isinstance(error, UnknownItemError) else 409, str(error))
 
 
 def api_router(
@@ -196,7 +222,7 @@ def api_router(
     @router.get("/meta")
     def meta() -> MetaResponse:
         """Return names and descriptions for everything the data refers to by id."""
-        return convert.meta_response(settings)
+        return convert.meta_response(settings_in_effect(settings))
 
     @router.get("/scan/latest", responses=_NOT_FOUND)
     def latest_scan() -> ScanResponse:
@@ -561,6 +587,66 @@ def api_router(
         except UnknownAlertError as error:
             raise HTTPException(404, str(error)) from error
         return convert_alerts.counts_response(unseen_counts(settings))
+
+    def learned(message: str | None = None) -> LearningResponse:
+        view = learning_view(settings, utc_now())
+        return convert_learning.learning_response(view, settings, message)
+
+    @router.get("/learning")
+    def learning() -> LearningResponse:
+        """Return the newest review of the results and what was approved so far."""
+        return learned()
+
+    @router.get("/learning/count")
+    def waiting_proposals() -> LearningCountResponse:
+        """Return how many proposals wait for the user. Cheap enough for every page."""
+        return LearningCountResponse(waiting=waiting_count(settings))
+
+    # All of these need a JSON body, or a method that no page of another origin can send without
+    # asking first.
+    @router.post("/learning/review", responses={409: {"model": ErrorResponse}})
+    def review(request: LearningRequest) -> LearningResponse:
+        """Review the results now. It takes some seconds and applies nothing."""
+        model = check_sources().model
+        try:
+            made = review_results(settings, model, directory=universe_dir)
+        except LockHeldError as error:
+            raise HTTPException(409, REVIEW_RUNNING_TEXT) from error
+        except ScanError as error:
+            raise HTTPException(409, f"No review: {error}.") from error
+        return learned(review_stored_text(made))
+
+    @router.post("/learning/proposals/{proposal_id}/approve", responses=_UNDECIDED)
+    def approve_proposal(proposal_id: int, request: LearningRequest) -> LearningResponse:
+        """Approve a proposal, which puts it into effect."""
+        try:
+            return learned(approve(proposal_id, settings, utc_now()))
+        except DecisionError as error:
+            raise _undecided(error) from error
+
+    @router.post("/learning/proposals/{proposal_id}/reject", responses=_UNDECIDED)
+    def reject_proposal(proposal_id: int, request: LearningRequest) -> LearningResponse:
+        """Reject a proposal. Nothing else changes."""
+        try:
+            return learned(reject(proposal_id, settings, utc_now()))
+        except DecisionError as error:
+            raise _undecided(error) from error
+
+    @router.delete("/learning/lessons/{lesson_id}", responses=_UNDECIDED)
+    def delete_lesson(lesson_id: int) -> LearningResponse:
+        """Remove an approved lesson, so that the AI model is no longer given it."""
+        try:
+            return learned(remove_lesson(lesson_id, settings, utc_now()))
+        except DecisionError as error:
+            raise _undecided(error) from error
+
+    @router.post("/learning/weights/{version}/undo", responses=_UNDECIDED)
+    def undo_change(version: int, request: LearningRequest) -> LearningResponse:
+        """Take back an approved change of a weight."""
+        try:
+            return learned(undo_weight(version, settings, utc_now()))
+        except DecisionError as error:
+            raise _undecided(error) from error
 
     @router.get("/company/status")
     def company_status() -> CompanyStatusResponse:
