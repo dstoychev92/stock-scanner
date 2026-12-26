@@ -797,6 +797,7 @@ class AlertSettings(_Section):
     notify: Literal["serious", "all", "off"]
     large_fall_min: float = Field(gt=0, lt=1)
     large_fall_atr: float = Field(ge=0)
+    large_fall_always: float = Field(gt=0, lt=1)
     high_volume: float = Field(ge=0)
     volume_sessions: int = Field(ge=1)
     rating_fall_since_purchase: float = Field(gt=0, le=100)
@@ -815,6 +816,12 @@ class AlertSettings(_Section):
     def _spans_increase(self) -> "AlertSettings":
         if self.after_sessions != sorted(set(self.after_sessions)):
             raise ValueError("after_sessions must be increasing")
+        return self
+
+    @model_validator(mode="after")
+    def _always_is_the_larger_fall(self) -> "AlertSettings":
+        if self.large_fall_always < self.large_fall_min:
+            raise ValueError("large_fall_always must be at least large_fall_min")
         return self
 
 

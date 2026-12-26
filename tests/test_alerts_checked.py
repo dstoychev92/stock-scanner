@@ -261,6 +261,20 @@ def test_the_newest_purchase_counts(watch: Watch) -> None:
     assert TriggerId.BELOW_AVERAGE_50 in watch.triggers()
 
 
+def test_an_alert_after_the_end_of_the_plan_is_ended(watch: Watch) -> None:
+    """One that was logged when every event of a plan still raised an alert."""
+    watch.check()
+    [stop] = [alert for alert in watch.log if alert.trigger is TriggerId.STOP_REACHED]
+    later = replace(stop.finding, trigger=TriggerId.TIME_LIMIT_PASSED)
+    with closing(AlertStore(watch.settings.storage.portfolio_db)) as store, store.alone():
+        store.add("AAA", MONDAY, later, TUESDAY, watch.moment)
+    watch.check()
+    [ended] = [alert for alert in watch.log if alert.trigger is TriggerId.TIME_LIMIT_PASSED]
+    assert ended.end is not None
+    assert ended.end.reason is EndReason.NO_BASIS
+    assert TriggerId.STOP_REACHED in watch.triggers()
+
+
 def test_a_split_decision_moves_the_stop(watch: Watch) -> None:
     bars = bars_until(TUESDAY, (100.5, 80))
     before = bars.index < pd.Timestamp(TUESDAY)
@@ -623,6 +637,8 @@ def test_the_commands(command: Callable[..., tuple[int, str]], watch: Watch) -> 
     assert command("alerts", "log", "--tickers", "BBB")[1].strip() == texts.NO_LOG_TEXT
     _, out = command("alerts", "rules")
     assert "at least 5% and at least 2 average true ranges" in out
+    assert "or by at least 10%" in out
+    assert "while the plan is running" in out
     assert command("alerts", "seen", "--id", "1") == (0, "Alert 1 is marked as seen.\n")
     assert command("alerts", "seen", "--id", "99")[0] == 1
     command("alerts", "seen", "--all")

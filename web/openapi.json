@@ -5185,6 +5185,7 @@
           "fall",
           "average_ranges",
           "volume_ratio",
+          "counted_by",
           "rating",
           "rating_at_purchase",
           "rating_earlier",

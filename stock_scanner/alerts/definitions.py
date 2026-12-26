@@ -239,6 +239,14 @@ TRIGGERS: dict[TriggerId, Trigger] = {
 }
 
 
+class LargeFallPart(StrEnum):
+    """Which part of its rule made a large fall count: its size alone, the usual range, or both."""
+
+    SIZE = "size"
+    AVERAGE_RANGES = "average_ranges"
+    BOTH = "both"
+
+
 class FactKind(StrEnum):
     """What sort of value a fact is, so that a screen can format it.
 
@@ -277,6 +285,7 @@ class FactId(StrEnum):
     FALL = "fall"
     AVERAGE_RANGES = "average_ranges"
     VOLUME_RATIO = "volume_ratio"
+    COUNTED_BY = "counted_by"
     RATING = "rating"
     RATING_AT_PURCHASE = "rating_at_purchase"
     RATING_EARLIER = "rating_earlier"
@@ -304,6 +313,7 @@ FACTS: dict[FactId, FactDescription] = {
     FactId.FALL: FactDescription("Fall in one session", FactKind.PERCENT),
     FactId.AVERAGE_RANGES: FactDescription("Fall in average true ranges", FactKind.MULTIPLE),
     FactId.VOLUME_RATIO: FactDescription("Volume against the usual", FactKind.MULTIPLE),
+    FactId.COUNTED_BY: FactDescription("Counted by", FactKind.NAME),
     FactId.RATING: FactDescription("Rating", FactKind.RATING),
     FactId.RATING_AT_PURCHASE: FactDescription("Rating at the purchase", FactKind.RATING),
     FactId.RATING_EARLIER: FactDescription("Earlier rating", FactKind.RATING),

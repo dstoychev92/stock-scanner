@@ -2197,7 +2197,7 @@ export interface components {
          * @description The numbers, dates and names that an alert is stored with.
          * @enum {string}
          */
-        FactId: "level" | "close" | "low" | "high" | "average" | "sessions" | "strategy" | "bought_on" | "fall" | "average_ranges" | "volume_ratio" | "rating" | "rating_at_purchase" | "rating_earlier" | "earlier_date" | "sign" | "adjustment" | "earnings_date" | "stock_change" | "index_change" | "difference" | "index" | "score" | "limit";
+        FactId: "level" | "close" | "low" | "high" | "average" | "sessions" | "strategy" | "bought_on" | "fall" | "average_ranges" | "volume_ratio" | "counted_by" | "rating" | "rating_at_purchase" | "rating_earlier" | "earlier_date" | "sign" | "adjustment" | "earnings_date" | "stock_change" | "index_change" | "difference" | "index" | "score" | "limit";
         /**
          * FeatureUnit
          * @description What sort of number a feature is, so that a screen can format it.

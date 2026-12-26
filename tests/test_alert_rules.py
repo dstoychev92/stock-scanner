@@ -303,7 +303,12 @@ def test_a_large_fall(close: float, volume: float, fires: bool, settings: Settin
         found = only(checked)
         assert found.happened_on == day(60)
         assert found.facts == pytest.approx(
-            {FactId.FALL: 0.05, FactId.AVERAGE_RANGES: 2.5, FactId.VOLUME_RATIO: 1.5}
+            {
+                FactId.FALL: 0.05,
+                FactId.AVERAGE_RANGES: 2.5,
+                FactId.VOLUME_RATIO: 1.5,
+                FactId.COUNTED_BY: "average_ranges",
+            }
         )
 
 
@@ -313,6 +318,62 @@ def test_a_large_fall_in_average_true_ranges(reach: float, fires: bool, settings
     wide = (100, 100 + reach, 100 - reach, 100)
     bars = raw([*[wide] * 60, (100, 101, 93, 94)], {60: 5000})
     assert bool(rules.large_fall(facts_of(bars, settings), settings).findings) is fires
+
+
+@pytest.mark.parametrize(
+    ("close", "ranges", "volume", "part"),
+    [
+        (90.1, 1.9, 1500, None),
+        (90.0, 1.2, 1500, "size"),
+        (90.0, 1.2, 1499, None),
+        (90.0, 2.0, 1500, "both"),
+        (90.1, 2.0, 1500, "average_ranges"),
+    ],
+)
+def test_a_very_large_fall_always_counts(
+    close: float, ranges: float, volume: float, part: str | None, settings: Settings
+) -> None:
+    reach = (100 - close) / ranges / 2
+    wide = (100, 100 + reach, 100 - reach, 100)
+    bars = raw([*[wide] * 60, (100, 101, close - 1, close)], {60: volume})
+    checked = rules.large_fall(facts_of(bars, settings), settings)
+    if part is None:
+        assert checked == CheckedRule()
+        return
+    found = only(checked)
+    assert found.facts[FactId.COUNTED_BY] == part
+    assert found.facts[FactId.AVERAGE_RANGES] == pytest.approx(ranges)
+    sentence = texts._large_fall(found.facts, found.happened_on)
+    assert ("for its size alone" in sentence) is (part == "size")
+    assert ("both for its size" in sentence) is (part == "both")
+
+
+def test_a_large_fall_of_a_stock_that_never_moved(settings: Settings) -> None:
+    bars = raw([*[(100, 100, 100, 100)] * 60, (90, 90, 90, 90)], {60: 5000})
+    found = only(rules.large_fall(facts_of(bars, settings), settings))
+    assert FactId.AVERAGE_RANGES not in found.facts
+    assert "ranges" not in texts._large_fall(found.facts, found.happened_on)
+
+
+def test_only_the_end_of_a_plan_is_an_event(settings: Settings) -> None:
+    stored = snapshot(strategy=SHORT)
+    before = [QUIET] * (BOUGHT + 1)
+    stop, target = (100, 101, 98, 100), (100, 104, 99, 100)
+
+    def found(*later: Bar) -> list[TriggerId]:
+        checked = rules.check_rules(facts_of(raw([*before, *later]), settings, stored), settings)
+        plan = (
+            TriggerId.STOP_REACHED,
+            TriggerId.SELL_LEVEL_REACHED,
+            TriggerId.TIME_LIMIT_PASSED,
+        )
+        return [trigger for trigger in plan if checked[trigger].findings]
+
+    assert found(stop, target, *[QUIET] * 12) == [TriggerId.STOP_REACHED]
+    assert found(target, stop, *[QUIET] * 12) == [TriggerId.SELL_LEVEL_REACHED]
+    assert found(*[QUIET] * 9, target, stop) == [TriggerId.TIME_LIMIT_PASSED]
+    # Both in one session: the stop, as in the test of the plan.
+    assert found((100, 104, 98, 100)) == [TriggerId.STOP_REACHED]
 
 
 def test_only_falls_after_the_day_of_the_purchase_count(settings: Settings) -> None:
@@ -499,6 +560,10 @@ def test_a_weak_market(settings: Settings) -> None:
 # All of them
 
 
+def flat_index(bars: pd.DataFrame) -> pd.Series:
+    return pd.Series(100.0, index=bars.index)
+
+
 def test_no_rule_looks_beyond_the_scan(settings: Settings) -> None:
     """Whatever comes after the date of the scan changes nothing, a later split included."""
     steps = np.random.default_rng(3).normal(-0.002, 0.03, 330)
@@ -511,7 +576,7 @@ def test_no_rule_looks_beyond_the_scan(settings: Settings) -> None:
     stored = rated(75, strategy=SHORT, signals=("T1", "T4"), invalidation=level(90))
     found = [
         rules.check_rules(
-            facts_of(history, settings, stored, until=until, index=history["close"]), settings
+            facts_of(history, settings, stored, until=until, index=flat_index(history)), settings
         )
         for history in (bars.iloc[:300], bars, changed)
     ]

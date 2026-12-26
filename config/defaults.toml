@@ -506,7 +506,8 @@ max_plain_larger = 100       # terms, its smaller and larger numbers are at most
                              # can be a spin-off and is not applied before the user says so
 
 # Alerts for the stocks that the user holds: fixed rules on the prices, the newest scan and what was
-# stored at the purchase. All of this was fixed before the rules were first run on real prices. The
+# stored at the purchase. All of this was fixed before the rules were first run on real prices, except
+# large_fall_always, added after that run because a fall of 22% in a day had not counted. The
 # averages are those of [signals], the average true range has the length of [plans.short_term], and
 # a report counts as soon by [scan] earnings_sessions. Triggers, levels and suggested actions:
 # stock_scanner/alerts/definitions.py.
@@ -514,6 +515,7 @@ max_plain_larger = 100       # terms, its smaller and larger numbers are at most
 notify = "serious"           # desktop notification after a scan run with new alerts: "serious", "all", "off"
 large_fall_min = 0.05        # a large fall in one session: at least this share of the close before ...
 large_fall_atr = 2.0         # ... and at least this many average true ranges as of the day before ...
+large_fall_always = 0.10     # ... or at least this share, however much the stock usually moves ...
 high_volume = 1.5            # ... on at least this many times the usual volume,
 volume_sessions = 50         # which is the mean of this many sessions before the day
 rating_fall_since_purchase = 25.0   # points that a rating lost since the purchase ...

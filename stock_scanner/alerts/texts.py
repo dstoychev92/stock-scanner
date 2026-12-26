@@ -9,7 +9,14 @@ from datetime import date
 
 from stock_scanner.about import DISCLAIMER
 from stock_scanner.alerts.alert import AlertEnd, EndReason, Facts, LoggedAlert
-from stock_scanner.alerts.definitions import ACTION_NAMES, TRIGGERS, AlertLevel, FactId, TriggerId
+from stock_scanner.alerts.definitions import (
+    ACTION_NAMES,
+    TRIGGERS,
+    AlertLevel,
+    FactId,
+    LargeFallPart,
+    TriggerId,
+)
 from stock_scanner.config import Settings
 from stock_scanner.numeric import rounded
 from stock_scanner.plans.rule_texts import money, percent
@@ -111,11 +118,14 @@ def rule_text(trigger: TriggerId, settings: Settings) -> str:
         case TriggerId.INVALIDATION_BROKEN:
             return "The first close below the invalidation level that was stored at the purchase."
         case TriggerId.STOP_REACHED:
-            return "The price reached the stop-loss of the plan that the purchase follows."
+            return (
+                "The price reached the stop-loss of the plan that the purchase follows, while the "
+                "plan is running."
+            )
         case TriggerId.EXIT_LEVEL_BROKEN:
             return (
-                "The first close below the moving exit level of the long-term plan, if the "
-                "purchase follows it."
+                "The first close below the moving exit level of the long-term plan that "
+                "the purchase follows, while the plan is running."
             )
         case TriggerId.UPTREND_LOST:
             return lost.format(SIGNALS[UPTREND].name)
@@ -123,7 +133,8 @@ def rule_text(trigger: TriggerId, settings: Settings) -> str:
             return (
                 "In one session after the day of the purchase, the close fell by at least "
                 f"{_number(100 * own.large_fall_min)}% and at least {_number(own.large_fall_atr)} "
-                f"average true ranges ({settings.plans.short_term.atr_sessions} sessions), on at "
+                f"average true ranges ({settings.plans.short_term.atr_sessions} sessions), or by "
+                f"at least {_number(100 * own.large_fall_always)}% whatever its range, on at "
                 f"least {_number(own.high_volume)} times the mean volume of the "
                 f"{own.volume_sessions} sessions before."
             )
@@ -170,9 +181,15 @@ def rule_text(trigger: TriggerId, settings: Settings) -> str:
                 "alert for the whole portfolio, while a position is open."
             )
         case TriggerId.SELL_LEVEL_REACHED:
-            return "The price reached the sell level of the plan that the purchase follows."
+            return (
+                "The price reached the sell level of the plan that the purchase follows, while the "
+                "plan is running."
+            )
         case TriggerId.TIME_LIMIT_PASSED:
-            return "The time limit of the plan that the purchase follows has passed."
+            return (
+                "The time limit of the plan that the purchase follows passed, while the plan is "
+                "running."
+            )
 
 
 def duration_text(trigger: TriggerId, settings: Settings) -> str:
@@ -208,7 +225,7 @@ def end_text(end: AlertEnd) -> str:
         EndReason.CONDITION_ENDED: f"Over: it no longer held in the scan of {end.day}.",
         EndReason.AGED: f"Over since {end.day}: an event is current for a few sessions only.",
         EndReason.SOLD: f"Over: no share was held any more from {end.day} on.",
-        EndReason.NO_BASIS: f"Over: the records or prices that it came from changed on {end.day}.",
+        EndReason.NO_BASIS: f"Over: what it was based on no longer holds, as found on {end.day}.",
     }[end.reason]
 
 
@@ -253,11 +270,23 @@ def _sign_lost(sign: str) -> Callable[[Facts, date], str]:
 
 
 def _large_fall(facts: Facts, day: date) -> str:
+    # A stock that never moved before has no range.
+    ranges = ""
+    if FactId.AVERAGE_RANGES in facts:
+        ranges = f"{_decimal(facts, FactId.AVERAGE_RANGES)} average true ranges, "
+    # Alerts from before there was a limit for the size alone counted by the range.
+    part = LargeFallPart(facts.get(FactId.COUNTED_BY, LargeFallPart.AVERAGE_RANGES))
     return (
-        f"Fell {_percent(facts, FactId.FALL)} on {day}, "
-        f"{_decimal(facts, FactId.AVERAGE_RANGES)} average true ranges, on "
-        f"{_decimal(facts, FactId.VOLUME_RATIO)} times the usual volume."
+        f"Fell {_percent(facts, FactId.FALL)} on {day}, {ranges}on "
+        f"{_decimal(facts, FactId.VOLUME_RATIO)} times the usual volume. {_COUNTED_BY[part]}"
     )
+
+
+_COUNTED_BY = {
+    LargeFallPart.SIZE: "It counts for its size alone, not against the usual range.",
+    LargeFallPart.AVERAGE_RANGES: "It counts against the usual range of the stock.",
+    LargeFallPart.BOTH: "It counts both for its size and against the usual range of the stock.",
+}
 
 
 def _below_average(facts: Facts, day: date) -> str:

@@ -13,13 +13,14 @@ import pandas as pd
 
 from stock_scanner.alerts import texts
 from stock_scanner.alerts.alert import CheckedRule, Fact, Finding
-from stock_scanner.alerts.definitions import FactId, TriggerId
+from stock_scanner.alerts.definitions import FactId, LargeFallPart, TriggerId
 from stock_scanner.alerts.position import PositionFacts
 from stock_scanner.alerts.texts import LONG_TREND, UPTREND
 from stock_scanner.config import Settings
 from stock_scanner.explain.selection import SAMPLE_PROVIDER
 from stock_scanner.indicators import average_true_range, usual_volume
 from stock_scanner.numeric import relative_change, without_rounding_errors
+from stock_scanner.plans.simulation import ExitReason
 from stock_scanner.portfolio.snapshot import SnapshotState
 from stock_scanner.signals.definitions import (
     TICKER_WARNINGS,
@@ -59,6 +60,7 @@ def stop_reached(facts: PositionFacts, settings: Settings) -> CheckedRule:
     return _of_plan(
         facts,
         TriggerId.STOP_REACHED,
+        ExitReason.STOP,
         lambda plan: (plan.stop_reached_on, plan.stop),
         {FactId.LOW: "low"},
     )
@@ -69,6 +71,7 @@ def exit_level_broken(facts: PositionFacts, settings: Settings) -> CheckedRule:
     return _of_plan(
         facts,
         TriggerId.EXIT_LEVEL_BROKEN,
+        ExitReason.MOVING_EXIT,
         lambda plan: (plan.closed_below_on, plan.level_closed_below),
         {FactId.CLOSE: "close"},
     )
@@ -79,6 +82,7 @@ def sell_level_reached(facts: PositionFacts, settings: Settings) -> CheckedRule:
     return _of_plan(
         facts,
         TriggerId.SELL_LEVEL_REACHED,
+        ExitReason.TARGET,
         lambda plan: (plan.target_reached_on, plan.target),
         {FactId.HIGH: "high"},
     )
@@ -87,7 +91,11 @@ def sell_level_reached(facts: PositionFacts, settings: Settings) -> CheckedRule:
 def time_limit_passed(facts: PositionFacts, settings: Settings) -> CheckedRule:
     """Look for the day on which the time limit of the plan passed."""
     found = _of_plan(
-        facts, TriggerId.TIME_LIMIT_PASSED, lambda plan: (plan.time_limit_on, None), {}
+        facts,
+        TriggerId.TIME_LIMIT_PASSED,
+        ExitReason.TIME_LIMIT,
+        lambda plan: (plan.time_limit_on, None),
+        {},
     )
     if not found.findings:
         return found
@@ -108,7 +116,10 @@ def long_trend_lost(facts: PositionFacts, settings: Settings) -> CheckedRule:
 
 
 def large_fall(facts: PositionFacts, settings: Settings) -> CheckedRule:
-    """Look for large one-day falls on high volume after the day of the first purchase."""
+    """Look for large one-day falls on high volume after the day of the first purchase.
+
+    A fall is large by the usual range of the stock, or by its size alone.
+    """
     own, bars = settings.alerts, facts.bars
     before = bars["close"].shift(1)
     atr = average_true_range(bars, settings.plans.short_term.atr_sessions).shift(1)
@@ -123,18 +134,29 @@ def large_fall(facts: PositionFacts, settings: Settings) -> CheckedRule:
     )
     # Prices or a volume that never move give no measure of what is large.
     figures = figures.replace([np.inf, -np.inf], np.nan)
+    by_range = figures[FactId.AVERAGE_RANGES] >= own.large_fall_atr
+    by_size = figures[FactId.FALL] >= own.large_fall_always
     falls = figures[
         (figures[FactId.FALL] >= own.large_fall_min)
-        & (figures[FactId.AVERAGE_RANGES] >= own.large_fall_atr)
+        & (by_range | by_size)
         & (figures[FactId.VOLUME_RATIO] >= own.high_volume)
         & (figures.index > pd.Timestamp(facts.opened_on))
     ]
+
+    def counted_by(day: pd.Timestamp) -> LargeFallPart:
+        if by_range[day] and by_size[day]:
+            return LargeFallPart.BOTH
+        return LargeFallPart.SIZE if by_size[day] else LargeFallPart.AVERAGE_RANGES
+
     return CheckedRule(
         tuple(
             Finding(
                 TriggerId.LARGE_FALL,
                 day.date(),
-                {FactId(name): float(value) for name, value in row.items()},
+                {
+                    **{FactId(name): float(value) for name, value in row.dropna().items()},
+                    FactId.COUNTED_BY: counted_by(day),
+                },
             )
             for day, row in falls.iterrows()
         )
@@ -353,14 +375,18 @@ def _traded(facts: PositionFacts, day: date, column: str) -> float:
 def _of_plan(
     facts: PositionFacts,
     trigger: TriggerId,
+    ending: ExitReason,
     event: Callable[..., tuple[date | None, float | None]],
     prices: Mapping[FactId, str],
 ) -> CheckedRule:
-    """Look for an event of the plan that the newest purchase follows.
+    """Look for the event that ended the plan of the newest purchase.
+
+    What a level or the time limit would have done after the end is no event of the plan.
 
     Args:
         facts: The position.
         trigger: The rule.
+        ending: The end of a plan that the rule is about.
         event: Returns the day of the event and its level from the status of the plan.
         prices: Which prices of that day belong to the facts, by the column of the bars.
     """
@@ -370,7 +396,10 @@ def _of_plan(
     if plan.problem is not None:
         return CheckedRule(not_checked=plan.problem)
     day, level = event(plan)
-    if day is None:
+    # The sale after a close below a moving level is at the next open, so that a plan is still
+    # running on the day of the close. No other event can end it before.
+    has_ended_so = plan.ended_by is ending or ending is ExitReason.MOVING_EXIT
+    if day is None or not has_ended_so:
         return _NOTHING
     values: dict[FactId, Fact] = {
         FactId.STRATEGY: plan.strategy,
