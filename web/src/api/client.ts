@@ -4,6 +4,9 @@ import createClient from "openapi-fetch"
 
 import type { paths } from "./schema"
 import type {
+  AlertCounts,
+  AlertLog,
+  Alerts,
   Backtest,
   ChanceModel,
   Chart,
@@ -226,6 +229,27 @@ export const api = {
         body: { applied },
       })
     ),
+
+  alerts: (signal?: AbortSignal): Promise<Alerts> =>
+    answer(client.GET("/api/alerts", { signal })),
+
+  alertCounts: (signal?: AbortSignal): Promise<AlertCounts> =>
+    answer(client.GET("/api/alerts/count", { signal })),
+
+  alertLog: (signal?: AbortSignal): Promise<AlertLog> =>
+    answer(client.GET("/api/alerts/log", { signal })),
+
+  markAlert: (id: number, seen: boolean): Promise<AlertCounts> => {
+    const params = { path: { alert_id: id } }
+    return answer(
+      seen
+        ? client.PUT("/api/alerts/{alert_id}/seen", { params })
+        : client.DELETE("/api/alerts/{alert_id}/seen", { params })
+    )
+  },
+
+  markAllAlertsSeen: (): Promise<AlertCounts> =>
+    answer(client.PUT("/api/alerts/seen")),
 }
 
 /** The files of the portfolio, for links that download them. */

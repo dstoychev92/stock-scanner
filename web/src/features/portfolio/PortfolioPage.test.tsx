@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { expect, it } from "vitest"
 
+import { EXIT, SELL_LEVEL, shortAlert, SIGN, STOP } from "@/test/fakeAlerts"
 import { type Answer, fakeApi, httpError, ok, renderApp } from "@/test/fakeApi"
-import { PORTFOLIO, PREFILL, UNPRICED } from "@/test/fakePortfolio"
+import { HELD, PORTFOLIO, PREFILL, UNPRICED } from "@/test/fakePortfolio"
 
 const LIST = "GET /api/portfolio"
 const user = userEvent.setup()
@@ -179,4 +180,33 @@ it("opens a position with a click on its row, but not with 'Sell'", async () => 
   await user.keyboard("{Escape}")
   await user.click(within(position).getByText("1,125.00"))
   expect(screen.getByTestId("address")).toHaveTextContent("/portfolio/11")
+})
+
+it("marks the current alerts of a position and leads to them", async () => {
+  const withAlerts = (alerts: typeof HELD.alerts) =>
+    ok({ ...PORTFOLIO, open_positions: [{ ...HELD, alerts }] })
+  open({ [LIST]: withAlerts([STOP, SIGN].map(shortAlert)) })
+  const mark = within(await row("Open positions", "AAA")).getByRole("link", {
+    name: /alerts/,
+  })
+  expect(mark).toHaveTextContent("Serious2 alertsNot marked as seen")
+  expect(mark).toHaveAttribute("href", "/alerts?stock=AAA")
+  expect(within(mark).getByTestId("warning-mark")).toBeVisible()
+})
+
+it("marks seen alerts quietly, and a plan event without a warning", async () => {
+  open({
+    [LIST]: ok({
+      ...PORTFOLIO,
+      open_positions: [
+        { ...HELD, alerts: [shortAlert(EXIT)] },
+        { ...UNPRICED, alerts: [shortAlert(SELL_LEVEL)] },
+      ],
+    }),
+  })
+  const seen = within(await row("Open positions", "AAA"))
+  expect(seen.getByRole("link", { name: /1 alert$/ })).toBeVisible()
+  const plan = within(await row("Open positions", "ZZZ"))
+  expect(plan.getByRole("link", { name: /Plan event/ })).toBeVisible()
+  expect(plan.queryByTestId("warning-mark")).toBeNull()
 })

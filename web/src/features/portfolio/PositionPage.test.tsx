@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation } from "react-router"
 import { expect, it } from "vitest"
 
+import { fakeAlerts, SOME_ALERTS } from "@/test/fakeAlerts"
 import { META, fakeApi, httpError, ok, renderApp } from "@/test/fakeApi"
 import { stockEndpoints } from "@/test/fakeExplanations"
 import {
@@ -314,4 +315,43 @@ it("shows the newest purchase first and folds the others", async () => {
       false,
     ])
   })
+})
+
+it("lists the current alerts of the position, which can be marked", async () => {
+  let alerts = SOME_ALERTS
+  open("/portfolio/11", {
+    "GET /api/alerts": () => ok(fakeAlerts(alerts)),
+    "GET /api/alerts/count": () => ok(fakeAlerts(alerts).counts),
+    "PUT /api/alerts/1/seen": () => {
+      alerts = alerts.map((alert) =>
+        alert.id === 1 ? { ...alert, seen_at: "2026-12-21T10:00:00Z" } : alert
+      )
+      return ok(fakeAlerts(alerts).counts)
+    },
+  })
+  const section = within(await screen.findByRole("region", { name: "Alerts" }))
+  const list = within(
+    await section.findByRole("list", { name: "Alerts of AAA" })
+  )
+  expect(list.getAllByRole("listitem")).toHaveLength(2)
+  expect(section.getByText(/Recorded after the fact/)).toBeVisible()
+  expect(section.getByText("Decision support, not advice.")).toBeVisible()
+  expect(
+    section.getByRole("link", { name: "All logged alerts of AAA" })
+  ).toHaveAttribute("href", "/alerts?view=log&stock=AAA")
+  await user.click(list.getByRole("button", { name: /Stop-loss reached/ }))
+  expect(
+    await list.findByRole("button", { name: /^Mark as not seen: Stop-loss/ })
+  ).toBeVisible()
+})
+
+it("says that a position has no alert, and nothing about a closed one", async () => {
+  open("/portfolio/11")
+  expect(
+    await screen.findByText("This stock has no current alert.")
+  ).toBeVisible()
+  cleanup()
+  open("/portfolio/31")
+  await screen.findByLabelText("Figures")
+  expect(screen.queryByRole("region", { name: "Alerts" })).toBeNull()
 })
