@@ -142,7 +142,7 @@ class LogEntry:
         track: Which weights and instructions were used.
         run_id: Id of the stored scan; None for an assessment without one.
         top_group: Whether it was one of the top stocks of the scan. If not, it is logged
-            because it was one recently, or because of a check on demand.
+            because the user held it, because it was one recently, or because of a check on demand.
         name: Company name.
         sector: Its sector.
         close: The price at which it traded at the close; None without one on the scan date.
@@ -162,6 +162,8 @@ class LogEntry:
         chance: The chance of gain; None without one, and in entries made before it existed.
         warnings: Ids of the active warning signs; None if it was not rated, and in entries made
             before there were any.
+        held: Whether the user held it. Nothing else about the holding is logged.
+        held_only: Whether a daily run logged it for no other reason than that.
         id: Its number in the store; None before it is stored. It is not compared.
     """
 
@@ -189,6 +191,8 @@ class LogEntry:
     check: LoggedCheck | None = None
     chance: LoggedChance | None = None
     warnings: tuple[str, ...] | None = None
+    held: bool = False
+    held_only: bool = False
     id: int | None = field(default=None, compare=False)
 
     def says_the_same(self, other: "LogEntry") -> bool:

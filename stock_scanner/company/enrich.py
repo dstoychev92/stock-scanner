@@ -1,7 +1,7 @@
-"""Earnings dates and news of the stocks at the top of the ratings."""
+"""Earnings dates and news of the stocks at the top of the ratings and of the held ones."""
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -65,6 +65,21 @@ def select_top_stocks(scan: ScanResult, top: int) -> list[str]:
         for row in sort_rows(scan.rows, ListOrder(strategy))[:top]
     ]
     return list(dict.fromkeys(best))
+
+
+def stocks_to_enrich(scan: ScanResult, top: int, held: Iterable[str]) -> list[str]:
+    """Return the stocks that a run gets earnings dates and news of: the held ones, then the top.
+
+    The held ones come first, so that they are not the ones that a run which stops early leaves
+    out.
+    """
+    return list(dict.fromkeys([*held, *select_top_stocks(scan, top)]))
+
+
+def stocks_to_explain(scan: ScanResult, top: int, held: Iterable[str]) -> list[str]:
+    """Return the stocks that a run explains: like `stocks_to_enrich`, those with a rating."""
+    rated = {row.ticker for row in scan.rated}
+    return [ticker for ticker in stocks_to_enrich(scan, top, held) if ticker in rated]
 
 
 def enrich_stocks(

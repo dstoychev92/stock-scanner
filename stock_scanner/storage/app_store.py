@@ -29,6 +29,7 @@ from stock_scanner.scan import (
     ScanResult,
     ScanRow,
     StockRating,
+    Unranked,
 )
 from stock_scanner.storage.sqlite import insert_rows, open_database
 from stock_scanner.strategies import Strategy
@@ -461,6 +462,15 @@ BEGIN SELECT RAISE(ABORT, 'the tests of the plans are append-only'); END;
 ALTER TABLE scan_results ADD COLUMN warnings TEXT;
 ALTER TABLE history_log ADD COLUMN warnings TEXT;
 """,
+    # Stocks that are in a scan because the user holds them. A rated one (`eligible`) that is
+    # outside the scanned list, or has exclusion reasons, has no rank. `held` says that a log entry
+    # was about a held stock, `held_only` that nothing else was a reason to log it. Rows stored
+    # before this step have none of them.
+    """
+ALTER TABLE scan_results ADD COLUMN outside_list INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE history_log ADD COLUMN held INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE history_log ADD COLUMN held_only INTEGER NOT NULL DEFAULT 0;
+""",
 ]
 
 
@@ -537,7 +547,7 @@ class AppStore:
                 [
                     {"run_id": run_id, **columns}
                     for columns in (
-                        *map(_row_columns, result.rows),
+                        *map(_row_columns, result.rated),
                         *map(_excluded_columns, result.excluded),
                     )
                 ],
@@ -584,6 +594,14 @@ class AppStore:
             "SELECT eligible FROM scan_results WHERE run_id = ? AND ticker = ?", (run_id, ticker)
         ).fetchone()
         return None if row is None else bool(row["eligible"])
+
+    def passes_filters(self, run_id: int, ticker: str) -> bool:
+        """Return whether a stock of a run passes the universe filters. Not all rated ones do."""
+        row = self._connection.execute(
+            "SELECT exclusion_reasons FROM scan_results WHERE run_id = ? AND ticker = ?",
+            (run_id, ticker),
+        ).fetchone()
+        return row is not None and not json.loads(row["exclusion_reasons"])
 
     def stock(self, run_id: int, ticker: str) -> ScanRow | ExcludedStock | None:
         """Return one stock of a run, without its chance of gain; None if it is not in the run."""
@@ -720,6 +738,9 @@ class AppStore:
         stocks = self._connection.execute(
             "SELECT * FROM scan_results WHERE run_id = ? ORDER BY id", (run.id,)
         ).fetchall()
+        rated = [
+            _to_scan_row(stock, with_chance=with_chances) for stock in stocks if stock["eligible"]
+        ]
         return ScanResult(
             scan_date=run.scan_date,
             created_at=run.created_at,
@@ -728,12 +749,9 @@ class AppStore:
             market=run.market,
             change_sessions=run.change_sessions,
             min_rating=run.min_rating,
-            rows=[
-                _to_scan_row(stock, with_chance=with_chances)
-                for stock in stocks
-                if stock["eligible"]
-            ],
+            rows=[row for row in rated if row.unranked is None],
             excluded=[_to_excluded(stock) for stock in stocks if not stock["eligible"]],
+            unranked=[row for row in rated if row.unranked is not None],
         )
 
 
@@ -763,7 +781,8 @@ def _row_columns(row: ScanRow) -> dict[str, object]:
         "sector": row.sector,
         "close": row.close,
         "eligible": True,
-        "exclusion_reasons": _to_json([]),
+        "outside_list": row.unranked is not None and row.unranked.outside_list,
+        "exclusion_reasons": _to_json(row.unranked.failed_filters if row.unranked else []),
         "ratings": _to_json({name: asdict(rating) for name, rating in row.ratings.items()}),
         "best_strategy": row.best_strategy,
         "group_scores": _to_json(row.group_scores),
@@ -784,6 +803,7 @@ def _excluded_columns(stock: ExcludedStock) -> dict[str, object]:
         "sector": stock.sector,
         "close": stock.close,
         "eligible": False,
+        "outside_list": stock.outside_list,
         "exclusion_reasons": _to_json(stock.reasons),
     }
 
@@ -842,7 +862,13 @@ def _to_scan_row(row: sqlite3.Row, *, with_chance: bool) -> ScanRow:
         earnings=None if row["earnings"] is None else _to_earnings(json.loads(row["earnings"])),
         chance=_to_chance(json.loads(row["chance"])) if with_chance and row["chance"] else None,
         warnings=None if row["warnings"] is None else json.loads(row["warnings"]),
+        unranked=_to_unranked(row),
     )
+
+
+def _to_unranked(row: sqlite3.Row) -> Unranked | None:
+    outside, failed = bool(row["outside_list"]), json.loads(row["exclusion_reasons"])
+    return Unranked(outside, failed) if outside or failed else None
 
 
 def _to_ratings(document: str) -> dict[str, StockRating]:
@@ -888,4 +914,5 @@ def _to_excluded(row: sqlite3.Row) -> ExcludedStock:
         sector=row["sector"],
         close=row["close"],
         reasons=json.loads(row["exclusion_reasons"]),
+        outside_list=bool(row["outside_list"]),
     )

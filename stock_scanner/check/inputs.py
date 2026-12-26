@@ -97,6 +97,7 @@ def build_check_input(
     *,
     market_date: date,
     news_gap: NewsGap | None,
+    held_since: date | None = None,
 ) -> CheckInput:
     """Build the document of a check.
 
@@ -111,6 +112,7 @@ def build_check_input(
         history: Earlier log entries of the stock, the newest first.
         market_date: The date of the market conditions.
         news_gap: What may be missing in the news; None if nothing is.
+        held_since: Since when the user holds the stock; None if the user does not.
     """
     reactions = list(reactions)
     gap = news_gap or NewsGap()
@@ -136,7 +138,7 @@ def build_check_input(
         },
     }
     return CheckInput(
-        compose_input(scan, row, backtest, news.items, settings, history, more),
+        compose_input(scan, row, backtest, news.items, settings, history, held_since, more),
         frozenset(reaction.session for reaction in reactions),
     )
 

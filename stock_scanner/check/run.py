@@ -10,6 +10,7 @@ changes prices and ratings, a check that has to download is refused. The last ph
 pipeline, the download of company profiles, changes neither, so a check can run beside it.
 """
 
+import json
 import logging
 import time
 from collections.abc import Iterator, Mapping
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from stock_scanner.analysis import PriceAnalysis, analyse_stock
+from stock_scanner.analysis import Peers, PriceAnalysis, analyse_stock
 from stock_scanner.api_keys import ApiKeyError
 from stock_scanner.backtest.result import BacktestResult
 from stock_scanner.chance.fit import is_usable
@@ -48,7 +49,6 @@ from stock_scanner.check.texts import (
     OLD_SCAN_TEXT,
     SCAN_RUNNING_TEXT,
     SWITCHED_OFF_TEXT,
-    UNKNOWN_SECTOR,
     enrich_failed_text,
     figures_failed_text,
     limit_text,
@@ -64,6 +64,7 @@ from stock_scanner.check.texts import (
 )
 from stock_scanner.company.earnings import next_earnings
 from stock_scanner.company.enrich import enrich_stocks
+from stock_scanner.company.identity import stock_identity
 from stock_scanner.company.overview import scan_quality
 from stock_scanner.company.profiles import refresh_profiles
 from stock_scanner.company.provider import NewsGap
@@ -73,6 +74,7 @@ from stock_scanner.config import Settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.explain.ask import ask_model
 from stock_scanner.explain.cost import reaches_limit, usage_cost
+from stock_scanner.explain.inputs import HELD_SINCE
 from stock_scanner.explain.provider import ExplanationRequest
 from stock_scanner.explain.selection import ModelFactory, SelectedModel
 from stock_scanner.history.entry import LoggedCheck, LoggedExplanation, LogSource, Track
@@ -88,6 +90,7 @@ from stock_scanner.pipeline import (
     ProfileProviderFactory,
     update_price_cache,
 )
+from stock_scanner.portfolio.held import held_stocks
 from stock_scanner.prices.adjust import adjusted_bars
 from stock_scanner.prices.provider import PriceProvider, PriceProviderError
 from stock_scanner.prices.store import PriceStore
@@ -109,7 +112,7 @@ from stock_scanner.storage.company_store import CompanyStore
 from stock_scanner.storage.explanation_store import ExplanationKey
 from stock_scanner.storage.history_store import HistoryStore
 from stock_scanner.storage.profile_store import ProfileStore
-from stock_scanner.universe import UNIVERSE_DIR, canonical_ticker, find_member, preset_members
+from stock_scanner.universe import UNIVERSE_DIR, canonical_ticker, preset_members
 
 logger = logging.getLogger(__name__)
 
@@ -219,6 +222,7 @@ class _Check:
         self._benchmark = settings.universe.benchmark
         self._app_db = settings.storage.app_db
         self._notices: list[str] = []
+        self._held_since = held_stocks(settings).since.get(ticker)
 
     def run(self, *, refresh: bool) -> CheckResult:
         """Return the stored check if it will do, else make a new one."""
@@ -255,7 +259,8 @@ class _Check:
         """Return the newest check if it is recent, of the last closed session and still wanted.
 
         One by another model than the chosen one is not wanted: a sample must not stand where
-        an AI model is to write.
+        an AI model is to write. Nor is one that was written when the stock was not held, or was
+        held since another day.
         """
         with closing(CheckStore(self._app_db)) as store:
             record = store.newest_check(self._ticker)
@@ -267,6 +272,9 @@ class _Check:
         if key is not None and model is not None:
             asked = (key.provider, key.model, key.effort, key.prompt_version)
             if asked != (model.provider, model.model, model.effort, CHECK_PROMPT_VERSION):
+                return None
+            since = json.loads(record.input_document or "{}").get(HELD_SINCE)
+            if since != (self._held_since and self._held_since.isoformat()):
                 return None
         return record
 
@@ -312,11 +320,11 @@ class _Check:
         with self._timed("rating"):
             scan = self._scan(bars, benchmark_bars, run, moment, rated=not reasons)
         row = scan.rows[0] if scan.rows else None
-        name, sector = self._name_and_sector(run.preset)
+        identity = stock_identity(self._ticker, settings, run.preset, self._directory)
         check = StockCheck(
             ticker=self._ticker,
-            name=name,
-            sector=sector,
+            name=identity.name,
+            sector=identity.sector,
             checked_at=moment,
             as_of=as_of,
             close=float(stock["raw_close"].iloc[-1]),
@@ -432,21 +440,6 @@ class _Check:
         failed = failed_filters(stock, self._settings.universe.filters, as_of)
         return [EXCLUSION_TEXTS[reason] for reason in failed]
 
-    def _listed(self, preset: str) -> pd.Series | None:
-        """Return the row of the stock in the preset, else in any member list; None in none."""
-        return find_member(self._settings.universe, self._ticker, self._directory, preset)
-
-    def _name_and_sector(self, preset: str) -> tuple[str, str]:
-        """Return name and sector from the member lists, else from the company profile."""
-        listed = self._listed(preset)
-        if listed is not None:
-            return listed["name"], listed["sector"]
-        with closing(ProfileStore(self._app_db)) as store:
-            stored = store.newest(self._ticker)
-        if stored is None:
-            return self._ticker, UNKNOWN_SECTOR
-        return stored.profile.name or self._ticker, stored.profile.sector or UNKNOWN_SECTOR
-
     def _scan(
         self,
         bars: pd.DataFrame,
@@ -475,26 +468,26 @@ class _Check:
         )
         if not rated:
             return scan
-        name, sector = self._name_and_sector(run.preset)
-        member = pd.DataFrame({"name": [name], "sector": [sector]}, index=[self._ticker])
+        identity = stock_identity(self._ticker, settings, run.preset, self._directory)
+        member = pd.DataFrame(
+            {"name": [identity.name], "sector": [identity.sector]}, index=[self._ticker]
+        )
         preset = preset_members(settings.universe, run.preset, self._directory)
         analysis = analyse_stock(
             self._ticker,
             bars,
             benchmark_bars,
-            self._peers(preset["ticker"].tolist(), run.scan_date),
+            Peers(self._peers(preset["ticker"].tolist(), run.scan_date), settings),
             settings,
             members=member,
             preset=run.preset,
             peers_on=run.scan_date,
         )
         rows, _ = rate_stocks(analysis, settings)
-        # A stock outside the preset is ranked among its companies like one of them. The sector of
-        # a profile does not count here: its source divides companies in another way.
-        listed = self._listed(run.preset)
+        # A stock outside the preset is ranked among its companies like one of them.
         sectors = {
             **preset.set_index("ticker")["sector"].to_dict(),
-            self._ticker: UNKNOWN_SECTOR if listed is None else listed["sector"],
+            self._ticker: identity.ranked_sector,
         }
         with closing(CompanyStore(self._app_db)) as store:
             changes_from = change_date(analysis, settings)
@@ -578,6 +571,7 @@ class _Check:
             history,
             market_date=run.scan_date,
             news_gap=gap,
+            held_since=self._held_since,
         )
 
     # What is written about it
@@ -678,6 +672,7 @@ class _Check:
             track=Track.MAIN,
             run_id=None,
             top_group=False,
+            held=self._held_since is not None,
             market_score=data.check.market_score,
         )
         try:

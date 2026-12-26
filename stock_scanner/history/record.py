@@ -1,8 +1,8 @@
-"""Writes the history log: an entry for every top stock of a scan and every tracked stock."""
+"""Writes the history log: an entry for every top, held and tracked stock of a scan."""
 
 import json
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, replace
 from datetime import date
 
 from stock_scanner.company.enrich import select_top_stocks
@@ -41,12 +41,14 @@ class LogReport:
         top: Stocks in the top group.
         tracked: Stocks that are logged because they were in it recently.
         added: Entries added; the other stocks have an entry that says the same.
+        held: Stocks that are logged only because the user holds them.
     """
 
     scan_date: date
     top: int
     tracked: int
     added: int
+    held: int = 0
 
 
 def tracked_stocks(
@@ -70,11 +72,12 @@ def log_scan(
     settings: Settings,
     calendar: MarketCalendar,
     *,
+    held: Collection[str] = (),
     source: LogSource = LogSource.DAILY_RUN,
     track: Track = Track.MAIN,
     now: Clock = utc_now,
 ) -> LogReport:
-    """Add an entry for every top stock of a stored scan and every tracked stock.
+    """Add an entry for every top stock of a stored scan, every held and every tracked stock.
 
     A stock whose newest entry for this scan date says the same gets no second one.
 
@@ -86,6 +89,8 @@ def log_scan(
         companies: Holds the news.
         settings: Application settings.
         calendar: The sessions of the exchange.
+        held: The tickers of the stocks that the user holds. One that the scan does not have at
+            all is left out: it was bought after the scan.
         source: What made the app assess the stocks.
         track: Which weights and instructions were used.
         now: Returns the current time.
@@ -96,18 +101,26 @@ def log_scan(
         for ticker in tracked_stocks(store, scan.scan_date, settings, calendar, track)
         if ticker not in top
     ]
+    in_scan = {stock.ticker for stock in (*scan.rated, *scan.excluded)}
+    own = [ticker for ticker in held if ticker in in_scan and ticker not in {*top, *tracked}]
     logged = store.newest_entries(scan.scan_date, source, track)
     build = _EntryBuilder(
         scan, run_id, store, explanations, companies, settings, source, track, now
     )
-    entries = [build.entry(ticker, top_group=ticker in top) for ticker in [*top, *tracked]]
+    entries = [
+        replace(
+            build.entry(ticker, top_group=ticker in top, held=ticker in held),
+            held_only=ticker in own,
+        )
+        for ticker in [*top, *own, *tracked]
+    ]
     new = [
         entry
         for entry in entries
         if entry.ticker not in logged or not entry.says_the_same(logged[entry.ticker])
     ]
     store.add_entries(new)
-    return LogReport(scan.scan_date, len(top), len(tracked), len(new))
+    return LogReport(scan.scan_date, len(top), len(tracked), len(new), len(own))
 
 
 class _EntryBuilder:
@@ -134,17 +147,17 @@ class _EntryBuilder:
         self._source = source
         self._track = track
         self._moment = now()
-        self._rows = {row.ticker: row for row in scan.rows}
+        self._rows = {row.ticker: row for row in scan.rated}
         self._excluded = {stock.ticker: stock for stock in scan.excluded}
 
-    def entry(self, ticker: str, *, top_group: bool) -> LogEntry:
+    def entry(self, ticker: str, *, top_group: bool, held: bool) -> LogEntry:
         """Return the entry of a stock, whether the scan rated it, excluded it or lacks it."""
         if ticker in self._rows:
-            return self._rated(self._rows[ticker], top_group)
+            return self._rated(self._rows[ticker], top_group, held)
         if ticker in self._excluded:
             stock = self._excluded[ticker]
         else:
-            # Only a stock that is in the log is tracked, so there is an entry.
+            # Only a tracked stock can be missing in the scan, and it is in the log.
             last = self._store.entries(ticker)[0]
             stock = ExcludedStock(ticker, last.name, last.sector, None, [NOT_IN_SCAN])
         return LogEntry(
@@ -162,20 +175,20 @@ class _EntryBuilder:
             invalidation=None,
             headlines=(),
             explanation=None,
-            **self._about_the_run(top_group),
+            **self._about_the_run(top_group, held),
         )
 
-    def _rated(self, row: ScanRow, top_group: bool) -> LogEntry:
+    def _rated(self, row: ScanRow, top_group: bool, held: bool) -> LogEntry:
         written = self._explanation(row)
         return rated_entry(
             row,
             self._settings,
             explanation=None if written is None else _logged_explanation(written),
-            headlines=self._headlines(row.ticker, written) if top_group or written else (),
-            **self._about_the_run(top_group),
+            headlines=self._headlines(row.ticker, written) if top_group or held or written else (),
+            **self._about_the_run(top_group, held),
         )
 
-    def _about_the_run(self, top_group: bool) -> dict[str, object]:
+    def _about_the_run(self, top_group: bool, held: bool) -> dict[str, object]:
         return {
             "logged_at": self._moment,
             "scan_date": self._scan.scan_date,
@@ -183,6 +196,7 @@ class _EntryBuilder:
             "track": self._track,
             "run_id": self._run_id,
             "top_group": top_group,
+            "held": held,
             "market_score": self._scan.market.score,
         }
 

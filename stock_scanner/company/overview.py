@@ -84,6 +84,7 @@ def scan_quality(
     settings: Settings,
     moment: datetime,
     earlier: date | None,
+    outside: Mapping[str, str] | None = None,
 ) -> QualityForScan:
     """Return the quality ratings of a scan, and those that its changes are measured from.
 
@@ -98,24 +99,55 @@ def scan_quality(
         settings: Application settings.
         moment: The time of the scan.
         earlier: The date that changes are measured from; None if there is none.
+        outside: The sector of stocks outside the preset, by ticker. Each is ranked as if it were
+            the only addition to the preset, and changes no rating of the others.
     """
-    now = preset_quality(store, sectors, settings, moment)
+    day = moment.astimezone(UTC).date()
+    now, past = store.newest_snapshots(day), None
+    if earlier is not None:
+        past = {**store.earliest_snapshots(day), **store.newest_snapshots(earlier)}
+
+    def rate(among: Mapping[str, str]) -> QualityForScan:
+        return _for_scan(now, past, among, settings, moment, earlier)
+
+    result = rate(sectors)
+    for ticker, sector in (outside or {}).items():
+        own = rate({**sectors, ticker: sector})
+        result = QualityForScan(
+            *(
+                {**known, ticker: added[ticker]} if ticker in added else known
+                for known, added in (
+                    (result.current, own.current),
+                    (result.earlier, own.earlier),
+                    (result.reasons, own.reasons),
+                )
+            )
+        )
+    return result
+
+
+def _for_scan(
+    now: Mapping[str, CompanySnapshot],
+    past: Mapping[str, CompanySnapshot] | None,
+    sectors: Mapping[str, str],
+    settings: Settings,
+    moment: datetime,
+    earlier: date | None,
+) -> QualityForScan:
+    """Rate companies among each other from the snapshots of now and of the earlier date."""
+    today = _rate(now, sectors, settings, moment)
     current = {
-        ticker: DatedQuality(now.ratings[ticker], snapshot.fetched_at, snapshot.periods)
-        for ticker, snapshot in now.snapshots.items()
+        ticker: DatedQuality(today.ratings[ticker], snapshot.fetched_at, snapshot.periods)
+        for ticker, snapshot in today.snapshots.items()
     }
-    if earlier is None:
-        return QualityForScan(current, {}, now.reasons)
-    snapshots = {
-        **store.earliest_snapshots(moment.astimezone(UTC).date()),
-        **store.newest_snapshots(earlier),
-    }
-    past = _rate(snapshots, sectors, settings, datetime.combine(earlier, time.max, UTC))
-    ratings = {ticker: entry.rating for ticker, entry in past.ratings.items()}
+    if past is None or earlier is None:
+        return QualityForScan(current, {}, today.reasons)
+    before = _rate(past, sectors, settings, datetime.combine(earlier, time.max, UTC))
+    ratings = {ticker: entry.rating for ticker, entry in before.ratings.items()}
     return QualityForScan(
         current,
         {ticker: rating for ticker, rating in ratings.items() if rating is not None},
-        now.reasons,
+        today.reasons,
     )
 
 

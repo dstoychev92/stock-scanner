@@ -80,7 +80,7 @@ def not_written_text(settings: Settings) -> str:
         return SWITCHED_OFF_TEXT
     return (
         f"No explanation is stored. A scan run writes them only for the top "
-        f"{settings.company.enrich.top} stocks of each strategy."
+        f"{settings.company.enrich.top} stocks of each strategy and for the stocks you hold."
     )
 
 

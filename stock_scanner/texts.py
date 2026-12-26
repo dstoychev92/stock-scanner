@@ -1,5 +1,6 @@
 """What the screens say about ratings, company quality, earnings dates and news."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -96,9 +97,53 @@ def news_text(settings: Settings) -> str:
     """Return for which stocks there is news."""
     return (
         f"News is downloaded only for the top {settings.company.enrich.top} stocks of each "
-        "strategy."
+        "strategy and for the stocks you hold."
     )
 
+
+# Marks of the stocks that the user holds, and of those that a scan rates only for that reason.
+HELD_FLAG = FlagDescription(
+    "HELD",
+    "Held",
+    "You hold this stock, by the purchases and sales that you recorded. Every scan run rates it, "
+    "writes an explanation of it and logs it, whatever its rank.",
+)
+OUTSIDE_LIST_FLAG = FlagDescription(
+    "NOT IN LIST",
+    "Not in the scanned list",
+    "This stock is rated only because you hold it. It is compared with the stocks of the list, "
+    "but has no rank among them and is in no statistic.",
+)
+FAILS_FILTERS_FLAG = FlagDescription(
+    "FILTERED",
+    "Fails the filters",
+    "The scan would exclude this stock. It is rated only because you hold it, has no rank and "
+    "takes no part in the ranking of the others.",
+)
+NO_RANK_TEXT = "Held stocks without a rank"
+
+
+def held_text(since: date) -> str:
+    """Return the mark of a held stock with the date of its first purchase."""
+    return f"{HELD_FLAG.id} since {since}"
+
+
+def held_not_rated_text(ticker: str, reasons: Sequence[str]) -> str:
+    """Return the notice of a run that could not rate a held stock; `reasons` are texts."""
+    return f"You hold {ticker}, but it could not be rated: {', '.join(reasons).lower()}."
+
+
+def broken_records_text(ticker: str) -> str:
+    """Return the notice of a run about a stock whose purchases and sales do not add up."""
+    return (
+        f"The recorded purchases and sales of {ticker} do not add up, so it was not treated as "
+        "held. Correct them in the portfolio."
+    )
+
+
+PORTFOLIO_FAILED_TEXT = (
+    "The portfolio could not be read, so no stock was treated as held in this run."
+)
 
 INVALIDATION_NAME = "Invalidation level"
 INVALIDATION_TEXT = (

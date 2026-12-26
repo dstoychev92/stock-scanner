@@ -6,7 +6,7 @@ backtest all days, so both see exactly the same values. It downloads nothing and
 """
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -138,47 +138,76 @@ def analyse_bars(
     )
 
 
+class Peers:
+    """The stocks of a preset that single stocks are ranked among, one after the other.
+
+    Their returns are computed once per choice of days, however many stocks are ranked.
+    """
+
+    def __init__(self, bars: Mapping[str, pd.DataFrame], settings: Settings) -> None:
+        """Take the bars of the stocks as `eligible_returns` needs them."""
+        self._bars = bars
+        self._settings = settings
+        self._returns: dict[tuple[pd.Timestamp, ...], pd.DataFrame] = {}
+
+    def returns_on(self, days: Sequence[pd.Timestamp], without: str) -> pd.DataFrame:
+        """Return their returns on some days (`eligible_returns`), without those of one stock."""
+        key = tuple(days)
+        if key not in self._returns:
+            self._returns[key] = eligible_returns(self._bars, days, self._settings)
+        return self._returns[key].drop(columns=without, errors="ignore")
+
+
 def analyse_stock(
     ticker: str,
     bars: pd.DataFrame,
     benchmark_bars: pd.DataFrame,
-    peer_bars: Mapping[str, pd.DataFrame],
+    peers: Peers,
     settings: Settings,
     *,
     members: pd.DataFrame,
     preset: str,
     peers_on: date,
+    as_of: date | None = None,
+    ignore_filters: bool = False,
 ) -> PriceAnalysis:
-    """Analyse one stock as of its newest bar, ranked among the stocks of a preset.
+    """Analyse one stock on its own, ranked among the stocks of a preset.
 
     Only the relative strength needs the other stocks. The stock is ranked on its own date
     among them on that date, or on `peers_on` if that is earlier: their prices may be older.
-    That is done for the two days that a scan reads, the newest one and the one that changes are
+    That is done for the two days that a scan reads, `as_of` and the one that changes are
     measured from. On all other days the relative strength signal is off.
 
     Args:
         ticker: Canonical ticker.
         bars: The whole history of the stock; not empty.
         benchmark_bars: Bars of the benchmark.
-        peer_bars: Bars of the stocks of the preset; the stock itself is ignored among them.
+        peers: The stocks of the preset; the stock itself is ignored among them.
         settings: Application settings.
         members: Name and sector of the stock by its ticker.
         preset: Name of the preset.
         peers_on: The newest date on which the preset is covered well.
+        as_of: The date to rate the stock on, one with a bar; that of the newest bar if omitted.
+        ignore_filters: Whether to rate the stock although it fails the universe filters. The
+            others are ranked with it only on days on which they pass them.
     """
-    newest = len(bars) - 1
+    newest = len(bars) - 1 if as_of is None else bars.index.get_loc(pd.Timestamp(as_of))
     positions = {newest, max(newest - settings.scan.change_sessions, 0)}
     days = [bars.index[position] for position in sorted(positions)]
-    others = {name: frame for name, frame in peer_bars.items() if name != ticker}
-    peers = eligible_returns(
-        others, [min(day, pd.Timestamp(peers_on)) for day in days], settings
-    ).set_axis(days)
-    signals = compute_universe_signals({ticker: bars}, benchmark_bars, settings, peers=peers)
+    ranked_on = [min(day, pd.Timestamp(peers_on)) for day in days]
+    signals = compute_universe_signals(
+        {ticker: bars},
+        benchmark_bars,
+        settings,
+        details_until=as_of,
+        peers=peers.returns_on(ranked_on, without=ticker).set_axis(days),
+        ignore_filters=ignore_filters,
+    )
     groups = group_scores(signals.active)
     return PriceAnalysis(
         preset=preset,
         members=members,
-        as_of=bars.index[-1].date(),
+        as_of=bars.index[newest].date(),
         bars={ticker: bars},
         benchmark_bars=benchmark_bars,
         signals=signals,

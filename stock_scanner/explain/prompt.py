@@ -8,7 +8,7 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.schema import MAX_PROBABILITY, MAX_RISKS, MIN_PROBABILITY, MIN_RISKS
 
 # Stored with every explanation. Change it with every change of the text below.
-PROMPT_VERSION = "3"
+PROMPT_VERSION = "4"
 
 READER = """\
 # The reader
@@ -56,6 +56,11 @@ in three. If "is_sample" is true, the assessment is a stand-in that code derived
 rate. It is not your earlier view or that of any model, so do not refer to it as one and draw \
 nothing from it. Older entries can have ratings that are retired; do not compare them with those \
 of today. Use the history to say what has changed since then, where that matters.
+- held_since: only there if the reader holds this stock: the date since when. Then also say, in \
+risks, what would change the picture for someone who already owns it. Take that from the ratings, \
+the signals, the invalidation level and the news in the input. You are not told how many shares \
+the reader has, what they paid or whether they are in profit: do not guess it and do not write \
+about it.
 
 """
 

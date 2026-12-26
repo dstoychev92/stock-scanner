@@ -333,12 +333,19 @@ def chance_failed_text(reason: str) -> str:
     return f"The model of the chance of gain could not be fitted again: {reason}."
 
 
-def no_chance_text(model: ChanceModel | None, preset: str, settings: Settings) -> str:
-    """Return why stocks have no chance of gain."""
+def no_chance_text(
+    model: ChanceModel | None, preset: str, settings: Settings, *, passes_filters: bool = True
+) -> str:
+    """Return why stocks have no chance of gain, or why one has none that may fail the filters."""
     if model is None:
         return NO_MODEL_TEXT
     if not is_usable(model, preset, settings):
         return "The stored model was made with other settings and is no longer used."
+    if not passes_filters:
+        return (
+            "This stock fails the filters of the scan. The model was fitted only to stocks that "
+            "pass them, so it says nothing about this one."
+        )
     return "This scan was stored before the chance of gain was estimated."
 
 

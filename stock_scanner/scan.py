@@ -3,11 +3,15 @@
 `run_scan` rates the signs of the price analysis for each strategy, `rate_scan` adds company
 quality. The second step needs no prices, so it can be repeated when new company
 figures arrive. Nothing here downloads or stores anything.
+
+A scan can also have stocks that are rated but not ranked, because the user holds them
+(`stock_scanner/unranked.py`). They are kept apart from the others, so that no rank, no count and
+no choice of top stocks knows them.
 """
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from statistics import fmean
 
@@ -90,6 +94,20 @@ class NextEarnings:
 
 
 @dataclass(frozen=True)
+class Unranked:
+    """Why a rated stock has no rank: it is rated only because the user holds it.
+
+    Attributes:
+        outside_list: Whether it is not in the scanned list.
+        failed_filters: The universe filters that it fails, names from `FILTER_NAMES`; can be
+            empty only for a stock outside the list.
+    """
+
+    outside_list: bool
+    failed_filters: list[str]
+
+
+@dataclass(frozen=True)
 class ScanRow:
     """One rated stock.
 
@@ -110,6 +128,7 @@ class ScanRow:
         chance: The chance of gain, which is evidence and no rating; None if there was no model.
         warnings: Ids of the active warning signs, which change no rating; None in scans stored
             before there were any.
+        unranked: Why it has no rank; None for a ranked stock.
     """
 
     ticker: str
@@ -126,6 +145,7 @@ class ScanRow:
     no_quality_reason: str | None = None
     chance: StockChance | None = None
     warnings: list[str] | None = None
+    unranked: Unranked | None = None
 
     @property
     def signs_only(self) -> bool:
@@ -151,7 +171,7 @@ class ScanRow:
 
 @dataclass(frozen=True)
 class ExcludedStock:
-    """A member without a rating, and why.
+    """A member, or a held stock outside the list, without a rating, and why.
 
     `reasons` are names from `EXCLUSION_REASONS`: `no_data` without any bar, `stale` with
     bars but none on the scan date, else the universe filters it fails. `close` is None
@@ -163,11 +183,16 @@ class ExcludedStock:
     sector: str
     close: float | None
     reasons: list[str]
+    outside_list: bool = False
 
 
 @dataclass(frozen=True)
 class ScanCounts:
-    """Totals of a scan. A stock that fails two filters counts under both reasons."""
+    """Totals of the scanned list. A stock that fails two filters counts under both reasons.
+
+    A member that is rated all the same because the user holds it counts as excluded, and a held
+    stock outside the list does not count: the totals are the same whatever the user holds.
+    """
 
     members: int
     eligible: int
@@ -185,7 +210,7 @@ class ScanResult:
 
     `rows` are in the default order (`DEFAULT_ORDER`), `excluded` by ticker. The rating changes in
     `rows` are against `change_sessions` sessions earlier. `min_rating` is the rating from which
-    on a strategy fitted a stock.
+    on a strategy fitted a stock. `unranked` are rated stocks without a rank, in the default order.
     """
 
     scan_date: date
@@ -197,10 +222,16 @@ class ScanResult:
     min_rating: float
     rows: list[ScanRow]
     excluded: list[ExcludedStock]
+    unranked: list[ScanRow] = field(default_factory=list)
+
+    @property
+    def rated(self) -> list[ScanRow]:
+        """All rated stocks: the ranked ones, then those without a rank."""
+        return [*self.rows, *self.unranked]
 
     @property
     def signs_only_count(self) -> int:
-        """Number of rated stocks with a rating that lacks company quality."""
+        """Number of ranked stocks with a rating that lacks company quality."""
         return sum(row.signs_only for row in self.rows)
 
     @property
@@ -292,7 +323,7 @@ def rate_stocks(
                 )
             )
             continue
-        reasons = _exclusion_reasons(adjusted, scan_date, settings.universe.filters)
+        reasons = exclusion_reasons(adjusted, scan_date, settings.universe.filters)
         excluded.append(ExcludedStock(ticker, member["name"], member["sector"], close, reasons))
     return rows, excluded
 
@@ -310,8 +341,8 @@ def rate_scan(
         settings: The weights of the strategies.
         moment: The time of this rating.
     """
-    rows = []
-    for row in scan.rows:
+
+    def rated(row: ScanRow) -> ScanRow:
         current = quality.current.get(row.ticker)
         today = None if current is None else current.quality.rating
         before = quality.earlier.get(row.ticker)
@@ -319,20 +350,21 @@ def rate_scan(
             name: _with_quality(rating, settings.of(Strategy(name)), today, before)
             for name, rating in row.ratings.items()
         }
-        rows.append(
-            replace(
-                row,
-                ratings=ratings,
-                best_strategy=_best(ratings, settings),
-                quality=current,
-                no_quality_reason=quality.reasons.get(row.ticker),
-            )
+        return replace(
+            row,
+            ratings=ratings,
+            best_strategy=_best(ratings, settings),
+            quality=current,
+            no_quality_reason=quality.reasons.get(row.ticker),
         )
+
+    scan = _with_rows(scan, rated)
     return replace(
         scan,
         created_at=moment,
         min_rating=settings.min_rating,
-        rows=sort_rows(rows, DEFAULT_ORDER),
+        rows=sort_rows(scan.rows, DEFAULT_ORDER),
+        unranked=sort_rows(scan.unranked, DEFAULT_ORDER),
     )
 
 
@@ -343,12 +375,12 @@ def with_chances(scan: ScanResult, chances: Mapping[str, StockChance]) -> ScanRe
         scan: The scan. A chance that it has already is replaced.
         chances: By ticker. A stock that is not in it has none.
     """
-    return replace(scan, rows=[replace(row, chance=chances.get(row.ticker)) for row in scan.rows])
+    return _with_rows(scan, lambda row: replace(row, chance=chances.get(row.ticker)))
 
 
 def with_earnings(scan: ScanResult, earnings: Mapping[str, NextEarnings]) -> ScanResult:
     """Return a scan with the next earnings report of every stock. No rating changes."""
-    return replace(scan, rows=[replace(row, earnings=earnings[row.ticker]) for row in scan.rows])
+    return _with_rows(scan, lambda row: replace(row, earnings=earnings[row.ticker]))
 
 
 def change_date(analysis: PriceAnalysis, settings: Settings) -> date | None:
@@ -392,14 +424,30 @@ def rating_ranks(rows: Iterable[ScanRow], order: ListOrder) -> dict[str, int]:
     return ranks
 
 
-def _exclusion_reasons(
+def exclusion_reasons(
     adjusted: pd.DataFrame | None, day: date, filters: UniverseFilterSettings
 ) -> list[str]:
+    """Return why a stock has no rating on a day; empty if it is eligible.
+
+    Args:
+        adjusted: Its adjusted bars; None without any.
+        day: The scan date.
+        filters: The universe filters.
+    """
     if adjusted is None:
         return [NO_DATA]
     if pd.Timestamp(day) not in adjusted.index:
         return [STALE]
     return failed_filters(adjusted, filters, day)
+
+
+def _with_rows(scan: ScanResult, change: Callable[[ScanRow], ScanRow]) -> ScanResult:
+    """Return a scan with every rated stock changed, ranked or not."""
+    return replace(
+        scan,
+        rows=[change(row) for row in scan.rows],
+        unranked=[change(row) for row in scan.unranked],
+    )
 
 
 def _earlier_day(analysis: PriceAnalysis, sessions: int) -> pd.Timestamp | None:
