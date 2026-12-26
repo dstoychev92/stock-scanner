@@ -9,6 +9,7 @@ import { MoreButton } from "./MoreButton"
 import { StockName } from "./StockName"
 import { StockTable } from "./StockTable"
 import { features } from "./tableFeatures"
+import { UnrankedTags } from "./UnrankedTags"
 import type { ScannerView } from "./view"
 
 const BY_TICKER = [{ id: "ticker", desc: false }]
@@ -77,7 +78,15 @@ function excludedColumns(
         <StockName
           ticker={row.original.ticker}
           name={row.original.name}
-          mark={<HeldTag ticker={row.original.ticker} />}
+          mark={
+            <>
+              <HeldTag ticker={row.original.ticker} />
+              <UnrankedTags
+                meta={meta}
+                isOutsideList={row.original.outside_list}
+              />
+            </>
+          }
         />
       ),
       // See the same column of `RatedTable`.

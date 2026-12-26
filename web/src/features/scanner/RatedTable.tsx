@@ -16,6 +16,7 @@ import { SignalTags } from "./SignalTags"
 import { StockName } from "./StockName"
 import { StockTable } from "./StockTable"
 import { StrategyCell } from "./StrategyCell"
+import { UnrankedTags } from "./UnrankedTags"
 import { positionIn, rankBy as rankOf } from "./filterStocks"
 import { features } from "./tableFeatures"
 import {
@@ -158,7 +159,18 @@ function ratedColumns(
         <StockName
           ticker={row.original.ticker}
           name={row.original.name}
-          mark={<HeldTag ticker={row.original.ticker} />}
+          mark={
+            <>
+              <HeldTag ticker={row.original.ticker} />
+              {row.original.unranked && (
+                <UnrankedTags
+                  meta={meta}
+                  isOutsideList={row.original.unranked.outside_list}
+                  failedFilters={row.original.unranked.failed_filters}
+                />
+              )}
+            </>
+          }
           flags={
             <>
               <EarningsTag earnings={row.original.earnings} meta={meta} />
