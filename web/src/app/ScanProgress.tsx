@@ -20,7 +20,7 @@ export function ScanProgress() {
       </span>
       <progress
         // Below this width the header has room for the words only.
-        className="h-1.5 w-24 shrink-0 accent-foreground max-[1500px]:sr-only"
+        className="h-1.5 w-24 shrink-0 accent-foreground max-[1600px]:sr-only"
         {...(counted ? { value: done, max: total } : {})}
       />
     </label>

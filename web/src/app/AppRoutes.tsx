@@ -5,6 +5,7 @@ import { AlertsPage } from "@/features/alerts/AlertsPage"
 import { BacktestPage } from "@/features/backtest/BacktestPage"
 import { ChancePage } from "@/features/chance/ChancePage"
 import { CheckPage } from "@/features/check/CheckPage"
+import { LearningPage } from "@/features/learning/LearningPage"
 import { PortfolioPage } from "@/features/portfolio/PortfolioPage"
 import { PositionPage } from "@/features/portfolio/PositionPage"
 import { ScannerPage } from "@/features/scanner/ScannerPage"
@@ -16,6 +17,7 @@ import {
   BACKTEST,
   CHANCE,
   CHECK,
+  LEARNING,
   PORTFOLIO,
   POSITION,
   SCANNER,
@@ -33,6 +35,7 @@ export function AppRoutes() {
         <Route path={ALERTS.path} element={<AlertsPage />} />
         <Route path={BACKTEST.path} element={<BacktestPage />} />
         <Route path={TRACK_RECORD.path} element={<TrackRecordPage />} />
+        <Route path={LEARNING.path} element={<LearningPage />} />
         <Route path={CHANCE.path} element={<ChancePage />} />
         <Route path={CHECK.path} element={<CheckPage />} />
         <Route

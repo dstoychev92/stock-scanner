@@ -59,7 +59,7 @@ export function MarketSummary({ market }: { market: Market }) {
         </PopoverContent>
       </Popover>
       <p
-        className="truncate text-muted-foreground max-[1500px]:hidden"
+        className="truncate text-muted-foreground max-[1700px]:hidden"
         title={market.text}
       >
         {market.text}

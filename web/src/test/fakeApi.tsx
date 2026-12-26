@@ -23,6 +23,7 @@ import { AppRoutes } from "@/app/AppRoutes"
 import { ALERT_LEVELS, NO_ALERTS, NO_LOG, NONE_UNSEEN } from "./fakeAlerts"
 import { BACKTEST } from "./fakeBacktest"
 import { CHANCE_META, CHANCE_MODEL } from "./fakeChance"
+import { NO_REVIEW } from "./fakeLearning"
 import { PLAN_TESTS, PLANS_META } from "./fakePlans"
 import { EMPTY_PORTFOLIO } from "./fakePortfolio"
 import { fakeOutlooks, NOTHING_SCORED } from "./fakeTrackRecord"
@@ -438,7 +439,7 @@ export function httpError(status: number, detail: string): Answer {
 /**
  * Replaces the network. Endpoints are named "GET /api/meta"; the given ones are added to
  * a working API with one stored scan and backtest, without scored outlooks and with an empty
- * portfolio, so without alerts. Returns the mocked `fetch`.
+ * portfolio, so without alerts, and before the first review. Returns the mocked `fetch`.
  */
 export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
   const all: Record<string, Endpoint> = {
@@ -455,6 +456,8 @@ export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
     "GET /api/alerts": ok(NO_ALERTS),
     "GET /api/alerts/count": ok(NONE_UNSEEN),
     "GET /api/alerts/log": ok(NO_LOG),
+    "GET /api/learning": ok(NO_REVIEW),
+    "GET /api/learning/count": ok({ waiting: 0 }),
     ...endpoints,
   }
   const fetchMock = vi.fn(async (request: Request) => {

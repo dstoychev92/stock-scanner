@@ -29,14 +29,14 @@ const STATED = "Stated chance against what happened"
 const BREAKOUTS = "Breakouts from a long low base"
 
 describe("the page", () => {
-  it("is in the navigation, after the track record", async () => {
+  it("is the last in the navigation", async () => {
     await open()
     expect(
       within(screen.getByRole("navigation"))
         .getAllByRole("link")
         .map((link) => link.textContent)
-        .slice(-2)
-    ).toEqual(["Track record", "Chance model"])
+        .at(-1)
+    ).toBe("Chance model")
   })
 
   it("says what the model is and that nothing is confirmed", async () => {
