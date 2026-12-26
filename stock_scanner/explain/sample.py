@@ -69,6 +69,11 @@ def without_markers(sample: Text) -> Text:
     return type(sample).model_validate_json(text)
 
 
+def without_marker(text: str) -> str:
+    """Return one text of a sample without its marker."""
+    return text.removeprefix(marked(""))
+
+
 def _default_rate(document: dict[str, Any]) -> dict[str, Any] | None:
     outlook = document["outlook"]
     horizon = outlook["default_horizon_sessions"]

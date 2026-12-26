@@ -508,8 +508,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   strategy, `pausing_change`, which `decide.py` enforces too) and when one is due (a review without a live case does
   not put off the next), `run.py` makes
   and stores one and asks for lessons, `decide.py` the only code that puts something into effect,
-  `in_effect.py`, `view.py` reads everything for the screens, `texts.py` names and the notes that
-  every display must show. Stocks logged only because the user holds them are never in it.
+  `in_effect.py`, `view.py` reads everything for the screens, `texts.py` names, the questions asked
+  before a decision and the notes that every display must show. Stocks logged only because the user holds them are never in it.
 - `settings_in_effect` in `learning/in_effect.py` is the only way to the approved weights: whatever
   rates something calls it once at its start and passes the result on. The settings from the files
   stay the untouched defaults. `strategies.weights_version` travels with them into every stored
@@ -523,7 +523,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   results to shapes (a sample explanation loses its marker in each text there and gets one
   notice instead), `convert_history.py` the same for the track record and the history log,
   `convert_check.py` for a check on demand, `convert_portfolio.py` for the portfolio, `convert_alerts.py` for the alerts, `convert_plans.py` for the plans
-  and their tests, `convert_chance.py` for the chance of gain, `convert_learning.py` for the reviews and what was learned,
+  and their tests, `convert_chance.py` for the chance of gain, `convert_learning.py` for the reviews and what was learned (a sample lesson loses its marker too),
   `convert_figures.py` the figures on forecasts that it shares with the track record, `routes.py` the endpoints (only the POST of a check
   starts one; the GET never does), `app.py` puts the app together
   and serves `web/dist`, `server.py` runs it.
@@ -535,9 +535,11 @@ In `web/src/`:
 - `api/`: `schema.d.ts` (generated), `types.ts` (short names for it),
   `client.ts` (the only code that calls the API), `queries.ts` (hooks).
 - `app/`: routes, navigation (`sections.ts`), header, footer. The header stays on one row from
-  1280 px on: the market sentence gives way first, then the scan time while a scan runs or below
-  1360 px, then during a run the date of the prices, last the name of the phase, which is cut off.
-  `AlertCount.tsx` is the number of alerts not marked as seen, as the server counts them.
+  1280 px on: the market sentence gives way first (below 1700 px), then the scan time (below 1450 px,
+  during a run below 1950 px), then during a run the date of the prices (below 1750 px), last the
+  name of the phase, which is cut off. Below 1600 px everything stands closer together.
+  `AlertCount.tsx` is the number of alerts not marked as seen, `LearningCount.tsx` that of the
+  proposals waiting for a decision, both as the server counts them.
   `AppShell.tsx` holds the forms of the portfolio, `RecordProvider.tsx`, for every page.
   `CheckBox.tsx` is its box for any ticker.
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
@@ -589,6 +591,18 @@ In `web/src/`:
   the form of it in the URL. `TrackRecordSections.tsx` puts the page together:
   `SideBySideTable.tsx` (a model beside the base rate) under `Forecasts.tsx`, with
   `CalibrationBar.tsx`; `AdjustmentTables.tsx`, `LoggedOutlooksTable.tsx`.
+- `features/learning/`: the Learning page, `/learning`. Sentences, questions, verdicts and marks come
+  from the API (`texts` of the answer). `LearningSections.tsx`, loaded when the page is first opened,
+  puts the page together and sends the decisions: `ReviewStatus.tsx` (what is in effect, "Review now"; a review that was started before a
+  reload is known from `review_running`), `WaitingProposals.tsx`, the only place with "Approve" and
+  "Reject", and only for what the API says waits (`is_waiting`), `NewestReview.tsx` with
+  `OutlookSummary.tsx`, `OtherProposals.tsx` (too few cases, samples, decided ones; never a button),
+  `WeightsInEffect.tsx`, `LessonsInUse.tsx`, `OwnRecord.tsx`. `EvidenceTable.tsx` shows the live and
+  the backtest figures of parts and of proposals (`proposalRows.tsx`). `ConfirmDialog.tsx` asks once
+  before an approval, before a change is taken back and before a lesson is removed; a rejection does
+  not ask. `DecisionNotice.tsx` says at the lower edge what a decision did or why it was refused.
+  The page shares `AdjustmentTables.tsx` and `SideBySideTable.tsx` with the track record. A decision
+  changes no stored rating; the meta data, whose shares follow the weights in effect, load again.
 - `features/portfolio/`: what the user bought and sold, as recorded here. Every amount, average and
   percentage comes from the API, and none ever goes into the URL, the page title or a message
   that stays. `PortfolioPage.tsx` (`/portfolio`) has `Totals.tsx`, `PortfolioNotices.tsx`,
@@ -644,5 +658,5 @@ In `web/src/`:
   rounding as `rounded` in `stock_scanner/numeric.py`; `formatRating` adds decimals to a rating that
   would otherwise read as if it were on the other side of the limit from where on a strategy fits; `useUrlView.ts` keeps the state of a page and the URL
   in step; small hooks.
-- `test/`: the fake API, and the stocks, the explanations, the backtest, the track record, the
-  chance of gain, the plans, the checks and the company profiles of the tests.
+- `test/`: the fake API, and the stocks, the explanations, the backtest, the track record, what was
+  learned, the chance of gain, the plans, the checks and the company profiles of the tests.

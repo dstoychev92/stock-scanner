@@ -3,7 +3,7 @@ export const PORTFOLIO = { path: "/portfolio", name: "Portfolio" }
 export const ALERTS = { path: "/alerts", name: "Alerts" }
 export const BACKTEST = { path: "/backtest", name: "Backtest" }
 export const TRACK_RECORD = { path: "/track-record", name: "Track record" }
-
+export const LEARNING = { path: "/learning", name: "Learning" }
 export const CHANCE = { path: "/chance", name: "Chance model" }
 
 /** The page about the check of one stock. It is reached from the search box in the header. */
@@ -32,5 +32,6 @@ export const SECTIONS = [
   ALERTS,
   BACKTEST,
   TRACK_RECORD,
+  LEARNING,
   CHANCE,
 ]

@@ -729,7 +729,7 @@ export interface paths {
         put?: never;
         /**
          * Review
-         * @description Review the results now. It takes some seconds and applies nothing.
+         * @description Review the results now. It takes about a minute and applies nothing.
          */
         post: operations["review"];
         delete?: never;
@@ -1195,7 +1195,8 @@ export interface components {
          * @description A lesson in use. `flag_text` says how its category did at the newest review.
          *
          *     `needs_review` is true if its pattern no longer holds. It is never removed by itself.
-         *     `flag_text` is null if there was no review since it was approved.
+         *     `flag_text` is null if there was no review since it was approved. `remove_question` says what
+         *     its removal does, to be asked before it.
          */
         ApprovedLessonOut: {
             /** Id */
@@ -1210,6 +1211,8 @@ export interface components {
             needs_review: boolean;
             /** Flag Text */
             flag_text: string | null;
+            /** Remove Question */
+            remove_question: string;
         };
         /**
          * BacktestDefinitionOut
@@ -2839,6 +2842,8 @@ export interface components {
         /**
          * LearningMissOut
          * @description A wrong outlook with a high probability. The reasons are in the words of the model.
+         *
+         *     `sentence` is the outlook in words.
          */
         LearningMissOut: {
             /**
@@ -2848,6 +2853,8 @@ export interface components {
             scan_date: string;
             /** Ticker */
             ticker: string;
+            /** Sentence */
+            sentence: string;
             direction: components["schemas"]["Direction"];
             /** Probability Percent */
             probability_percent: number;
@@ -2869,30 +2876,17 @@ export interface components {
          *     `part` is the id of a component of the strategy, or `quality` for company quality, which has
          *     figures but never a proposal: then `weight` and `backtest` are null.
          *
-         *     `live` has the figures of all cases together. The rule goes by `live_judged_difference`: the
-         *     mean, over the `live_dates` scan dates with cases on both sides, of the difference of each date,
-         *     in percentage points; null without such a date. `live_standard_error` is its uncertainty, null
-         *     with fewer than two dates, and `live_is_clear` whether it is large enough against that, null
-         *     with too few dates to say so.
-         *
          *     `new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`
          *     says all of it in sentences, `verdict_text` only the proposal or why there is none.
          */
         LearningPartOut: {
-            strategy: components["schemas"]["Strategy"];
-            /** Strategy Name */
-            strategy_name: string;
-            /** Part */
-            part: string;
-            /** Name */
-            name: string;
             /** Horizon */
             horizon: number;
-            /** Weight */
-            weight: number | null;
             live: components["schemas"]["LearningFiguresOut"];
             /** Live Dates */
             live_dates: number;
+            /** Enough Dates */
+            enough_dates: boolean;
             /** Live Judged Difference */
             live_judged_difference: number | null;
             /** Live Standard Error */
@@ -2900,6 +2894,15 @@ export interface components {
             /** Live Is Clear */
             live_is_clear: boolean | null;
             backtest: components["schemas"]["LearningBacktestOut"] | null;
+            strategy: components["schemas"]["Strategy"];
+            /** Strategy Name */
+            strategy_name: string;
+            /** Part */
+            part: string;
+            /** Name */
+            name: string;
+            /** Weight */
+            weight: number | null;
             verdict: components["schemas"]["PartVerdict"];
             /** Verdict Name */
             verdict_name: string;
@@ -2921,6 +2924,9 @@ export interface components {
          * LearningResponse
          * @description Everything about learning from results.
          *
+         *     `review_running` is true while this server makes a review that was asked for.
+         *     `weights_text` and `lessons_text` say which versions are in effect. `nothing_waiting_text` and
+         *     `no_changes_text` are null if a proposal waits, or if a weight was ever changed.
          *     `review` is null before the first review, and `no_review_text` then says how one comes about.
          *     `next_review` is null as long as no review had a live case: only those put off the next.
          *     The proposals are those of the newest review, and earlier ones that still wait. `notes` must be
@@ -2929,27 +2935,40 @@ export interface components {
         LearningResponse: {
             /** Title */
             title: string;
+            texts: components["schemas"]["LearningTexts"];
             review: components["schemas"]["LearningReviewOut"] | null;
             /** No Review Text */
             no_review_text: string | null;
+            /** Review Running */
+            review_running: boolean;
+            /** Review Running Text */
+            review_running_text: string;
             /** Weight Proposals */
             weight_proposals: components["schemas"]["WeightProposalOut"][];
             /** Lesson Proposals */
             lesson_proposals: components["schemas"]["LessonProposalOut"][];
             /** Waiting */
             waiting: number;
+            /** Nothing Waiting Text */
+            nothing_waiting_text: string | null;
             /** Weights */
             weights: components["schemas"]["WeightInEffectOut"][];
             /** Weights Version */
             weights_version: number;
+            /** Weights Text */
+            weights_text: string;
             /** Weights Versions */
             weights_versions: components["schemas"]["WeightsVersionOut"][];
+            /** No Changes Text */
+            no_changes_text: string | null;
             /** Lessons */
             lessons: components["schemas"]["ApprovedLessonOut"][];
             /** No Lessons Text */
             no_lessons_text: string | null;
             /** Lessons Version */
             lessons_version: number;
+            /** Lessons Text */
+            lessons_text: string;
             /** Lessons Versions */
             lessons_versions: components["schemas"]["LessonsVersionOut"][];
             own_record: components["schemas"]["OwnRecordOut"];
@@ -2967,6 +2986,8 @@ export interface components {
         /**
          * LearningReviewOut
          * @description A review. Its text says which cases it is about; `lessons_text` where lessons come from.
+         *
+         *     `few_adjustments` is the mark of the figures in `adjustment` with too few cases.
          *
          *     `first_day` is the scan date of the oldest logged stock with a known outcome; null if there is
          *     none.
@@ -3000,6 +3021,7 @@ export interface components {
             /** Parts */
             parts: components["schemas"]["LearningPartOut"][];
             adjustment: components["schemas"]["AdjustmentRecordOut"];
+            few_adjustments: components["schemas"]["DescribedName"];
             summary: components["schemas"]["LearningSummaryOut"];
             /** Lessons Text */
             lessons_text: string;
@@ -3009,6 +3031,7 @@ export interface components {
          * @description What followed on one side of a part, on or off.
          *
          *     The mean return is in percent, the share of gains a fraction; both are null without a case.
+         *     `enough_cases` is false with fewer cases than a proposal needs.
          */
         LearningSideOut: {
             /** Cases */
@@ -3017,6 +3040,8 @@ export interface components {
             mean_return_percent: number | null;
             /** Gain Share */
             gain_share: number | null;
+            /** Enough Cases */
+            enough_cases: boolean;
         };
         /**
          * LearningSummaryOut
@@ -3035,6 +3060,28 @@ export interface components {
             categories: components["schemas"]["LearningCategoryOut"][];
             /** Largest Misses */
             largest_misses: components["schemas"]["LearningMissOut"][];
+        };
+        /**
+         * LearningTexts
+         * @description The names and explanations of the sections, of a column and of the marks.
+         */
+        LearningTexts: {
+            status: components["schemas"]["DescribedName"];
+            waiting: components["schemas"]["DescribedName"];
+            review: components["schemas"]["DescribedName"];
+            adjustment: components["schemas"]["DescribedName"];
+            outlooks: components["schemas"]["DescribedName"];
+            misses: components["schemas"]["DescribedName"];
+            other_proposals: components["schemas"]["DescribedName"];
+            weights: components["schemas"]["DescribedName"];
+            lessons: components["schemas"]["DescribedName"];
+            own_record: components["schemas"]["DescribedName"];
+            judged_difference: components["schemas"]["DescribedName"];
+            too_few_cases: components["schemas"]["DescribedName"];
+            too_few_dates: components["schemas"]["DescribedName"];
+            changed_weight: components["schemas"]["DescribedName"];
+            look_again: components["schemas"]["DescribedName"];
+            sample: components["schemas"]["DescribedName"];
         };
         /**
          * LearningYearOut
@@ -3083,6 +3130,9 @@ export interface components {
         /**
          * LessonProposalOut
          * @description A proposed lesson. A sample was written by code and can never be approved.
+         *
+         *     The texts of a sample do not say that it is one: `lessons_text` of the review does, once.
+         *     `approve_question` says what an approval does, to be asked before it.
          */
         LessonProposalOut: {
             /** Id */
@@ -3107,6 +3157,8 @@ export interface components {
             /** Is Sample */
             is_sample: boolean;
             content: components["schemas"]["LessonOut"];
+            /** Approve Question */
+            approve_question: string;
         };
         /**
          * LessonsVersionOut
@@ -3600,6 +3652,8 @@ export interface components {
         OwnRecordBandOut: {
             /** Horizon Sessions */
             horizon_sessions: number;
+            /** Name */
+            name: string;
             /** Lower */
             lower: number;
             /** Upper */
@@ -3608,6 +3662,8 @@ export interface components {
             cases: number;
             /** Came True */
             came_true: number;
+            /** Enough Cases */
+            enough_cases: boolean;
         };
         /**
          * OwnRecordOut
@@ -5185,12 +5241,31 @@ export interface components {
             weight: number;
             /** Default */
             default: number;
+            /** Is Changed */
+            is_changed: boolean;
         };
         /**
          * WeightProposalOut
-         * @description A proposed change of a weight. `cases` is the number of live cases on the smaller side.
+         * @description A proposed change of a weight, with the figures of the review that made it.
+         *
+         *     `cases` is the number of live cases on the smaller side. `change_text` says the change in words
+         *     and `approve_question` what an approval does, to be asked before it.
          */
         WeightProposalOut: {
+            /** Horizon */
+            horizon: number;
+            live: components["schemas"]["LearningFiguresOut"];
+            /** Live Dates */
+            live_dates: number;
+            /** Enough Dates */
+            enough_dates: boolean;
+            /** Live Judged Difference */
+            live_judged_difference: number | null;
+            /** Live Standard Error */
+            live_standard_error: number | null;
+            /** Live Is Clear */
+            live_is_clear: boolean | null;
+            backtest: components["schemas"]["LearningBacktestOut"] | null;
             /** Id */
             id: number;
             /** Review Id */
@@ -5221,10 +5296,16 @@ export interface components {
             old_weight: number;
             /** New Weight */
             new_weight: number;
+            /** Change Text */
+            change_text: string;
+            /** Approve Question */
+            approve_question: string;
         };
         /**
          * WeightsVersionOut
          * @description A version of the weights. Its number is the id for taking the change back.
+         *
+         *     `undo_question` says what that does, to be asked before it; null if it cannot be taken back.
          */
         WeightsVersionOut: {
             /** Version */
@@ -5241,6 +5322,8 @@ export interface components {
             action: components["schemas"]["WeightAction"];
             /** Can Be Undone */
             can_be_undone: boolean;
+            /** Undo Question */
+            undo_question: string | null;
         };
         /**
          * WrittenCheckOut

@@ -7,7 +7,11 @@ import {
   formatCorrelation,
   formatCount,
   formatDetail,
+  formatDifference,
   formatFigure,
+  formatMeanReturn,
+  formatPartWeight,
+  formatUncertainty,
   formatLocalTime,
   formatPoints,
   formatPrice,
@@ -47,6 +51,24 @@ describe("a rating beside the limit from where on a strategy fits", () => {
 })
 
 describe("format", () => {
+  it("writes differences in points so that their sign is never lost", () => {
+    expect(formatDifference(-2.394)).toBe("-2.39")
+    expect(formatDifference(0.319)).toBe("+0.32")
+    expect(formatDifference(-0.004)).toBe("-0.004")
+    expect(formatDifference(0)).toBe("0.00")
+    expect(formatDifference(null)).toBe("–")
+    expect(formatUncertainty(1.171)).toBe("±1.17")
+    expect(formatUncertainty(0.002)).toBe("±0.002")
+  })
+
+  it("writes weights of parts and mean returns", () => {
+    expect(formatPartWeight(2)).toBe("2")
+    expect(formatPartWeight(0.75)).toBe("0.75")
+    expect(formatPartWeight(null)).toBe("–")
+    expect(formatMeanReturn(-3.1)).toBe("-3.10%")
+    expect(formatMeanReturn(null)).toBe("–")
+  })
+
   it("writes Brier scores with three decimals", () => {
     expect(formatBrierScore(0.2425)).toBe("0.243")
     expect(formatBrierScore(0)).toBe("0.000")

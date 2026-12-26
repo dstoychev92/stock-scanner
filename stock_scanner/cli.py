@@ -2629,6 +2629,7 @@ def _learn_show(settings: Settings, options: argparse.Namespace) -> int:
     view = learning_view(settings, utc_now())
     if view.review is None:
         print(learning_texts.NO_REVIEW_TEXT)
+        print(f"{view.next_review_text} 'learn review' makes one now.")
         return 0
     review, rules = view.review, settings.learning
     print(f"Review {review.id}. {learning_texts.period_text(review)}")
@@ -2711,7 +2712,7 @@ def _print_outlook_categories(summary: LearningSummary) -> None:
 def _learn_status(settings: Settings, options: argparse.Namespace) -> int:
     view = learning_view(settings, utc_now())
     print(f"Weights: version {view.weights_version}")
-    changed = [own for own in view.weights if own.weight != own.default]
+    changed = [own for own in view.weights if own.is_changed]
     for own in changed:
         name = learning_texts.part_title(own.strategy, own.part)
         print(f"  {name}: {own.weight:g} instead of {own.default:g}")

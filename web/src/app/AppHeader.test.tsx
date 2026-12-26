@@ -64,6 +64,7 @@ it("shows the market conditions, the dates and the footer note", async () => {
     "Alerts",
     "Backtest",
     "Track record",
+    "Learning",
     "Chance model",
   ])
   expect(runButton()).toBeEnabled()

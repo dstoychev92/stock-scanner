@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from stock_scanner.config import LearningSettings, Settings
 from stock_scanner.explain.guidance import NO_LESSONS_TEXT, OwnRecord
-from stock_scanner.explain.texts import usd
+from stock_scanner.explain.texts import SAMPLE_FLAG, usd
 from stock_scanner.learning.lessons import (
     ApprovedLesson,
     LessonAction,
@@ -21,7 +21,7 @@ from stock_scanner.learning.parts import (
 )
 from stock_scanner.learning.proposals import DecisionKind, StoredProposal
 from stock_scanner.learning.review import QUALITY_PART, PartReview, Review, next_review
-from stock_scanner.learning.summary import CATEGORY_NAMES
+from stock_scanner.learning.summary import CATEGORY_NAMES, Miss
 from stock_scanner.learning.weights import (
     PartVerdict,
     WeightAction,
@@ -31,6 +31,7 @@ from stock_scanner.learning.weights import (
 from stock_scanner.numeric import rounded
 from stock_scanner.strategies import STRATEGIES, Strategy
 from stock_scanner.texts import QUALITY_NAME
+from stock_scanner.track_record.texts import outlook_sentence
 
 LEARNING_TITLE = "Learning from results"
 WEIGHTS_TITLE = "Parts of the strategy ratings"
@@ -38,10 +39,61 @@ LESSONS_TITLE = "Lessons for the AI model"
 OUTLOOKS_TITLE = "Scored outlooks of AI models"
 RECORD_TITLE = "What the AI model is told about its record"
 
-NO_REVIEW_TEXT = (
-    "There is no review yet. Run 'learn review', or wait: a scan run makes the first one when the "
-    "outcome of a logged stock is known."
+# The sections of the page: name and explanation.
+STATUS_SECTION = (
+    LEARNING_TITLE,
+    "What happened after past ratings and outlooks, and what that suggests to change. The "
+    "application proposes, you decide.",
 )
+WAITING_SECTION = (
+    "Waiting for your decision",
+    "Proposals that rest on enough cases. Nothing changes until you approve one.",
+)
+REVIEW_SECTION = (
+    "Newest review",
+    "What followed where a part of a strategy was on and where it was off, for the logged stocks "
+    "(live) and on past prices (backtest).",
+)
+OUTLOOKS_SECTION = (
+    OUTLOOKS_TITLE,
+    "How often the outlooks came true, by what they were about.",
+)
+MISSES_SECTION = (
+    "Largest misses",
+    "The wrong outlooks with the highest probabilities. The reasons are in the words of the model.",
+)
+OTHER_PROPOSALS_SECTION = (
+    "Other proposals",
+    "Those that cannot be approved, with the reason, and those of the newest review that are "
+    "decided.",
+)
+WEIGHTS_SECTION = (
+    WEIGHTS_TITLE,
+    "How much each part counts in the rating of its strategy, relative to the other parts.",
+)
+LESSONS_SECTION = (
+    "Lessons in use",
+    "What the AI model is told with every explanation and check, because you approved it.",
+)
+RECORD_SECTION = (
+    RECORD_TITLE,
+    "Its own scored outlooks by stated probability, so that it can correct itself.",
+)
+JUDGED_DIFFERENCE = (
+    "Judged difference",
+    "The live difference in percentage points that the rule goes by: the average over the scan "
+    "dates with cases on both sides, with its uncertainty.",
+)
+FEW_DATES_MARK = "too few dates"
+CHANGED_WEIGHT_MARK = ("changed", "This weight differs from the one of the settings file.")
+SAMPLE_MARK = (SAMPLE_FLAG.id, "Written by code, not by an AI model. It can never be approved.")
+LOOK_AGAIN_MARK = ("LOOK AGAIN", "The pattern behind this lesson no longer holds.")
+
+NO_REVIEW_TEXT = "There is no review yet, so nothing is proposed."
+NOTHING_WAITING_TEXT = "No proposal waits for your decision."
+NO_CHANGES_TEXT = "No weight was ever changed."
+REVIEW_IN_PROGRESS_TEXT = "A review is being made. It takes about a minute."
+REVIEW_GOING_ON_TEXT = "A review is being made already. Its result appears when it is done."
 NO_OUTCOME_TEXT = "No outcome of a logged stock is known yet, so there is no live case at all."
 NO_LESSON_IN_USE_TEXT = NO_LESSONS_TEXT
 SAMPLE_RECORD_TEXT = (
@@ -296,6 +348,45 @@ def weight_proposal_text(proposal: WeightProposal, settings: LearningSettings) -
     )
 
 
+def weight_question(proposal: WeightProposal) -> str:
+    """Return what the approval of a weight does, to be asked before it."""
+    change = change_text(proposal.old_weight, proposal.new_weight)
+    return (
+        f"{part_title(proposal.strategy, proposal.part)}: {change}. {_new_ratings_text(proposal)} "
+        "You can take the change back later."
+    )
+
+
+def undo_question(version: WeightsVersion) -> str:
+    """Return what taking back a change does, to be asked before it."""
+    return (
+        f"{part_title(version.strategy, version.part)}: the change of its weight from "
+        f"{version.old_weight:g} to {version.new_weight:g} is taken back. "
+        f"{_new_ratings_text(version)}"
+    )
+
+
+def _new_ratings_text(change: WeightProposal | WeightsVersion) -> str:
+    name = STRATEGIES[change.strategy].name.lower()
+    return (
+        f"This changes the {name} ratings from the next scan run on. The ratings of the stored "
+        "scan stay as they are, but a check of a single stock uses the changed weight at once."
+    )
+
+
+def weights_in_effect_text(version: int, changed: int) -> str:
+    """Return which weights are in effect.
+
+    Args:
+        version: Their version, 0 before the first approval.
+        changed: How many of them differ from the settings file.
+    """
+    if not changed:
+        return f"Version {version}, as in the settings file."
+    differ = "1 weight differs" if changed == 1 else f"{changed} weights differ"
+    return f"Version {version}: {differ} from the settings file."
+
+
 def weights_version_text(version: WeightsVersion) -> str:
     """Return what a version of the weights changed."""
     name = part_title(version.strategy, version.part)
@@ -339,6 +430,28 @@ def not_approvable_text(lesson: LessonProposal, settings: LearningSettings) -> s
             f"{settings.min_cases} are needed."
         )
     return None
+
+
+def lesson_question() -> str:
+    """Return what the approval of a lesson does, to be asked before it."""
+    return (
+        "The AI model is given this lesson with every explanation and check that it writes from "
+        "now on. You can remove the lesson later."
+    )
+
+
+def remove_question() -> str:
+    """Return what the removal of a lesson does, to be asked before it."""
+    return (
+        "The AI model is no longer given this lesson. Texts that are written already stay as they "
+        "are."
+    )
+
+
+def lessons_in_effect_text(version: int, count: int) -> str:
+    """Return which lessons are in effect."""
+    used = {0: "no lesson", 1: "1 lesson"}.get(count, f"{count} lessons")
+    return f"Version {version}, {used} in use."
 
 
 def flag_text(flag: LessonFlag) -> str:
@@ -578,6 +691,21 @@ def record_text(record: OwnRecord) -> str:
         f"{record.came_true} of {record.cases} outlooks came true, as far as was known on "
         f"{record.until}."
     )
+
+
+def too_few_cases_text(settings: LearningSettings) -> str:
+    """Return the meaning of the mark of figures from too few cases."""
+    return f"Fewer than {settings.min_cases} cases: too few to judge by or to propose anything."
+
+
+def too_few_dates_text(settings: LearningSettings) -> str:
+    """Return the meaning of the mark of a difference over too few scan dates."""
+    return f"Fewer than {settings.min_dates} scan dates: too few to propose anything."
+
+
+def miss_text(miss: Miss) -> str:
+    """Return a wrong outlook as a sentence."""
+    return outlook_sentence(miss.probability_percent, miss.horizon_sessions, miss.direction)
 
 
 def day_text(day: date | None) -> str:

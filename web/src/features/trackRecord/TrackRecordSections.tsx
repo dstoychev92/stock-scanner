@@ -151,7 +151,11 @@ export function TrackRecordSections({ record }: { record: TrackRecord }) {
         }
       >
         <FiguresOrReason missing={record.adjustment.missing}>
-          <AdjustmentTables record={record} />
+          <AdjustmentTables
+            name={texts.adjustment.name}
+            adjustment={record.adjustment}
+            tooFewCases={texts.too_few_cases}
+          />
         </FiguresOrReason>
       </PageSection>
 

@@ -19,14 +19,16 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26) |
 | 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | Done on 2026-12-26 (pull request 27) |
 | 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | Done on 2026-12-26 (pull requests 28 to 30) |
-| 10 | Learning from results: calibration feedback, monthly weight and lesson proposals with the user's approval | In progress (started 2026-12-26): the engine is done (pull request 35), the screens are next |
+| 10 | Learning from results: calibration feedback, monthly weight and lesson proposals with the user's approval | Done on 2026-12-26 (pull requests 35 and 36); waiting for the user's approval |
 | 11 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: stage 10 in two pull requests: the engine (monthly review, weight
-proposals, lessons, calibration feedback, approvals, API, commands), then the
-screens. The alerts stage was approved by the user on 2026-12-26. The three
-open points of stage 8c are still unanswered. Ideas of the user for later are
-under "Ideas for later".
+Next step: wait for the user's approval of stage 10, then stage 11 (trained and
+untrained tracks with the Compare view). Stage 10 left open points for the user
+(under "Stage 10", "The engine"): the uncertainty of a live difference with
+daily scans, and the market sentence in the header, which now needs 1700 px.
+The first review is made by the first scan run after 2026-12-29, when the first
+outcomes are known. The three open points of stage 8c are still unanswered.
+Ideas of the user for later are under "Ideas for later".
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -1550,6 +1552,43 @@ Open points for the user:
   different weights; a note says so.
 - Live returns run from the close of the scan date, those of the backtest from
   the next open.
+
+### The screens (done on 2026-12-26, pull request 36)
+
+Built by a subagent, reviewed by the lead: the page "Learning" (`/learning`,
+between Track record and Chance model) in `web/src/features/learning/`, with
+the number of proposals waiting for a decision beside its navigation entry.
+Sections: what is in effect and "Review now"; proposals waiting for a
+decision (the only place with "Approve" and "Reject", and only where the API
+says a proposal waits); the newest review with the figures and the verdict of
+every part; the news adjustment; the scored outlooks by category; proposals
+that cannot be approved, with the reason and no button; the weights with their
+changes and "Take back"; the lessons in use with "Remove"; what the model is
+told about its record; the notes. An approval, an undo and a removal ask once;
+a rejection does not. The API gained the texts of the page, the questions, the
+evidence of a proposal, marks for few cases and few dates, and
+`review_running`; a second review while one runs is refused (409).
+
+The header with seven entries: the market sentence now shows from 1700 px on
+(1500 before), the scan time from 1450 px (1360), during a scan from 1950 px
+(1800), the date of the prices during a scan from 1750 px (1600). At 1600 px
+the market number shows without its sentence.
+
+Verified: 1,847 Python tests, ruff, web type check, lint, 404 tests, build
+without warnings. The stage's check has a test for a weight proposal, a lesson
+and a sample lesson: none has a button. The lead looked at the page with trial
+data from the subagent's worktree at 1600 and 1280 px, light and dark,
+approved a trial lesson (question, sentence afterwards, count gone, console
+clean), and at the empty state in the real app.
+
+Not seen in a browser, only in tests: a refused decision, removing a lesson,
+the flag of a lesson, a filled table of the model's record, a review started
+from the page on real data (it would count as a manual review).
+
+Notes: a decision changes no stored rating; ratings change with the next scan
+run, but a check on demand uses an approved weight at once, so its rating can
+differ from the list until then (the questions say so). A review works with
+the weights read at its start.
 
 ## Known issues and notes for later stages
 
