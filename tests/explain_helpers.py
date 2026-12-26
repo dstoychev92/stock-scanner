@@ -30,7 +30,12 @@ GOOD_ANSWER: dict[str, Any] = {
         "summary": "One order was won.",
         "claims": [{"text": "An order was won.", "news_ids": ["N1"]}],
     },
-    "news_adjustment": {"points": -10, "reason": "The order is small.", "news_id": "N1"},
+    "news_adjustment": {
+        "points": -10,
+        "reason": "The order is small.",
+        "news_id": "N1",
+        "news_kind": "product_or_contract",
+    },
 }
 
 

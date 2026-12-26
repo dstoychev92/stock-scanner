@@ -4,6 +4,7 @@ from stock_scanner.backtest.subjects import SubjectKind
 from stock_scanner.config import Settings
 from stock_scanner.explain.explanation import Explanation, Outlook
 from stock_scanner.explain.report import ExplainReport, StopReason
+from stock_scanner.explain.schema import NewsKind
 from stock_scanner.numeric import rounded
 from stock_scanner.rating import AdjustedRating
 from stock_scanner.texts import FlagDescription
@@ -19,6 +20,19 @@ COMPANY_QUALITY_TITLE = "Company quality"
 EXPECTATION_TITLE = "What to expect"
 ADJUSTMENT_NAME = "News adjustment"
 NO_ADJUSTMENT_TEXT = "The news does not change the ratings."
+NEWS_KIND_NAMES = {
+    NewsKind.EARNINGS_REPORT: "Earnings report",
+    NewsKind.GUIDANCE: "Company guidance",
+    NewsKind.ANALYST_RATING: "Analyst rating",
+    NewsKind.FINANCING: "Offering or financing",
+    NewsKind.MERGER: "Merger or acquisition",
+    NewsKind.PRODUCT: "Product or contract",
+    NewsKind.LEGAL: "Legal or regulatory",
+    NewsKind.MANAGEMENT: "Management change",
+    NewsKind.ECONOMY: "Sector or economy",
+    NewsKind.OTHER: "Other news",
+    NewsKind.NONE: "No news adjustment",
+}
 EXPLANATION_FLAG = FlagDescription(
     "AI",
     "Explained by the AI model",

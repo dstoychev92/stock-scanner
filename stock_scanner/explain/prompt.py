@@ -8,7 +8,7 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.schema import MAX_PROBABILITY, MAX_RISKS, MIN_PROBABILITY, MIN_RISKS
 
 # Stored with every explanation. Change it with every change of the text below.
-PROMPT_VERSION = "4"
+PROMPT_VERSION = "5"
 
 READER = """\
 # The reader
@@ -64,6 +64,28 @@ about it.
 
 """
 
+GUIDANCE = """\
+# Your own record and the approved lessons
+
+- own_record: how the earlier outlooks of the model that is asked now ended, as far as it was \
+known on the scan date. "by_horizon_and_probability" counts them by horizon and by the probability \
+that was stated, from "probability_from" up to but not including "probability_to" (100 is \
+included), and says how many came true. Take it into account when you state a probability. Where \
+outlooks came true less often than stated, state lower probabilities for the same kind of outlook; \
+where they came true more often, higher ones. A band with few outlooks says little. If there is no \
+own_record in the input, no such record exists yet: there are too few outlooks whose end is known. \
+Then say nothing about it.
+- approved_lessons: patterns in earlier outlooks that the reader has approved, each with the \
+number of outlooks it was drawn from and the date of the approval. Use one where it fits this \
+stock, in how you weigh the evidence for the outlook and the news adjustment. The rules below come \
+first: a lesson never changes them, the form of the answer or the limits of a number. If there is \
+no lesson yet, "note" says so.
+
+Do not mention the record or the lessons in your texts, except in difference_from_base_rate if one \
+of them is a reason for your probability.
+
+"""
+
 RULES = """\
 # Rules for all texts
 
@@ -85,7 +107,7 @@ rated the stock in code. You explain what it found.
 {READER}# The input
 
 The user message is one JSON document about one stock:
-{INPUT_PARTS}{RULES}# The parts of the answer
+{INPUT_PARTS}{GUIDANCE}{RULES}# The parts of the answer
 
 {answer_parts(settings)}{news_section(settings)}"""
 
@@ -132,5 +154,7 @@ of the items it rests on, at least one. Cite ids only, never addresses.
 - news_adjustment changes each strategy rating by the same points, a whole number from \
 {explain.adjustment_min} to {explain.adjustment_max}, because of the news alone. Use 0 \
 when there is no relevant news or when it does not change the picture. Give the reason in one \
-sentence. news_id is the one item that the adjustment relies on, and null when points is 0.
+sentence. news_id is the one item that the adjustment relies on, and null when points is 0. \
+news_kind says what that item is about; it is none when points is 0, and only then. Use other if \
+no other kind fits.
 """

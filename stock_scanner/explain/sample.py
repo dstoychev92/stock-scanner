@@ -16,6 +16,7 @@ from stock_scanner.explain.schema import (
     Direction,
     NewsAdjustmentAnswer,
     NewsAnswer,
+    NewsKind,
     OutlookAnswer,
 )
 from stock_scanner.explain.texts import marked
@@ -54,6 +55,7 @@ def _explanation(document: dict[str, Any]) -> Answer:
             points=0,
             reason=marked("The news was not read, so it changes nothing."),
             news_id=None,
+            news_kind=NewsKind.NONE,
         ),
     )
 

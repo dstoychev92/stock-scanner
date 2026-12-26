@@ -242,6 +242,7 @@ def test_no_place_for_holdings(small_scan: SmallScan, settings: Settings) -> Non
         "news",
         "news_adjustment_limits",
         "history",
+        "approved_lessons",
     }
     words = ("shares", "position", "holding", "portfolio", "amount", "quantity", "owned", "budget")
     assert not [key for key in keys_of(document) if any(word in key.lower() for word in words)]

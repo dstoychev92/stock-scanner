@@ -10,6 +10,7 @@ from stock_scanner.config import Settings
 from stock_scanner.explain.ask import ask_model
 from stock_scanner.explain.checks import checked_explanation
 from stock_scanner.explain.cost import reaches_limit, usage_cost
+from stock_scanner.explain.guidance import NO_GUIDANCE, Guidance
 from stock_scanner.explain.inputs import StockInput, build_input
 from stock_scanner.explain.prompt import PROMPT_VERSION, system_prompt
 from stock_scanner.explain.provider import (
@@ -48,6 +49,7 @@ def explain_stocks(
     *,
     history: HistoryStore | None = None,
     held: Mapping[str, date] | None = None,
+    guidance: Guidance = NO_GUIDANCE,
     now: Clock = utc_now,
     on_progress: ProgressCallback | None = None,
 ) -> ExplainReport:
@@ -68,6 +70,7 @@ def explain_stocks(
         settings: Application settings.
         history: Holds the earlier entries about the stocks; None to give the model none.
         held: Since when the user holds stocks, by ticker. The model is told that date, no more.
+        guidance: The approved lessons and the record of the model, as of the scan date.
         now: Returns the current time.
         on_progress: Called after every ticker with the finished and total tickers.
     """
@@ -96,7 +99,7 @@ def explain_stocks(
                 )
             )
             stock = build_input(
-                scan, rows[ticker], backtest, news, settings, earlier, since.get(ticker)
+                scan, rows[ticker], backtest, news, settings, earlier, since.get(ticker), guidance
             )
             if store.reusable(writer.key(stock)) is not None:
                 reused.append(ticker)

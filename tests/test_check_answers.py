@@ -14,7 +14,7 @@ from stock_scanner.check.run import check_stock
 from stock_scanner.check.schema import check_schema
 from stock_scanner.config import Settings
 from stock_scanner.explain.inputs import StockInput
-from stock_scanner.explain.prompt import INPUT_PARTS, RULES, system_prompt
+from stock_scanner.explain.prompt import GUIDANCE, INPUT_PARTS, RULES, system_prompt
 from stock_scanner.explain.provider import InvalidAnswerError
 from stock_scanner.explain.sample import SampleModel
 from stock_scanner.explain.schema import answer_schema
@@ -23,7 +23,7 @@ from stock_scanner.explain.texts import SAMPLE_MARKER
 from tests.check_helpers import FRIDAY_EVENING, GOOD_CHECK, STORY, THURSDAY, CheckWorld
 from tests.test_anthropic_model import adapter, message
 
-PINNED_PROMPT = ("3", "0f3c9386a81f4a15ef4e328de9bd0e84ce1c0b5916a09a440916e24ee5b4f80c")
+PINNED_PROMPT = ("4", "41e4da1449f904b7f61bab7df7a64a12b1c4371c25041a03a363aa97a0a63343")
 
 
 @pytest.fixture
@@ -50,7 +50,7 @@ def test_a_good_answer(document: CheckInput, settings: Settings) -> None:
 
 
 NO_NEWS = {"relevant": False, "summary": "Nothing.", "claims": []}
-NO_ADJUSTMENT = {"points": 0, "reason": "Nothing.", "news_id": None}
+NO_ADJUSTMENT = {"points": 0, "reason": "Nothing.", "news_id": None, "news_kind": "none"}
 
 
 def test_an_answer_without_relevant_news(document: CheckInput, settings: Settings) -> None:
@@ -131,7 +131,7 @@ def test_the_instructions(settings: Settings) -> None:
     ):
         assert rule in text
     # Both sets of instructions share these.
-    for section in (INPUT_PARTS, RULES):
+    for section in (INPUT_PARTS, GUIDANCE, RULES):
         assert section.strip() in check_prompt(settings)
         assert section.strip() in system_prompt(settings)
 

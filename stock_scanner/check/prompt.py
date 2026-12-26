@@ -7,6 +7,7 @@ change there changes this text too, and so its version.
 from stock_scanner.check.schema import MAX_TOPICS, MAX_WATCH_ITEMS, MIN_WATCH_ITEMS
 from stock_scanner.config import Settings
 from stock_scanner.explain.prompt import (
+    GUIDANCE,
     INPUT_PARTS,
     READER,
     RULES,
@@ -15,7 +16,7 @@ from stock_scanner.explain.prompt import (
 )
 
 # Stored with every check. Change it with every change of the text below, or of a shared section.
-CHECK_PROMPT_VERSION = "3"
+CHECK_PROMPT_VERSION = "4"
 
 
 def check_prompt(settings: Settings) -> str:
@@ -50,7 +51,7 @@ stock, the benchmark (an index fund that stands for the market) and the differen
 "volume_ratio" compares the volume of the session with the average of the sessions before: 2 \
 means twice as much as usual. Where a figure is null, "missing" or "volume_missing" says why.
 
-{RULES}# How the price reacted
+{GUIDANCE}{RULES}# How the price reacted
 
 A price can move for many reasons, and the figures show only that a move and the news came \
 together. This is why the wording matters:

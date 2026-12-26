@@ -11,7 +11,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict
 
 from stock_scanner.explain.base_rate import BaseRate
-from stock_scanner.explain.schema import Direction
+from stock_scanner.explain.schema import Direction, NewsKind
 from stock_scanner.rating import AdjustedRating
 
 
@@ -55,11 +55,15 @@ class News(Record):
 
 
 class NewsAdjustment(Record):
-    """The points that the news adds to every rating; `source` is None for 0 points."""
+    """The points that the news adds to every rating; `source` is None for 0 points.
+
+    `news_kind` is None if it is not known: in what was written before it was asked for.
+    """
 
     points: int
     reason: str
     source: NewsSource | None
+    news_kind: NewsKind | None = None
 
 
 class Outlook(Record):

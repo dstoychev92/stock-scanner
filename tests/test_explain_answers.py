@@ -10,6 +10,7 @@ from stock_scanner.backtest.subjects import Subject, SubjectKind
 from stock_scanner.config import Settings
 from stock_scanner.explain.checks import checked_explanation
 from stock_scanner.explain.cost import usage_cost
+from stock_scanner.explain.explanation import NewsAdjustment
 from stock_scanner.explain.inputs import StockInput, build_input
 from stock_scanner.explain.prompt import PROMPT_VERSION, system_prompt
 from stock_scanner.explain.provider import (
@@ -20,8 +21,9 @@ from stock_scanner.explain.provider import (
 )
 from stock_scanner.explain.report import ExplainReport, StopReason
 from stock_scanner.explain.sample import SampleModel
-from stock_scanner.explain.schema import Direction, answer_schema
+from stock_scanner.explain.schema import Direction, NewsKind, answer_schema
 from stock_scanner.explain.texts import (
+    NEWS_KIND_NAMES,
     SAMPLE_MARKER,
     adjustment_text,
     base_rate_text,
@@ -36,7 +38,7 @@ from tests.helpers import tune
 SmallScan = tuple[ScanResult, BacktestResult]
 
 # The version of the instructions, and the SHA-256 of their text with the default settings.
-PINNED_PROMPT = ("4", "a20ab15047cccc6330f3812f44fc9054a96a790e176aedbfbe1028a2964697b8")
+PINNED_PROMPT = ("5", "72bca6db2053a2b13fec4fcf5181d308e24cdb3049dc230d140a891f32af5d6d")
 
 
 @pytest.fixture
@@ -51,6 +53,7 @@ def test_a_good_answer(stock: StockInput, settings: Settings) -> None:
     assert (source.id, source.headline, source.link) == ("N1", "Headline 7", "https://news/7")
     assert source.date.isoformat() == "2026-12-22"
     assert explanation.news_adjustment.source == source
+    assert explanation.news_adjustment.news_kind is NewsKind.PRODUCT
     rating = explanation.ratings["medium_term"]
     assert (rating.base, rating.adjustment, rating.final) == pytest.approx((190 / 3, -10, 160 / 3))
     assert explanation.outlook.base_rate == stock.base_rates[20]
@@ -93,6 +96,8 @@ def test_a_good_answer(stock: StockInput, settings: Settings) -> None:
         ("news_adjustment.points", 0, "a news item for a news adjustment of 0"),
         ("news_adjustment.news_id", None, "points without a news item"),
         ("news_adjustment.news_id", "https://news/7", "which is not in the input"),
+        ("news_adjustment.news_kind", "none", "points without a kind of news"),
+        ("news_adjustment.news_kind", "rumour", "wrong form: news_adjustment.news_kind"),
         ("price_target", 500, "wrong form: price_target"),
     ],
 )
@@ -109,6 +114,24 @@ def test_a_missing_value_is_an_error(stock: StockInput, settings: Settings) -> N
     answer = {name: value for name, value in GOOD_ANSWER.items() if name != "risks"}
     with pytest.raises(InvalidAnswerError, match="risks"):
         checked_explanation(answer, stock, settings)
+
+
+def test_no_kind_of_news_without_points(stock: StockInput, settings: Settings) -> None:
+    unchanged = {"points": 0, "reason": "Nothing.", "news_id": None}
+    with pytest.raises(InvalidAnswerError, match="'guidance' for an adjustment of 0 points"):
+        checked_explanation(
+            answer_with("news_adjustment", {**unchanged, "news_kind": "guidance"}), stock, settings
+        )
+    explanation = checked_explanation(
+        answer_with("news_adjustment", {**unchanged, "news_kind": "none"}), stock, settings
+    )
+    assert explanation.news_adjustment.news_kind is NewsKind.NONE
+
+
+def test_the_kind_of_news_of_an_older_explanation_is_not_known() -> None:
+    old = NewsAdjustment.model_validate({"points": 3, "reason": "Old.", "source": None})
+    assert old.news_kind is None
+    assert set(NEWS_KIND_NAMES) == set(NewsKind)
 
 
 def test_limits_themselves_are_allowed(stock: StockInput, settings: Settings) -> None:
@@ -160,7 +183,9 @@ def test_sample_answers(
     assert not explanation.news.relevant
     assert explanation.news_adjustment.points == 0
     assert all(rating.final == rating.base for rating in explanation.ratings.values())
-    texts = [text for text in strings_of(answer) if text not in list(Direction)]
+    assert explanation.news_adjustment.news_kind is NewsKind.NONE
+    ids = [*Direction, *NewsKind]
+    texts = [text for text in strings_of(answer) if text not in ids]
     assert len(texts) >= 8
     assert all(text.startswith(SAMPLE_MARKER) for text in texts)
 

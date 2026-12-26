@@ -36,6 +36,7 @@ from stock_scanner.company.figures import FIGURES, SCOPE_NAMES, SIGN_NAMES, Figu
 from stock_scanner.company.provider import NewsItem
 from stock_scanner.config import Settings
 from stock_scanner.explain.base_rate import BaseRate, base_rate
+from stock_scanner.explain.guidance import NO_GUIDANCE, Guidance, guidance_parts
 from stock_scanner.explain.schema import Direction
 from stock_scanner.explain.texts import (
     BASE_RATE_NOTE,
@@ -107,6 +108,7 @@ def build_input(
     settings: Settings,
     history: Sequence[PastEntry] = (),
     held_since: date | None = None,
+    guidance: Guidance = NO_GUIDANCE,
 ) -> StockInput:
     """Build the document about one stock of a scan.
 
@@ -119,9 +121,10 @@ def build_input(
         settings: Application settings.
         history: Earlier log entries of the stock, the newest first (`past_entries`).
         held_since: Since when the user holds the stock; None if the user does not.
+        guidance: The approved lessons, and the record of the model that is asked.
     """
     items = numbered_news(news, scan.scan_date, settings)
-    return compose_input(scan, row, backtest, items, settings, history, held_since)
+    return compose_input(scan, row, backtest, items, settings, history, held_since, guidance)
 
 
 def compose_input(
@@ -132,6 +135,7 @@ def compose_input(
     settings: Settings,
     history: Sequence[PastEntry],
     held_since: date | None,
+    guidance: Guidance,
     more: Mapping[str, Any] | None = None,
 ) -> StockInput:
     """Build the document from news items that are chosen already.
@@ -145,6 +149,7 @@ def compose_input(
         history: Earlier log entries of the stock.
         held_since: As for `build_input`. The document of a stock that is not held does not
             mention it.
+        guidance: As for `build_input`.
         more: Further parts of the document by name, of plain JSON values.
     """
     signs = {strategy: row.ratings[strategy].signs for strategy in Strategy}
@@ -184,6 +189,7 @@ def compose_input(
         },
         "history": [_past_entry(past) for past in history],
         **({} if held_since is None else {HELD_SINCE: held_since.isoformat()}),
+        **guidance_parts(guidance),
         **(more or {}),
     }
     text = json.dumps(

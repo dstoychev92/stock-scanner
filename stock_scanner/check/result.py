@@ -158,6 +158,8 @@ class StockCheck(Record):
         not_rated_because: Why it has none, as sentences; empty if it has one.
         quote: The latest price; None if it could not be downloaded.
         notices: What was skipped or failed, in plain words.
+        weights_version: Version of the weights in the rating; 0 for those of the settings files,
+            and in checks stored before there were versions.
     """
 
     ticker: str
@@ -182,6 +184,7 @@ class StockCheck(Record):
     not_rated_because: list[str]
     quote: LatestQuote | None
     notices: list[str]
+    weights_version: int = 0
 
 
 class CheckState(StrEnum):

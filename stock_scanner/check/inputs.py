@@ -16,6 +16,7 @@ from stock_scanner.check.sample import CHECK, REACTIONS
 from stock_scanner.check.texts import MISSING_TEXTS
 from stock_scanner.company.provider import NewsGap, NewsItem
 from stock_scanner.config import Settings
+from stock_scanner.explain.guidance import NO_GUIDANCE, Guidance
 from stock_scanner.explain.inputs import (
     RETURN_DECIMALS,
     StockInput,
@@ -98,6 +99,7 @@ def build_check_input(
     market_date: date,
     news_gap: NewsGap | None,
     held_since: date | None = None,
+    guidance: Guidance = NO_GUIDANCE,
 ) -> CheckInput:
     """Build the document of a check.
 
@@ -113,6 +115,7 @@ def build_check_input(
         market_date: The date of the market conditions.
         news_gap: What may be missing in the news; None if nothing is.
         held_since: Since when the user holds the stock; None if the user does not.
+        guidance: The approved lessons, and the record of the model that is asked.
     """
     reactions = list(reactions)
     gap = news_gap or NewsGap()
@@ -138,7 +141,9 @@ def build_check_input(
         },
     }
     return CheckInput(
-        compose_input(scan, row, backtest, news.items, settings, history, held_since, more),
+        compose_input(
+            scan, row, backtest, news.items, settings, history, held_since, guidance, more
+        ),
         frozenset(reaction.session for reaction in reactions),
     )
 
