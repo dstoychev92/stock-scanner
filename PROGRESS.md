@@ -464,6 +464,23 @@ Ideas for later (from the user, 2026-12-26; nothing built):
   present signs or plans was confirmed by its test). It belongs with the
   "Replay" idea above and comes after the alerts and the stages of the brief
   unless the user moves it.
+  Added by the user the same day: put each found sign to the test (find the
+  points in time where it occurred and see whether the price did what was
+  predicted); if it did not hold, go back and try again, until a winning pattern
+  is found. "Winning" does not mean always right: it means better than the
+  present strategies, which lose most of the time. Points for the design, to be
+  agreed with the user when this starts: (1) trying patterns until one wins
+  finds a winner by chance sooner or later (the first "confirmed" rule of the
+  chance model confirmed shuffled noise once in 12 tries), so some years are
+  locked away before the search starts and never looked at during it; a pattern
+  found on the search years gets one test on the locked years, the number of
+  patterns tried is counted and shown, and after that only the forward record in
+  the history log counts. (2) "Better than now" needs one fixed measure before
+  the search: not the share of winning trades alone (many small wins and a few
+  large losses lose money) but also the average result after costs against just
+  holding the same stock, and the worst cases. The present figures to beat are
+  in the plan test: the average of every plan is positive but below just
+  holding, and its median is negative.
 
 Design decisions taken by the lead for stage 9 (2026-12-26):
 
