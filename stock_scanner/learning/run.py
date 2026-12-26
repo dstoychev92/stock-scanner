@@ -104,7 +104,7 @@ def store_review(
             settings.learning,
         )
     logger.info(
-        "Review %d: %d weights and %d lessons proposed",
+        "Review %d: proposals for weights %d, for lessons %d",
         review.id,
         len(draft.proposals),
         len(lessons),

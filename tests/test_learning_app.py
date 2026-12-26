@@ -513,6 +513,7 @@ def test_commands(
     out = printed("review")
     assert "Entry trigger, short-term: no logged stock has a known outcome after 5 sessions" in out
     assert "No proposal: only 0 live cases" in out
+    assert "  1: Sample text, not written by the AI model." in out
     assert "is a sample and cannot be approved" in out
     assert LEARNING_NOTES[0] in out
 

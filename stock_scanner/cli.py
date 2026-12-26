@@ -143,7 +143,6 @@ from stock_scanner.explain.texts import (
     NO_BACKTEST_TEXT,
     OUTLOOK_TITLE,
     RISKS_TITLE,
-    SAMPLE_FLAG,
     SAMPLE_MARKER,
     SWITCHED_OFF_TEXT,
     WHY_TITLE,
@@ -2677,8 +2676,7 @@ def _print_state(stored: StoredProposal) -> None:
 def _print_lesson_proposal(
     stored: StoredProposal, lesson: LessonProposal, settings: Settings
 ) -> None:
-    mark = f"[{SAMPLE_FLAG}] " if lesson.is_sample else ""
-    print(f"  {stored.id}: {mark}{lesson.text}")
+    print(f"  {stored.id}: {lesson.text}")
     print(f"     Why: {lesson.why}")
     print(f"     {learning_texts.lesson_basis_text(lesson)}")
     if not stored.actionable:
