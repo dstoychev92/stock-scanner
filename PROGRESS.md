@@ -474,6 +474,32 @@ Design decisions taken by the lead for stage 9 (2026-12-26):
 - The AI step is told only that a stock is held and since when. A test proves
   that no share count and no amount of money is in its input.
 
+Stage 9a, the portfolio engine (pull request 28, 2026-12-26):
+
+- `stock_scanner/portfolio/` and `storage/portfolio_store.py`; commands
+  `portfolio show | position | buy | sell | split | export`; the API under
+  `/api/portfolio`. Money and shares are `Decimal` from input to totals and text
+  in the database; rounding only on display. Cached prices are 32-bit and are
+  cleaned to 7 significant digits.
+- The check of the stage is `tests/test_portfolio_calculation.py`, written so
+  that a person can redo it; the lead redid it with a calculator (two purchases,
+  a 4-for-1 split, a further purchase, a partial sale, a second stock sold
+  completely, the index comparison): all figures match.
+- Found: the price source reports some spin-offs as splits (HON 0.9535, CMCSA
+  1.067, FDX 1.241, DD 2.39, CTVA 6.665). Decided by the lead: a split with a
+  plain ratio (smaller number at most 10, larger at most 100) is applied; any
+  other is doubtful and is not applied until the user decides per split, and
+  every split can be switched on or off. Known limits: rounded ratios can land
+  on the wrong side (NEOG 1.333 and TDW 0.031 wait for the user although they
+  may be real splits; CNX 1.2, DEA 0.4 and SAFE 0.16 are applied although they
+  may not be), and splits before the first cached bar are unknown.
+- A ticker that neither the price cache nor the lists know is refused with the
+  advice to check the stock first, which caches its prices.
+- The plan of a purchase is followed in dollars as traded, so a dividend or a
+  spin-off counts as a fall; the plan test uses adjusted prices.
+- Not verified: a snapshot with a real AI text; the stored invalidation level
+  against later closes on real data; the API in a browser (no screens yet).
+
 Design decisions taken by the lead:
 
 - Two database files. `data/prices.sqlite` is the price cache and can always be
