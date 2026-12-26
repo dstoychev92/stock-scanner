@@ -458,6 +458,7 @@ In `web/src/`:
   `client.ts` (the only code that calls the API), `queries.ts` (hooks).
 - `app/`: routes, navigation (`sections.ts`), header, footer. The header stays on one row from
   1280 px on: the market sentence gives way first, then the scan time while a scan runs.
+  `AppShell.tsx` holds the forms of the portfolio, `RecordProvider.tsx`, for every page.
   `CheckBox.tsx` is its box for any ticker.
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
   selection, chosen plan, expanded rows) and the form of it in the URL, `filterStocks.ts` applies the filters and knows the
@@ -490,7 +491,8 @@ In `web/src/`:
   stand beside the data they are about. `NewsSourceLine.tsx` and `NewsLink.tsx` are the sources of a statement,
   `ExplanationTag.tsx` the mark in the table. `HistorySection.tsx` is what was logged about
   the stock. `CompanySection.tsx`, `ExplanationParts.tsx`, `InvalidationLevel.tsx` and
-  `NewsItemLines.tsx` are shared with the page of a check.
+  `NewsItemLines.tsx` are shared with the page of a check, `ScannerLink.tsx`, the link to the row of a
+  stock, with that page and the one of a position.
 - `features/check/`: the page of a check on demand, `/check/:ticker`. `useStartCheck.ts` is what
   the check buttons outside the page do: the click sends the request, then the page opens, which
   only reads. So a reload or the back button never starts a check. `CheckPage.tsx` is the head
@@ -507,6 +509,23 @@ In `web/src/`:
   the form of it in the URL. `TrackRecordSections.tsx` puts the page together:
   `SideBySideTable.tsx` (a model beside the base rate) under `Forecasts.tsx`, with
   `CalibrationBar.tsx`; `AdjustmentTables.tsx`, `LoggedOutlooksTable.tsx`.
+- `features/portfolio/`: what the user bought and sold, as recorded here. Every amount, average and
+  percentage comes from the API, and none ever goes into the URL, the page title or a message
+  that stays. `PortfolioPage.tsx` (`/portfolio`) has `Totals.tsx`, `PortfolioNotices.tsx`,
+  `BrokenHistories.tsx` (records that do not add up, which have no page of their own) and two
+  `PositionTable.tsx`. `positionColumns.ts` names the figures of a position once, for the tables
+  and for the head of its page; `PositionCells.tsx` shows them, those of the newest purchase where
+  there are several. `PositionPage.tsx` (`/portfolio/:id`) has `TransactionTable.tsx`,
+  `SplitList.tsx`, `IndexSection.tsx` and a `PurchaseSection.tsx` per purchase with
+  `PurchaseComparison.tsx`, then beside now. The id of a position is that of its first purchase and
+  can change: `findPosition.ts` finds it again. `HeldTag.tsx` is the mark of a held stock; it asks
+  for the portfolio itself, because the rows of the table are memoised.
+  `record/`: `recordContext.ts` opens the dialogs from anywhere, `BuyButton.tsx`,
+  `RowBuyButton.tsx` and `SellButton.tsx` do so. `TransactionDialog.tsx` is the form for a purchase, a sale
+  and a correction, with `TransactionForm.tsx`; `DeleteDialog.tsx` asks before a deletion;
+  `RecordedNotice.tsx` says above the footer what was stored. `readNumber.ts` reads a typed comma
+  as a decimal point and refuses separators for thousands; whether a value is allowed is decided
+  by the API. No wording may read like an order to a broker.
 - `features/plans/`: the plans and their test on past prices. `HowToAct.tsx` is the section in the
   details of a stock: `PlanLevels.tsx` the prices with their rules, and always with them
   `PlanTestSummary.tsx`, what the same rules did against just holding. `StockDetails.tsx` loads the
@@ -525,7 +544,7 @@ In `web/src/`:
   the price scale is widened to hold them.
 - `components/`: shared pieces, among them `SignBadge.tsx` with `signTag.ts`, the badge of a sign
   (green, or red with a triangle: never by colour alone), `SignText.tsx`, its tooltip with what
-  followed in the past, `Notes.tsx`, the notes under every display of
+  followed in the past, `ActiveSigns.tsx`, a list of signs with their names, `Notes.tsx`, the notes under every display of
   statistics, `PageSection.tsx`, a titled section of a page of statistics,
   `FiguresOrReason.tsx`, a table or why there is none yet, and `LogSourceTag.tsx`, the mark of what a check on demand logged; `components/ui/` comes from shadcn/ui, without its
   shadows and with the colours of `index.css`.

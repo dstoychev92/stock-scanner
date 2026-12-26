@@ -1,8 +1,7 @@
-import type { CheckedStock, Meta, SignalInfo } from "@/api/types"
+import type { CheckedStock, Meta } from "@/api/types"
+import { ActiveSigns } from "@/components/ActiveSigns"
 import { Hint } from "@/components/Hint"
 import { RatingChip } from "@/components/RatingChip"
-import { SignBadge } from "@/components/SignBadge"
-import { SignText } from "@/components/SignText"
 import { EarningsSection } from "@/features/scanner/EarningsSection"
 import { formatLocalTime, formatPoints } from "@/lib/format"
 
@@ -100,19 +99,5 @@ export function CheckedRatings({ rated, meta }: CheckedRatingsProps) {
       )}
       <EarningsSection earnings={rated.earnings} meta={meta} />
     </>
-  )
-}
-
-function ActiveSigns({ signs, none }: { signs: SignalInfo[]; none: string }) {
-  if (signs.length === 0) return <p className="text-muted-foreground">{none}</p>
-  return (
-    <ul className="flex flex-wrap gap-x-4 gap-y-1">
-      {signs.map((sign) => (
-        <li key={sign.id} className="flex items-center gap-1.5">
-          <SignBadge kind={sign.kind}>{sign.id}</SignBadge>
-          <Hint text={<SignText sign={sign} />}>{sign.name}</Hint>
-        </li>
-      ))}
-    </ul>
   )
 }

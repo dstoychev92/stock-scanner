@@ -1,20 +1,20 @@
 import type { ReactNode } from "react"
-import { Link, useParams } from "react-router"
+import { useParams } from "react-router"
 
 import { isNotFound } from "@/api/client"
 import {
   useCheckError,
-  useLatestScan,
   useMeta,
   useRunCheck,
   useRunningCheck,
   useStoredCheck,
 } from "@/api/queries"
 import type { Check } from "@/api/types"
-import { SCANNER } from "@/app/sections"
 import { LoadState } from "@/components/LoadState"
 import { Button } from "@/components/ui/button"
+import { BuyButton } from "@/features/portfolio/record/BuyButton"
 import { CompanySection } from "@/features/scanner/CompanySection"
+import { ScannerLink } from "@/features/scanner/ScannerLink"
 import { formatLocalTime } from "@/lib/format"
 
 import { CheckProgress } from "./CheckProgress"
@@ -76,6 +76,7 @@ export function CheckPage() {
             )}
           </h2>
           {check && button("Refresh", true)}
+          {check && <BuyButton ticker={check.ticker} />}
           {check && <ScannerLink ticker={check.ticker} />}
         </div>
         {/* One line in every state, so that nothing moves when the result arrives. */}
@@ -115,28 +116,5 @@ function Origin({ check }: { check: Check }): ReactNode {
       </time>{" "}
       (your time). {check.origin_text}
     </>
-  )
-}
-
-/** Leads to the stock in the list of the latest scan, if it is there. */
-function ScannerLink({ ticker }: { ticker: string }) {
-  const { data: scan } = useLatestScan()
-  const has = (rows: { ticker: string }[]) =>
-    rows.some((row) => row.ticker === ticker)
-  let search: Record<string, string>
-  if (scan && has(scan.rows)) search = { stock: ticker }
-  else if (scan && has(scan.excluded))
-    search = { view: "excluded", stock: ticker }
-  else return null
-  return (
-    <Link
-      to={{
-        pathname: SCANNER.path,
-        search: new URLSearchParams(search).toString(),
-      }}
-      className="shrink-0 underline underline-offset-2"
-    >
-      Open in the Scanner
-    </Link>
   )
 }

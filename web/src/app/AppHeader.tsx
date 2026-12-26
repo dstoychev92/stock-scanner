@@ -17,16 +17,19 @@ export function AppHeader() {
   const scan = useLatestScan()
   return (
     <header>
-      <div className="flex items-center gap-3 border-b px-4 py-1.5">
+      <div className="flex items-center gap-3 border-b px-4 py-1.5 max-[1400px]:gap-2">
         <h1 className="shrink-0 text-sm font-semibold">Stock scanner</h1>
-        <nav aria-label="Sections" className="flex shrink-0 gap-1">
+        <nav
+          aria-label="Sections"
+          className="flex shrink-0 gap-1 max-[1400px]:gap-0"
+        >
           {SECTIONS.map(({ path, name }) => (
             <NavLink
               key={path}
               to={path}
               className={({ isActive }) =>
                 cn(
-                  "rounded-sm px-2 py-0.5 text-muted-foreground hover:text-foreground",
+                  "rounded-sm px-2 py-0.5 text-muted-foreground hover:text-foreground max-[1400px]:px-1.5",
                   isActive && "bg-muted font-medium text-foreground"
                 )
               }
@@ -41,7 +44,7 @@ export function AppHeader() {
             <ScanDates scan={scan.data} />
           </>
         )}
-        <div className="ml-auto flex shrink-0 items-center gap-3">
+        <div className="ml-auto flex shrink-0 items-center gap-3 max-[1400px]:gap-2">
           <ScanProgress />
           <CheckBox />
           <RunScanButton />
@@ -59,7 +62,7 @@ export function AppHeader() {
 function ScanDates({ scan }: { scan: Scan }) {
   const isRunning = useScanStatus().data?.state === "running"
   return (
-    <p className="flex shrink-0 gap-3 text-muted-foreground">
+    <p className="flex shrink-0 gap-3 text-muted-foreground max-[1400px]:gap-2">
       <span>
         Prices of{" "}
         <time

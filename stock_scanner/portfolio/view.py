@@ -16,7 +16,7 @@ import pandas as pd
 from stock_scanner.config import Settings
 from stock_scanner.portfolio import texts
 from stock_scanner.portfolio.benchmark import DatedPrice, SplitAdjustedCloses
-from stock_scanner.portfolio.money import ZERO
+from stock_scanner.portfolio.money import ZERO, rounded_decimal
 from stock_scanner.portfolio.plan_status import LevelStatus, PlanStatus, level_status, plan_status
 from stock_scanner.portfolio.positions import Movement, OversoldError, Position, build_positions
 from stock_scanner.portfolio.record import known_ticker, local_day
@@ -150,7 +150,8 @@ class Prefill:
         today: The date where the user is.
         price: The newest cached close; None without one.
         best_strategy: The strategy that fits the stock best; None if none does, or it is not rated.
-        shares_held: The shares that are held now; None if the records do not add up.
+        shares_held: The shares that are held now, with as many decimals as can be typed;
+            None if the records do not add up.
     """
 
     ticker: str
@@ -243,7 +244,12 @@ def load_prefill(
         positions = build_positions(
             name, transactions, stock.splits, settings.portfolio.share_decimals
         )
-        held = positions[-1].shares if positions else ZERO
+        # A split can leave more decimals than a sale can be typed with.
+        held = (
+            rounded_decimal(positions[-1].shares, settings.portfolio.share_decimals)
+            if positions
+            else ZERO
+        )
     except OversoldError:
         held = None
     found = scanned_stock(name, settings)

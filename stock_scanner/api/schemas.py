@@ -290,6 +290,19 @@ class PlansInfo(BaseModel):
     notes: list[str]
 
 
+class PortfolioInfo(BaseModel):
+    """What the forms for purchases and sales say.
+
+    `record_note` belongs to each of them, `strategy_note` to the choice of a strategy. `edit_note`
+    says what cannot be changed, `delete_note` what is lost.
+    """
+
+    record_note: str
+    strategy_note: str
+    edit_note: str
+    delete_note: str
+
+
 class DetailInfo(BaseModel):
     """A value behind the signals, in the `details` of a stock."""
 
@@ -325,6 +338,7 @@ class MetaResponse(BaseModel):
     rating: RatingInfo
     chance: ChanceInfo
     plans: PlansInfo
+    portfolio: PortfolioInfo
     quality: DescribedName
     company_figures: list[CompanyFigureInfo]
     figure_scopes: list[NamedItem]
@@ -2009,12 +2023,14 @@ class ShownPlanOut(BaseModel):
 class PurchaseSnapshotOut(BaseModel):
     """What the app showed when a purchase was recorded. It never changes.
 
-    Unless `state` is `rated`, the ratings, signs, quality and level are empty. `date_note` is set
+    Unless `state` is `rated`, the ratings, signs, quality and level are empty, and `message` says
+    why. `date_note` is set
     if the scan is not from before the purchase, so that it knows more than the buyer did.
     """
 
     taken_at: AwareDatetime
     state: SnapshotState
+    message: str | None
     scan_date: date | None
     date_note: str | None
     close: float | None
@@ -2222,8 +2238,9 @@ class RecordedTransactionResponse(BaseModel):
 class PortfolioPrefillResponse(BaseModel):
     """What the forms for a purchase and a sale of a stock start with.
 
-    `price` is the newest cached close; null without one. `shares_held` is null if the records of
-    the stock do not add up. `best_strategy` is null if none fits.
+    `price` is the newest cached close; null without one. `shares_held` has as many decimals as can
+    be typed, so that it can be sold as it is; null if the records of the stock do not add up.
+    `best_strategy` is null if none fits.
     """
 
     ticker: str

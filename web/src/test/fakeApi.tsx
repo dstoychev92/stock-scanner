@@ -23,6 +23,7 @@ import { AppRoutes } from "@/app/AppRoutes"
 import { BACKTEST } from "./fakeBacktest"
 import { CHANCE_META, CHANCE_MODEL } from "./fakeChance"
 import { PLAN_TESTS, PLANS_META } from "./fakePlans"
+import { EMPTY_PORTFOLIO } from "./fakePortfolio"
 import { fakeOutlooks, NOTHING_SCORED } from "./fakeTrackRecord"
 
 function component(id: string, name: string, signals: string[]) {
@@ -145,6 +146,12 @@ export const META: Meta = {
     notes: ["The chance is a statistic of the past."],
   },
   plans: PLANS_META,
+  portfolio: {
+    record_note: "It only records and places no orders.",
+    strategy_note: "Its levels are followed from the price paid.",
+    edit_note: "The stock, the kind and the strategy stay.",
+    delete_note: "This cannot be undone.",
+  },
   rating: {
     description: "A checklist of good signs.",
     parts: "Signs and quality.",
@@ -428,7 +435,8 @@ export function httpError(status: number, detail: string): Answer {
 
 /**
  * Replaces the network. Endpoints are named "GET /api/meta"; the given ones are added to
- * a working API with one stored scan and backtest, and without scored outlooks. Returns the mocked `fetch`.
+ * a working API with one stored scan and backtest, without scored outlooks and with an empty
+ * portfolio. Returns the mocked `fetch`.
  */
 export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
   const all: Record<string, Endpoint> = {
@@ -441,6 +449,7 @@ export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
     "GET /api/track-record": ok(NOTHING_SCORED),
     "GET /api/history/outlooks": ok(fakeOutlooks([])),
     "GET /api/company/status": ok(COMPANY_STATUS),
+    "GET /api/portfolio": ok(EMPTY_PORTFOLIO),
     ...endpoints,
   }
   const fetchMock = vi.fn(async (request: Request) => {
@@ -449,7 +458,10 @@ export function fakeApi(endpoints: Record<string, Endpoint> = {}) {
     if (!endpoint) throw new Error(`no fake for ${name}`)
     const { status, body } =
       typeof endpoint === "function" ? await endpoint(request) : endpoint
-    return Response.json(body, { status })
+    // An answer without a body must not have one, not even null.
+    return status === 204
+      ? new Response(null, { status })
+      : Response.json(body, { status })
   })
   vi.stubGlobal("fetch", fetchMock)
   return fetchMock

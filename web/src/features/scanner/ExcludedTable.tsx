@@ -2,6 +2,7 @@ import { type ColumnDef } from "@tanstack/react-table"
 import { type ReactNode, type RefObject, useCallback, useMemo } from "react"
 
 import type { ExcludedStock, Meta } from "@/api/types"
+import { HeldTag } from "@/features/portfolio/HeldTag"
 import { formatPrice } from "@/lib/format"
 
 import { MoreButton } from "./MoreButton"
@@ -73,7 +74,11 @@ function excludedColumns(
       accessorKey: "ticker",
       sortFn: "text",
       cell: ({ row }) => (
-        <StockName ticker={row.original.ticker} name={row.original.name} />
+        <StockName
+          ticker={row.original.ticker}
+          name={row.original.name}
+          mark={<HeldTag ticker={row.original.ticker} />}
+        />
       ),
       // See the same column of `RatedTable`.
       meta: { className: "@6xl:w-80" },

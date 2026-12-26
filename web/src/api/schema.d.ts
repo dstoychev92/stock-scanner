@@ -2377,6 +2377,7 @@ export interface components {
             rating: components["schemas"]["RatingInfo"];
             chance: components["schemas"]["ChanceInfo"];
             plans: components["schemas"]["PlansInfo"];
+            portfolio: components["schemas"]["PortfolioInfo"];
             quality: components["schemas"]["DescribedName"];
             /** Company Figures */
             company_figures: components["schemas"]["CompanyFigureInfo"][];
@@ -2820,11 +2821,29 @@ export interface components {
             tests: components["schemas"]["PlanTestOut"][];
         };
         /**
+         * PortfolioInfo
+         * @description What the forms for purchases and sales say.
+         *
+         *     `record_note` belongs to each of them, `strategy_note` to the choice of a strategy. `edit_note`
+         *     says what cannot be changed, `delete_note` what is lost.
+         */
+        PortfolioInfo: {
+            /** Record Note */
+            record_note: string;
+            /** Strategy Note */
+            strategy_note: string;
+            /** Edit Note */
+            edit_note: string;
+            /** Delete Note */
+            delete_note: string;
+        };
+        /**
          * PortfolioPrefillResponse
          * @description What the forms for a purchase and a sale of a stock start with.
          *
-         *     `price` is the newest cached close; null without one. `shares_held` is null if the records of
-         *     the stock do not add up. `best_strategy` is null if none fits.
+         *     `price` is the newest cached close; null without one. `shares_held` has as many decimals as can
+         *     be typed, so that it can be sold as it is; null if the records of the stock do not add up.
+         *     `best_strategy` is null if none fits.
          */
         PortfolioPrefillResponse: {
             /** Ticker */
@@ -2994,7 +3013,8 @@ export interface components {
          * PurchaseSnapshotOut
          * @description What the app showed when a purchase was recorded. It never changes.
          *
-         *     Unless `state` is `rated`, the ratings, signs, quality and level are empty. `date_note` is set
+         *     Unless `state` is `rated`, the ratings, signs, quality and level are empty, and `message` says
+         *     why. `date_note` is set
          *     if the scan is not from before the purchase, so that it knows more than the buyer did.
          */
         PurchaseSnapshotOut: {
@@ -3004,6 +3024,8 @@ export interface components {
              */
             taken_at: string;
             state: components["schemas"]["SnapshotState"];
+            /** Message */
+            message: string | null;
             /** Scan Date */
             scan_date: string | null;
             /** Date Note */

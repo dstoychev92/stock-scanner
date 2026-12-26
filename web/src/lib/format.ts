@@ -62,6 +62,17 @@ const threeDecimals = numberFormat({
   minimumFractionDigits: 3,
   maximumFractionDigits: 3,
 })
+const upToFourDecimals = numberFormat({ maximumFractionDigits: 4 })
+const upToEightDecimals = numberFormat({ maximumFractionDigits: 8 })
+const twoToSixDecimals = numberFormat({
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+})
+// As it is typed: no separators, and every digit of the number.
+const typedNumber = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  maximumFractionDigits: 20,
+})
 const fiveDecimals = numberFormat({
   minimumFractionDigits: 5,
   maximumFractionDigits: 5,
@@ -234,6 +245,31 @@ export function formatFeature(value: number | null, unit: FeatureUnit): string {
 /** 238.5 as "238.50". */
 export function formatPrice(value: number | null): string {
   return value === null ? DASH : twoDecimals(value)
+}
+
+/** An amount of money or its change with the sign: "+54.00", "-1,111.67". */
+export function formatGain(value: number | null): string {
+  return value === null ? DASH : signedTwoDecimals(value)
+}
+
+/** A number of shares where there is little room: 7.35294118 as "7.3529". */
+export function formatShares(value: number): string {
+  return upToFourDecimals(value)
+}
+
+/** A number of shares with all decimals that can be typed. */
+export function formatAllShares(value: number): string {
+  return upToEightDecimals(value)
+}
+
+/** A price that was typed, with its decimals: 1941.5 as "1,941.50", 0.12345 as it is. */
+export function formatTypedPrice(value: number): string {
+  return twoToSixDecimals(value)
+}
+
+/** A number as it stands in a field of a form: 1941.5 as "1941.5". */
+export function formatForField(value: number): string {
+  return typedNumber.format(value)
 }
 
 /** How many times one number is another: "0.53", "3.31". */
