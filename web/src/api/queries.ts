@@ -6,12 +6,23 @@ import {
   useMutationState,
   useQuery,
   useQueryClient,
+  useIsMutating,
 } from "@tanstack/react-query"
 
 import { api } from "./client"
-import type { ChartRange, Check, ScanStatus, StoredCheck } from "./types"
+import type {
+  ChartRange,
+  Check,
+  ScanStatus,
+  Split,
+  StoredCheck,
+  TransactionRequest,
+  TransactionValues,
+} from "./types"
 
 const STATUS_POLL_MS = 1000
+// How long a position is held changes at midnight, without any scan.
+const PORTFOLIO_FRESH_MS = 10 * 60 * 1000
 
 const keys = {
   meta: ["meta"],
@@ -33,6 +44,8 @@ const keys = {
   runScan: ["run-scan"],
   checks: ["check"],
   runCheck: ["run-check"],
+  portfolio: ["portfolio"],
+  portfolioPrefill: ["portfolio-prefill"],
 }
 
 export function createQueryClient(): QueryClient {
@@ -187,6 +200,7 @@ export function useScanStatus() {
           .add(keys.charts)
           .add(keys.news)
           .add(keys.stockPlans)
+          .add(keys.portfolio)
       }
       if (isNew("backtest_run_id")) {
         outdated
@@ -209,6 +223,7 @@ export function useScanStatus() {
             .add(keys.stockHistory)
             .add(keys.trackRecord)
             .add(keys.loggedOutlooks)
+            .add(keys.portfolio)
         }
       }
       for (const queryKey of outdated) {
@@ -276,8 +291,9 @@ export function useRunCheck() {
         empty: null,
       })
       if (check.origin !== "cached") {
-        // It downloaded news and the profile, and may have added to the history log.
+        // It downloaded prices, news and the profile, and may have added to the history log.
         for (const outdated of [
+          keys.portfolio,
           keys.companies,
           keys.news,
           keys.stockHistory,
@@ -333,6 +349,80 @@ export function useCheckAnswer(ticker: string): Check | null {
     select: (mutation) => mutation.state.data as Check | undefined,
   })
   return answers.at(-1) ?? null
+}
+
+/** What the user recorded: all positions and the totals. */
+export function usePortfolio() {
+  return useQuery({
+    queryKey: [...keys.portfolio, "all"],
+    queryFn: ({ signal }) => api.portfolio(signal),
+    staleTime: PORTFOLIO_FRESH_MS,
+  })
+}
+
+/** One position in full; a "not found" error if no first purchase has this id. */
+export function usePosition(id: number) {
+  return useQuery({
+    queryKey: [...keys.portfolio, "position", id],
+    queryFn: ({ signal }) => api.position(id, signal),
+    staleTime: PORTFOLIO_FRESH_MS,
+  })
+}
+
+/** What the forms for a stock start with. Asked for each time a form opens, never kept. */
+export function usePortfolioPrefill(ticker: string) {
+  return useQuery({
+    queryKey: [...keys.portfolioPrefill, ticker],
+    queryFn: ({ signal }) => api.portfolioPrefill(ticker, signal),
+    gcTime: 0,
+  })
+}
+
+/** A change of the records, after which every view of the portfolio is loaded again. */
+function useChangeOfPortfolio<T, R>(change: (order: T) => Promise<R>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: keys.portfolio,
+    mutationFn: change,
+    // Also after a refusal: its reason can be a change in another window.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.portfolio })
+    },
+  })
+}
+
+/** Whether a change of the records is being saved. */
+export function useIsPortfolioChanging(): boolean {
+  return useIsMutating({ mutationKey: keys.portfolio }) > 0
+}
+
+export function useAddTransaction() {
+  return useChangeOfPortfolio((request: TransactionRequest) =>
+    api.addTransaction(request)
+  )
+}
+
+export function useChangeTransaction() {
+  return useChangeOfPortfolio(
+    ({ id, values }: { id: number; values: TransactionValues }) =>
+      api.changeTransaction(id, values)
+  )
+}
+
+export function useDeleteTransaction() {
+  return useChangeOfPortfolio((id: number) => api.deleteTransaction(id))
+}
+
+/** Stores whether a split changed the number of the user's shares. */
+export function useDecideSplit() {
+  return useChangeOfPortfolio(
+    ({
+      ticker,
+      date,
+      applied,
+    }: Pick<Split, "date" | "applied"> & { ticker: string }) =>
+      api.decideSplit(ticker, date, applied)
+  )
 }
 
 /** Asks again for everything that could not be loaded. */
