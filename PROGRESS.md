@@ -9,7 +9,7 @@ Read this at the start of a session. It is updated at the end of every stage.
 | Setup | Repository, `.gitignore`, `CLAUDE.md`, README | Done (2026-12-23) |
 | 1 | Price download and cache for the universe | Done and approved (2026-12-23) |
 | 2 | Signals, score and a plain results table | Done and approved (2026-12-23), pull requests 2 to 5; layout for 1600 px in 6 |
-| 9b | Alerts for held stocks (added by the user, see below) | Done on 2026-12-26 (pull requests 33 and 34), waiting for the user's approval |
+| 9b | Alerts for held stocks (added by the user, see below) | Done on 2026-12-26 (pull requests 33 and 34) |
 | 3 | Backtest statistics | Done and approved (2026-12-23), pull requests 7 to 9. The weight study found no weights that hold up (see "Stage 3c"); the user chose to go on with the ratings marked as not confirmed |
 | 4 | Fundamentals, earnings dates and news for the top 20 | Done and approved (2026-12-23), pull requests 10 and 11 |
 | 5 | Explanation step with the Claude API, including the scoreable outlook | Done and approved (2026-12-24), pull requests 12 to 14, with sample explanations only. The real Claude API has not been called |
@@ -19,12 +19,14 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26) |
 | 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | Done on 2026-12-26 (pull request 27) |
 | 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | Done on 2026-12-26 (pull requests 28 to 30) |
-| 10 to 14 | See "Build stages" in the brief | Not started |
+| 10 | Learning from results: calibration feedback, monthly weight and lesson proposals with the user's approval | In progress (started 2026-12-26): the engine (branch `stage-10a-learning-engine`), then the screens |
+| 11 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the user's approval of the alerts stage, then stage 10 of the brief
-(read its section and ask its open questions first). Stage 9 was approved by
-the user on 2026-12-26. The three open points of stage 8c are still unanswered.
-Ideas of the user for later are under "Ideas for later".
+Next step: stage 10 in two pull requests: the engine (monthly review, weight
+proposals, lessons, calibration feedback, approvals, API, commands), then the
+screens. The alerts stage was approved by the user on 2026-12-26. The three
+open points of stage 8c are still unanswered. Ideas of the user for later are
+under "Ideas for later".
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -1426,6 +1428,65 @@ Design decisions taken by the lead, fixed before the first run on real data:
   app right after any migration of a file it has open.
 - Known: API sentences write dates as 2026-12-01 while the screens write
   1 Dec 2026; a stock with many alerts makes a long block.
+
+## Stage 10: learning from results (in progress)
+
+Answer from the user (2026-12-26): a change of a weight is proposed only when
+the live results (at least 20 cases) and the 10-year backtest point the same
+way; a small step per month; the user approves or rejects.
+
+How the brief's section fits the app of today, and the design decisions taken by
+the lead, all fixed before anything is run on real data:
+
+- The brief's group weights no longer exist. A "weight" is now the weight of a
+  part of a strategy (`[strategies.*.components]`). Company quality and the news
+  adjustment get figures but no proposal: the backtest knows no past company
+  quality and cannot contain an AI model, so "both agree" can never hold.
+- How a part did: among stock-days, the mean return at the first check horizon
+  of its strategy where the part is on (its score at least 50) less where it is
+  off. Live: the entries of the history log with a known outcome. Backtest: the
+  same on the cases of the newest stored backtest's analysis, overall and per
+  year.
+- A proposal exists only if all hold: at least `min_cases` (20) live cases on
+  each side; the live difference and the backtest difference have the same sign;
+  the backtest difference has that sign in at least `min_good_years` (two
+  thirds) of its years. Then: raise or lower the weight by `weight_step` (0.25),
+  never below `min_weight` (0.5) or above `max_weight` (3.0), one step per part
+  and review. Everything else is shown with its figures and the reason why
+  nothing is proposed. Only such a proposal is "actionable"; the API refuses the
+  approval of anything else.
+- The live cases are the logged stocks (top stocks, tracked and held ones), not
+  the whole list: a part that is on for nearly all of them will lack "off" cases
+  for a long time, and the review says so.
+- Approved weights never edit the settings files. They are stored as versions in
+  `data/app.sqlite`; one function gives the settings in effect, and every place
+  that rates uses it. Each scan, backtest and log entry records the version of
+  the weights it used. Stage 11 needs the untouched defaults as the control.
+- Lessons: the monthly review summarises the scored outlooks of AI models by
+  category (strategy, signal group, kind of news, sector, market conditions) and
+  lists the largest misses, using only outcomes known on the date of the review.
+  The model reads the summary and proposes at most three lessons; each must name
+  a category of the summary, and the code takes the number of cases from the
+  summary, never from the model's words. Under 20 cases a lesson is stored as
+  not actionable. This is the third place with an AI model, after the
+  explanations and the check, and it goes through `explain/` like them. With the
+  sample provider no real lesson is proposed: marked sample lessons show the
+  screen and cannot be approved.
+- For "kind of news" the answer of the model gains one field from a fixed list.
+- Approved lessons are versioned in `data/app.sqlite` (the record, append-only)
+  and written to `data/lessons.md` for reading; each can be removed; a lesson
+  whose pattern no longer holds in a later review is flagged.
+- Calibration feedback: once a model has at least `min_scored` (30) scored
+  outlooks, every explanation and check is given that model's own record per
+  probability band with its numbers of cases, from outcomes known on the scan
+  date, and the instructions say to take it into account. Samples never count.
+- The history log records with every entry the versions of the weights and of
+  the lessons and whether calibration feedback was given.
+- A review is due `review_days` (30) after the last one; the daily run does its
+  code part when due; a command and a button run it at any time. The model part
+  runs only with a real provider and inside its own cost limit.
+- No Claude API credit is spent in this stage: everything that needs the model
+  is tested against fakes.
 
 ## Known issues and notes for later stages
 
