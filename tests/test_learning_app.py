@@ -165,10 +165,12 @@ def test_a_stored_flag_alone_does_not_make_a_proposal_actionable(small: Settings
         {"backtest": backtest_of(load_settings(REPO_ROOT / "config/defaults.toml"), -0.2)
          .parts[Strategy.SHORT_TERM]["volume"]},
         {"live": figures(40, 40, -0.5)},
+        {"live": figures(40, 40, 0.5, 5.0)},  # Not clear.
+        {"live": figures(40, 40, 0.5, None)},  # Stored without the deviation of the returns.
     ],
 )  # fmt: skip
 def test_a_proposal_against_the_rule_is_not_actionable(
-    small: Settings, changes: dict[str, object]
+    small: Settings, client: TestClient, changes: dict[str, object]
 ) -> None:
     proposal = weight_proposal()
     proposal = replace(
@@ -177,6 +179,8 @@ def test_a_proposal_against_the_rule_is_not_actionable(
     [number] = propose(small, proposal)
     with pytest.raises(DecisionError, match="does not meet the rule"):
         approve(number, small, NOW)
+    response = client.post(f"/api/learning/proposals/{number}/approve", json={})
+    assert response.status_code == 409
 
 
 # Decisions
@@ -301,7 +305,12 @@ def test_a_review_round_trips(small: Settings) -> None:
     with closing(LearningStore(small.storage.app_db)) as store:
         stored = store.add_review(review, [], [], small.learning)
         assert (store.newest_review(), stored.id) == (stored, 1)
-        assert store.newest_review_time() == NOW
+        # Without a live case it does not count as the last one.
+        assert store.newest_counted_review_time() is None
+        store.add_review(replace(review, first_day=NOW.date()), [], [], small.learning)
+        later_one = replace(review, reviewed_at=later(1))
+        store.add_review(later_one, [], [], small.learning)
+        assert store.newest_counted_review_time() == NOW
 
 
 # The migration
@@ -384,6 +393,32 @@ def test_a_run_makes_a_due_review_after_the_log(small: Settings, tmp_path: Path)
     assert result.review.id == 2
 
 
+def test_a_review_without_a_live_case_does_not_delay_the_next(
+    small: Settings, client: TestClient, tmp_path: Path
+) -> None:
+    run(small, tmp_path)
+    body = client.post("/api/learning/review", json={}).json()
+    assert (body["review"]["id"], body["next_review"]) == (1, None)
+    assert body["next_review_text"].startswith("A scan run makes it as soon as the outcome")
+    # What no review can use does not make one due: no return, or a stock only held.
+    entry, known = decided_entry()
+    held = log_entry("BBB", entry.scan_date, held=True, held_only=True)
+    log(
+        small,
+        [entry, held],
+        [
+            outcome("AAA", entry.scan_date, 5, None, known.target_date),
+            outcome("BBB", entry.scan_date, 5, 1.5, known.target_date),
+        ],
+    )
+    assert run(small, tmp_path)[0].review is None
+    log(small, [replace(entry, ticker="CCC")], [replace(known, ticker="CCC")])
+    assert run(small, tmp_path)[0].review.id == 2
+    body = client.get("/api/learning").json()
+    assert body["next_review"].startswith("2024-07-14")
+    assert "as soon as" not in body["next_review_text"]
+
+
 @pytest.mark.parametrize("broken", ["backtest_parts", "store_review", "review_is_due"])
 def test_a_failed_review_is_a_notice(
     small: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
@@ -441,6 +476,7 @@ def test_api_review(small: Settings, client: TestClient, tmp_path: Path) -> None
     assert "No logged stock has a known outcome" in trigger["text"].replace(
         "no logged", "No logged"
     )
+    assert (trigger["live_standard_error"], trigger["live_is_clear"]) == (None, None)
     assert parts["long_term", "quality"]["backtest"] is None
     [lesson] = body["lesson_proposals"]
     assert (lesson["is_sample"], lesson["actionable"]) == (True, False)

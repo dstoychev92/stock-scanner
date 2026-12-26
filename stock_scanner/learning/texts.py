@@ -63,12 +63,22 @@ CHANGE_NOTE = (
     "the backtest of the ratings. Ratings from before and after it, for example in the alert about "
     "a fallen rating, are then not made the same way. It can be taken back at any time."
 )
+UNCERTAINTY_NOTE = (
+    "The uncertainty of a live difference is its standard error, as if all cases were independent. "
+    "Cases of one stock on nearby days overlap, so the real uncertainty is larger."
+)
+ONE_CHANGE_NOTE = (
+    "A review proposes one change per strategy at most: weights count relative to each other "
+    "within a strategy, so two changes at once would partly cancel."
+)
 HELD_NOTE = "Stocks that were logged only because you hold them are left out."
 LEARNING_NOTES = [
     SINGLE_MISS_NOTE,
     APPROVAL_NOTE,
     LIVE_NOTE,
+    UNCERTAINTY_NOTE,
     RETURNS_NOTE,
+    ONE_CHANGE_NOTE,
     CHANGE_NOTE,
     HELD_NOTE,
 ]
@@ -99,10 +109,12 @@ VERDICT_NAMES = {
     PartVerdict.PROPOSED: "Change proposed",
     PartVerdict.TOO_FEW_CASES: "Too few live cases",
     PartVerdict.NO_DIFFERENCE: "No difference",
+    PartVerdict.NOT_CLEAR: "Live difference not clear",
     PartVerdict.DISAGREE: "Live and backtest disagree",
     PartVerdict.TOO_FEW_YEARS: "Too few years in the backtest",
     PartVerdict.YEARS_DISAGREE: "Backtest does not hold over its years",
     PartVerdict.AT_LIMIT: "Weight at its limit",
+    PartVerdict.OTHER_PART_FIRST: "Another part comes first",
     PartVerdict.WAITING: "An earlier proposal waits",
     PartVerdict.CHANGED_RECENTLY: "Changed recently",
     PartVerdict.LIVE_ONLY: "Figures only",
@@ -132,6 +144,16 @@ def live_text(live: PartFigures, horizon: int) -> str:
     )
 
 
+def live_difference_text(live: PartFigures, settings: LearningSettings) -> str | None:
+    """Return the live difference with its uncertainty; None with too few cases for one."""
+    if live.fewest_cases < settings.min_cases or live.standard_error is None:
+        return None
+    return (
+        f"The live difference is {_points(live.difference)} points, with an uncertainty of "
+        f"{_size(live.standard_error)} points."
+    )
+
+
 def backtest_text(history: PartHistory, good_years: int, years: int) -> str:
     """Return the difference of a part in the backtest and in how many of its years it holds."""
     difference = history.overall.difference
@@ -149,6 +171,10 @@ def part_text(review: PartReview, settings: LearningSettings) -> str:
         f"{part_title(review.strategy, review.part)}: "
         + _lower_first(live_text(review.live, review.horizon))
     ]
+    difference = live_difference_text(review.live, settings)
+    # The sentences of these verdicts give it themselves.
+    if difference and review.verdict not in (PartVerdict.NOT_CLEAR, PartVerdict.DISAGREE):
+        parts.append(difference)
     if review.backtest is not None:
         parts.append(backtest_text(review.backtest, review.good_years, review.years))
     return " ".join([*parts, verdict_text(review, settings)])
@@ -169,10 +195,13 @@ def verdict_text(review: PartReview, settings: LearningSettings) -> str:
             return f"No proposal: only {' and '.join(few)}; {settings.min_cases} are needed."
         case PartVerdict.NO_DIFFERENCE:
             return "No proposal: there is no difference between on and off to go by."
+        case PartVerdict.NOT_CLEAR:
+            return f"No proposal: {_not_clear_text(live, settings.min_clear)}"
         case PartVerdict.DISAGREE:
             return (
-                f"No proposal: live the difference is {_points(live.difference)} points, in the "
-                f"backtest {_points(review.backtest.overall.difference)}, so the two disagree."
+                f"No proposal: live the difference is {_points(live.difference)} points, with an "
+                f"uncertainty of {_size(live.standard_error)}, in the backtest "
+                f"{_points(review.backtest.overall.difference)}, so the two disagree."
             )
         case PartVerdict.TOO_FEW_YEARS:
             return (
@@ -189,6 +218,12 @@ def verdict_text(review: PartReview, settings: LearningSettings) -> str:
                 f"No proposal: its weight of {weight:g} is at the limit ({settings.min_weight:g} "
                 f"to {settings.max_weight:g})."
             )
+        case PartVerdict.OTHER_PART_FIRST:
+            return (
+                f"No proposal: the change of '{part_name(review.strategy, review.first_part)}' "
+                "comes first. Weights count relative to each other within a strategy, so two "
+                "changes at once would partly cancel."
+            )
         case PartVerdict.WAITING:
             return (
                 f"No new proposal: an earlier one, {change_text(weight, review.new_weight)}, "
@@ -203,16 +238,39 @@ def verdict_text(review: PartReview, settings: LearningSettings) -> str:
             )
 
 
+def _not_clear_text(live: PartFigures, min_clear: float) -> str:
+    error = live.standard_error
+    if error is None:
+        return "how far the live returns differ from each other is not known."
+    needed = min_clear * error
+    # More decimals where the difference would otherwise read as if it were large enough.
+    decimals = next(
+        (
+            digits
+            for digits in (1, 2)
+            if rounded(abs(live.difference), digits) < rounded(needed, digits)
+        ),
+        3,
+    )
+    return (
+        f"the live difference of {_points(live.difference, decimals)} points is not clear: its "
+        f"uncertainty is {_size(error, decimals)} points, and the difference would have to be at "
+        f"least {_size(needed, decimals)}."
+    )
+
+
 def change_text(old: float, new: float) -> str:
     """Return a change of a weight in words."""
     return f"{'raise' if new > old else 'lower'} its weight from {old:g} to {new:g}"
 
 
-def weight_proposal_text(proposal: WeightProposal) -> str:
+def weight_proposal_text(proposal: WeightProposal, settings: LearningSettings) -> str:
     """Return a proposed change with the figures that it rests on."""
+    difference = live_difference_text(proposal.live, settings)
     return (
         f"{part_title(proposal.strategy, proposal.part)}: "
         f"{_lower_first(live_text(proposal.live, proposal.horizon))} "
+        f"{'' if difference is None else f'{difference} '}"
         f"{backtest_text(proposal.backtest, proposal.good_years, proposal.years)} "
         f"Proposed: {change_text(proposal.old_weight, proposal.new_weight)}."
     )
@@ -431,9 +489,18 @@ def weight_moved_text(proposal: WeightProposal, weight: float | None) -> str:
 
 
 def next_review_text(last: datetime | None, settings: Settings, moment: datetime) -> str:
-    """Return when a scan run makes the next review."""
+    """Return when a scan run makes the next review.
+
+    Args:
+        last: When the last review with a live case was made; None if there is none.
+        settings: Application settings.
+        moment: The current time.
+    """
     if last is None:
-        return "The first scan run with a known outcome of a logged stock makes the first review."
+        return (
+            "A scan run makes it as soon as the outcome of a logged stock is known. A review "
+            "without any live case does not put it off."
+        )
     due = next_review(last, settings)
     if moment >= due:
         return "A review is due: the next scan run makes it."
@@ -503,10 +570,16 @@ def _cases(side: SideFigures) -> str:
     return "1 case" if side.cases == 1 else f"{side.cases:,} cases"
 
 
-def _points(difference: float) -> str:
-    shown = rounded(difference, 1)
+def _points(difference: float, decimals: int = 1) -> str:
+    shown = rounded(difference, decimals)
     # A small difference still has a sign, and the rule goes by the sign.
-    return f"{shown:+.1f}" if shown else f"{rounded(difference, 3):+.3f}"
+    return f"{shown:+.{decimals}f}" if shown else f"{rounded(difference, 3):+.3f}"
+
+
+def _size(points: float, decimals: int = 1) -> str:
+    """Return an uncertainty; a small one never reads as none."""
+    shown = rounded(points, decimals)
+    return f"{shown:.{decimals}f}" if shown or not points else f"{rounded(points, 3):.3f}"
 
 
 def _share(share: float) -> str:

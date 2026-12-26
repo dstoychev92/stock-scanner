@@ -2,7 +2,8 @@
 
 The rule was fixed before the first review of real data: do not tune it on the results. Live
 results and the backtest have to agree, because each alone is weak: the live cases are few and all
-from one stretch of the market, and the backtest found no weights that hold up.
+from one stretch of the market, and the backtest found no weights that hold up. Weights count only
+relative to the others of their strategy, so a review changes one part per strategy at most.
 """
 
 from collections.abc import Mapping
@@ -25,10 +26,12 @@ class PartVerdict(StrEnum):
     PROPOSED = "proposed"
     TOO_FEW_CASES = "too_few_cases"
     NO_DIFFERENCE = "no_difference"
+    NOT_CLEAR = "not_clear"
     DISAGREE = "disagree"
     TOO_FEW_YEARS = "too_few_years"
     YEARS_DISAGREE = "years_disagree"
     AT_LIMIT = "at_limit"
+    OTHER_PART_FIRST = "other_part_first"
     WAITING = "waiting"
     CHANGED_RECENTLY = "changed_recently"
     LIVE_ONLY = "live_only"
@@ -124,8 +127,9 @@ def judge_part(
 ) -> WeightJudgement:
     """Return what the rule says about the weight of a part.
 
-    A change is proposed only if there are enough live cases on both sides, the live difference and
-    that of the backtest have the same sign, and the backtest has it in enough of its years.
+    A change is proposed only if there are enough live cases on both sides, the live difference is
+    clear, it has the same sign as that of the backtest, and the backtest has it in enough of its
+    years. Which part of a strategy comes first is decided by the review.
 
     Args:
         weight: The weight in effect.
@@ -144,6 +148,8 @@ def judge_part(
         return judged(PartVerdict.TOO_FEW_CASES)
     if not live.sign or not sign:
         return judged(PartVerdict.NO_DIFFERENCE)
+    if not live.is_clear(settings.min_clear):
+        return judged(PartVerdict.NOT_CLEAR)
     if live.sign != sign:
         return judged(PartVerdict.DISAGREE)
     if len(counted) < settings.min_years:

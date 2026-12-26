@@ -17,7 +17,6 @@ from stock_scanner.explain.cost import reaches_limit, usage_cost
 from stock_scanner.explain.provider import ExplanationRequest
 from stock_scanner.explain.selection import SAMPLE_PROVIDER, ModelFactory, SelectedModel
 from stock_scanner.history.entry import Track
-from stock_scanner.history.outcomes import OutcomeState
 from stock_scanner.learning.lesson_prompt import (
     LESSON_PROMPT_VERSION,
     lesson_document,
@@ -26,7 +25,12 @@ from stock_scanner.learning.lesson_prompt import (
 from stock_scanner.learning.lesson_sample import sample_lessons
 from stock_scanner.learning.lesson_schema import lessons_schema
 from stock_scanner.learning.lessons import LessonProposal, checked_lessons
-from stock_scanner.learning.parts import BacktestParts
+from stock_scanner.learning.parts import (
+    BacktestParts,
+    first_live_day,
+    live_entries,
+    outcomes_known_on,
+)
 from stock_scanner.learning.review import Review, is_due, make_review
 from stock_scanner.learning.summary import LearningSummary
 from stock_scanner.learning.texts import (
@@ -52,11 +56,13 @@ _LOG_NAME = "Lessons"
 def review_is_due(settings: Settings, moment: datetime) -> bool:
     """Return whether a scan run has to make a review now; see `is_due`."""
     with closing(LearningStore(settings.storage.app_db)) as store:
-        last = store.newest_review_time()
+        last = store.newest_counted_review_time()
     has_outcomes = False
     if last is None:
         with closing(HistoryStore(settings.storage.app_db)) as log:
-            has_outcomes = any(entry.state is OutcomeState.KNOWN for entry in log.outcomes())
+            known = outcomes_known_on(moment.astimezone(UTC).date(), log.outcomes())
+            entries = live_entries(log.rated_entries(Track.MAIN)) if known else []
+            has_outcomes = first_live_day(entries, known) is not None
     return is_due(last, has_outcomes, settings, moment)
 
 

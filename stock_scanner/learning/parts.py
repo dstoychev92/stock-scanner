@@ -11,7 +11,8 @@ open of the next session, as every case there does.
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from statistics import fmean
+from math import inf, sqrt
+from statistics import fmean, stdev
 
 import numpy as np
 import pandas as pd
@@ -40,11 +41,14 @@ class SideFigures:
         cases: Number of cases.
         mean_return_percent: Their mean return; None without a case, like the next.
         gain_share: Share of them with a return above zero, as a fraction.
+        return_deviation: The sample standard deviation of the returns, in percentage points. None
+            with fewer than two cases, and in the backtest, which is judged by its years.
     """
 
     cases: int
     mean_return_percent: float | None
     gain_share: float | None
+    return_deviation: float | None = None
 
 
 @dataclass(frozen=True)
@@ -72,6 +76,37 @@ class PartFigures:
         if self.difference is None:
             return 0
         return int(np.sign(without_rounding_errors(self.difference)))
+
+    @property
+    def standard_error(self) -> float | None:
+        """The uncertainty of the difference, in percentage points; None if it is not known.
+
+        It takes the cases as independent. Those of one stock on nearby days overlap, so the real
+        uncertainty is larger.
+        """
+        on, off = self.on.return_deviation, self.off.return_deviation
+        if on is None or off is None:
+            return None
+        return sqrt(on**2 / self.on.cases + off**2 / self.off.cases)
+
+    @property
+    def clearness(self) -> float | None:
+        """The size of the difference as a multiple of its standard error; None if not known.
+
+        Without any uncertainty every difference is infinitely clear, and no difference is not
+        clear at all.
+        """
+        error = self.standard_error
+        if error is None or self.difference is None:
+            return None
+        if not self.sign:
+            return 0.0
+        return abs(self.difference) / error if error else inf
+
+    def is_clear(self, min_clear: float) -> bool | None:
+        """Return whether the difference is clear enough (`[learning] min_clear`)."""
+        clearness = self.clearness
+        return None if clearness is None else bool(without_rounding_errors(clearness) >= min_clear)
 
 
 @dataclass(frozen=True)
@@ -172,6 +207,20 @@ def live_entries(entries: Iterable[LogEntry]) -> list[LogEntry]:
     return list(first.values())
 
 
+def first_live_day(entries: Iterable[LogEntry], outcomes: Iterable[Outcome]) -> date | None:
+    """Return the scan date of the oldest live case; None if there is no live case.
+
+    Args:
+        entries: The result of `live_entries`.
+        outcomes: The outcomes that may be used (`outcomes_known_on`).
+    """
+    known = {(ticker, day) for ticker, day, _ in known_returns(outcomes)}
+    return min(
+        (entry.scan_date for entry in entries if (entry.ticker, entry.scan_date) in known),
+        default=None,
+    )
+
+
 def live_figures(
     entries: Sequence[LogEntry], outcomes: Iterable[Outcome], horizon: int, is_on: IsOn
 ) -> PartFigures:
@@ -235,5 +284,8 @@ def _live_side(returns: Sequence[float]) -> SideFigures:
     if not returns:
         return SideFigures(0, None, None)
     return SideFigures(
-        len(returns), fmean(returns), fmean(bool(is_gain(change)) for change in returns)
+        len(returns),
+        fmean(returns),
+        fmean(bool(is_gain(change)) for change in returns),
+        stdev(returns) if len(returns) > 1 else None,
     )

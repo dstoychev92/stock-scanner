@@ -75,7 +75,8 @@ class LearningView:
         lessons_version: Their version.
         lessons_versions: All versions of the lessons, the newest first.
         record: What the model is told about its record.
-        next_review: From when on a scan run makes the next review; None before the first one.
+        next_review: From when on a scan run makes the next review; None before the first
+            one with a live case.
         next_review_text: That as a sentence.
         waiting: How many proposals the user can decide about.
     """
@@ -105,11 +106,11 @@ def learning_view(settings: Settings, moment: datetime) -> LearningView:
         review = store.newest_review()
         waiting = [stored for stored in store.open_proposals() if stored.is_waiting]
         own = [] if review is None else store.proposals_of(review.id)
+        last = store.newest_counted_review_time()
         versions, lessons = store.weights_versions(), store.lessons_versions()
     newest = versions[0] if versions else None
     in_effect = with_weights(settings, newest)
     standing = {change.version for change in standing_changes(versions).values()}
-    last = None if review is None else review.reviewed_at
     known = {stored.id for stored in own}
     return LearningView(
         review=review,

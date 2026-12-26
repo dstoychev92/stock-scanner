@@ -2867,9 +2867,11 @@ export interface components {
          * @description What a review says about a part of a strategy.
          *
          *     `part` is the id of a component of the strategy, or `quality` for company quality, which has
-         *     figures but never a proposal: then `weight` and `backtest` are null. `new_weight` is the
-         *     proposed weight, also that of an earlier proposal that still waits. `text` says all of it in
-         *     sentences, `verdict_text` only the proposal or why there is none.
+         *     figures but never a proposal: then `weight` and `backtest` are null. `live_standard_error` is
+         *     the uncertainty of the live difference in percentage points, `live_is_clear` whether the
+         *     difference is large enough against it; both are null with fewer than two cases on a side.
+         *     `new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`
+         *     says all of it in sentences, `verdict_text` only the proposal or why there is none.
          */
         LearningPartOut: {
             strategy: components["schemas"]["Strategy"];
@@ -2884,6 +2886,10 @@ export interface components {
             /** Weight */
             weight: number | null;
             live: components["schemas"]["LearningFiguresOut"];
+            /** Live Standard Error */
+            live_standard_error: number | null;
+            /** Live Is Clear */
+            live_is_clear: boolean | null;
             backtest: components["schemas"]["LearningBacktestOut"] | null;
             verdict: components["schemas"]["PartVerdict"];
             /** Verdict Name */
@@ -2907,6 +2913,7 @@ export interface components {
          * @description Everything about learning from results.
          *
          *     `review` is null before the first review, and `no_review_text` then says how one comes about.
+         *     `next_review` is null as long as no review had a live case: only those put off the next.
          *     The proposals are those of the newest review, and earlier ones that still wait. `notes` must be
          *     shown with any of it. `message` says what a request that changed something did; else null.
          */
@@ -3618,7 +3625,7 @@ export interface components {
          * @description What a review says about the weight of a part.
          * @enum {string}
          */
-        PartVerdict: "proposed" | "too_few_cases" | "no_difference" | "disagree" | "too_few_years" | "years_disagree" | "at_limit" | "waiting" | "changed_recently" | "live_only";
+        PartVerdict: "proposed" | "too_few_cases" | "no_difference" | "not_clear" | "disagree" | "too_few_years" | "years_disagree" | "at_limit" | "other_part_first" | "waiting" | "changed_recently" | "live_only";
         /**
          * PlanFiguresOut
          * @description The figures of simulated trades. `open` are those that have not ended, at the last close.

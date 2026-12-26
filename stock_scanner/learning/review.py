@@ -1,7 +1,7 @@
 """One review: how the parts and the outlooks did, and what follows from it by the rules. Pure."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 
 from stock_scanner.config import Settings
@@ -18,6 +18,7 @@ from stock_scanner.learning.parts import (
     BacktestParts,
     PartFigures,
     PartHistory,
+    first_live_day,
     live_entries,
     live_figures,
     live_part_figures,
@@ -34,6 +35,7 @@ from stock_scanner.learning.weights import (
     judge_part,
 )
 from stock_scanner.market_calendar import MarketCalendar
+from stock_scanner.numeric import without_rounding_errors
 from stock_scanner.strategies import Strategy
 from stock_scanner.track_record.cases import model_outlooks
 from stock_scanner.track_record.record import AdjustmentRecord, adjustment_record
@@ -57,6 +59,7 @@ class PartReview:
         new_weight: The proposed weight, also that of an earlier proposal that still waits.
         good_years: Years of the backtest with the same sign as its difference over everything.
         years: Its years with cases on both sides.
+        first_part: For `OTHER_PART_FIRST` the part whose change is proposed or waits; else None.
     """
 
     strategy: Strategy
@@ -69,6 +72,7 @@ class PartReview:
     new_weight: float | None = None
     good_years: int = 0
     years: int = 0
+    first_part: str | None = None
 
 
 @dataclass(frozen=True)
@@ -123,9 +127,9 @@ def is_due(last: datetime | None, has_outcomes: bool, settings: Settings, moment
     """Return whether a scan run has to make a review.
 
     Args:
-        last: When the last one was made; None if there is none. The first is due as soon as an
-            outcome is known: before that it could say nothing, and the next would be a month away.
-        has_outcomes: Whether any logged outcome is known.
+        last: When the last one with a live case was made; None if there is none. One without any
+            case could say nothing, so it does not put off the next.
+        has_outcomes: Whether there is a live case now (`first_live_day`).
         settings: How long a review counts.
         moment: The current time.
     """
@@ -174,13 +178,9 @@ def make_review(
     parts, proposals, outdated = _review_weights(
         cases, known, backtest, versions, waiting, settings, moment
     )
-    with_outcome = {(outcome.ticker, outcome.scan_date) for outcome in known}
     review = Review(
         reviewed_at=moment,
-        first_day=min(
-            (entry.scan_date for entry in cases if (entry.ticker, entry.scan_date) in with_outcome),
-            default=None,
-        ),
+        first_day=first_live_day(cases, known),
         last_day=day,
         weights_version=settings.strategies.weights_version,
         lessons_version=lessons_version,
@@ -218,10 +218,10 @@ def _review_weights(
     }
     parts, proposals, still_waiting = [], [], set()
     for strategy in Strategy:
-        horizon = part_horizon(strategy, settings)
-        weights = settings.strategies.of(strategy).weights
+        own = []
         for part, live in live_part_figures(cases, outcomes, strategy, settings).items():
-            history, weight = backtest.parts[strategy][part], weights[part]
+            history = backtest.parts[strategy][part]
+            weight = settings.strategies.of(strategy).weights[part]
             judged = judge_part(weight, live, history, settings.learning)
             verdict = judged.verdict
             if verdict is PartVerdict.PROPOSED:
@@ -235,38 +235,65 @@ def _review_weights(
                     still_waiting.add(earlier.id)
                 elif changed is not None and moment < next_review(changed, settings):
                     verdict = PartVerdict.CHANGED_RECENTLY
-                else:
-                    proposals.append(
-                        WeightProposal(
-                            strategy=strategy,
-                            part=part,
-                            horizon=horizon,
-                            old_weight=weight,
-                            new_weight=judged.new_weight,
-                            live=live,
-                            backtest=history,
-                            good_years=judged.good_years,
-                            years=judged.years,
-                        )
-                    )
-            parts.append(
+            has_weight = verdict in (PartVerdict.PROPOSED, PartVerdict.WAITING)
+            own.append(
                 PartReview(
                     strategy=strategy,
                     part=part,
-                    horizon=horizon,
+                    horizon=part_horizon(strategy, settings),
                     weight=weight,
                     live=live,
                     backtest=history,
                     verdict=verdict,
-                    new_weight=None
-                    if verdict is PartVerdict.CHANGED_RECENTLY
-                    else judged.new_weight,
+                    new_weight=judged.new_weight if has_weight else None,
                     good_years=judged.good_years,
                     years=judged.years,
                 )
             )
+        own = _one_change(own)
+        parts += own
+        proposals += [_proposal(part) for part in own if part.verdict is PartVerdict.PROPOSED]
     outdated = [stored.id for stored in open_weights.values() if stored.id not in still_waiting]
     return parts, proposals, outdated
+
+
+def _one_change(parts: list[PartReview]) -> list[PartReview]:
+    """Return the parts of one strategy with one change at most.
+
+    That is the one that waits for the user already, else the one with the clearest live
+    difference; of equal ones the first.
+    """
+    passing = [part for part in parts if part.verdict is PartVerdict.PROPOSED]
+    waiting = [part for part in parts if part.verdict is PartVerdict.WAITING]
+    if not passing:
+        return parts
+    clearest = max(passing, key=lambda part: without_rounding_errors(part.live.clearness))
+    first = waiting[0] if waiting else clearest
+    return [
+        replace(
+            part,
+            verdict=PartVerdict.OTHER_PART_FIRST,
+            new_weight=None,
+            first_part=first.part,
+        )
+        if part.verdict is PartVerdict.PROPOSED and part is not first
+        else part
+        for part in parts
+    ]
+
+
+def _proposal(part: PartReview) -> WeightProposal:
+    return WeightProposal(
+        strategy=part.strategy,
+        part=part.part,
+        horizon=part.horizon,
+        old_weight=part.weight,
+        new_weight=part.new_weight,
+        live=part.live,
+        backtest=part.backtest,
+        good_years=part.good_years,
+        years=part.years,
+    )
 
 
 def _review_quality(

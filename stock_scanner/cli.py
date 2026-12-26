@@ -126,7 +126,7 @@ from stock_scanner.company.provider import NewsItem
 from stock_scanner.company.refresh import RefreshReport, refresh_figures, utc_now
 from stock_scanner.company.summary import CompanyFact, FactKind, company_facts, summary_text
 from stock_scanner.company.texts import NO_DESCRIPTION_TEXT, UNKNOWN_FACT_TEXT, news_gap_text
-from stock_scanner.config import Settings, load_settings
+from stock_scanner.config import LearningSettings, Settings, load_settings
 from stock_scanner.eligibility import failed_filters
 from stock_scanner.explain.explanation import Explanation, NewsSource
 from stock_scanner.explain.report import ExplainReport
@@ -2639,7 +2639,7 @@ def _learn_show(settings: Settings, options: argparse.Namespace) -> int:
     print(f"\n=== {learning_texts.WEIGHTS_TITLE} ===")
     for part in review.parts:
         print(f"  {learning_texts.part_text(part, rules)}")
-    _print_weight_proposals(view)
+    _print_weight_proposals(view, rules)
     _print_adjustments(review.adjustment, settings.track_record.min_cases)
     print(f"\n=== {learning_texts.OUTLOOKS_TITLE} ===")
     print(f"  {learning_texts.summary_text(review)}")
@@ -2657,11 +2657,11 @@ def _learn_show(settings: Settings, options: argparse.Namespace) -> int:
     return 0
 
 
-def _print_weight_proposals(view: LearningView) -> None:
+def _print_weight_proposals(view: LearningView, rules: LearningSettings) -> None:
     own = [stored for stored in view.proposals if isinstance(stored.content, WeightProposal)]
     print("\nProposed changes" if own else "\nNo change of a weight is proposed.")
     for stored in own:
-        print(f"  {stored.id}: {learning_texts.weight_proposal_text(stored.content)}")
+        print(f"  {stored.id}: {learning_texts.weight_proposal_text(stored.content, rules)}")
         _print_state(stored)
 
 

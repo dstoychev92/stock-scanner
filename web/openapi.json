@@ -6838,6 +6838,28 @@
           "live": {
             "$ref": "#/components/schemas/LearningFiguresOut"
           },
+          "live_standard_error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Standard Error"
+          },
+          "live_is_clear": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Is Clear"
+          },
           "backtest": {
             "anyOf": [
               {
@@ -6884,6 +6906,8 @@
           "horizon",
           "weight",
           "live",
+          "live_standard_error",
+          "live_is_clear",
           "backtest",
           "verdict",
           "verdict_name",
@@ -6892,7 +6916,7 @@
           "text"
         ],
         "title": "LearningPartOut",
-        "description": "What a review says about a part of a strategy.\n\n`part` is the id of a component of the strategy, or `quality` for company quality, which has\nfigures but never a proposal: then `weight` and `backtest` are null. `new_weight` is the\nproposed weight, also that of an earlier proposal that still waits. `text` says all of it in\nsentences, `verdict_text` only the proposal or why there is none."
+        "description": "What a review says about a part of a strategy.\n\n`part` is the id of a component of the strategy, or `quality` for company quality, which has\nfigures but never a proposal: then `weight` and `backtest` are null. `live_standard_error` is\nthe uncertainty of the live difference in percentage points, `live_is_clear` whether the\ndifference is large enough against it; both are null with fewer than two cases on a side.\n`new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`\nsays all of it in sentences, `verdict_text` only the proposal or why there is none."
       },
       "LearningRequest": {
         "properties": {},
@@ -7057,7 +7081,7 @@
           "message"
         ],
         "title": "LearningResponse",
-        "description": "Everything about learning from results.\n\n`review` is null before the first review, and `no_review_text` then says how one comes about.\nThe proposals are those of the newest review, and earlier ones that still wait. `notes` must be\nshown with any of it. `message` says what a request that changed something did; else null."
+        "description": "Everything about learning from results.\n\n`review` is null before the first review, and `no_review_text` then says how one comes about.\n`next_review` is null as long as no review had a live case: only those put off the next.\nThe proposals are those of the newest review, and earlier ones that still wait. `notes` must be\nshown with any of it. `message` says what a request that changed something did; else null."
       },
       "LearningReviewOut": {
         "properties": {
@@ -8728,10 +8752,12 @@
           "proposed",
           "too_few_cases",
           "no_difference",
+          "not_clear",
           "disagree",
           "too_few_years",
           "years_disagree",
           "at_limit",
+          "other_part_first",
           "waiting",
           "changed_recently",
           "live_only"

@@ -31,11 +31,14 @@ NOW = datetime(2024, 9, 2, 12, tzinfo=UTC)
 FIRST_DAY = date(2024, 6, 14)
 
 
-def figures(on: int, off: int, difference: float) -> PartFigures:
-    """Figures with these numbers of cases; a side without a case has no return."""
+def figures(on: int, off: int, difference: float, deviation: float | None = 0.2) -> PartFigures:
+    """Figures with these numbers of cases; a side without a case has no return.
+
+    With the usual deviation a difference of 0.5 points is clear from 20 cases a side on.
+    """
 
     def side(cases: int, mean: float) -> SideFigures:
-        return SideFigures(cases, mean, 0.5) if cases else SideFigures(0, None, None)
+        return SideFigures(cases, mean, 0.5, deviation) if cases else SideFigures(0, None, None)
 
     return PartFigures(side(on, difference), side(off, 0.0))
 
@@ -43,8 +46,8 @@ def figures(on: int, off: int, difference: float) -> PartFigures:
 def past(difference: float, years: Sequence[float] = (0.2,) * 11) -> PartHistory:
     """A backtest with this difference overall and in each of its years."""
     return PartHistory(
-        figures(500, 500, difference),
-        tuple(YearFigures(2015 + n, figures(50, 50, own)) for n, own in enumerate(years)),
+        figures(500, 500, difference, None),
+        tuple(YearFigures(2015 + n, figures(50, 50, own, None)) for n, own in enumerate(years)),
     )
 
 

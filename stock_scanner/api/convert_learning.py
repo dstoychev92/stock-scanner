@@ -1,7 +1,5 @@
 """Turns the reviews, proposals and versions of what was learned into the JSON shapes."""
 
-from dataclasses import asdict
-
 from stock_scanner.api.convert_history import adjustment_response
 from stock_scanner.api.schemas import (
     ApprovedLessonOut,
@@ -165,6 +163,8 @@ def _part(part: PartReview, settings: Settings) -> LearningPartOut:
         horizon=part.horizon,
         weight=part.weight,
         live=_figures(part.live),
+        live_standard_error=part.live.standard_error,
+        live_is_clear=part.live.is_clear(settings.learning.min_clear),
         backtest=None
         if part.backtest is None
         else _backtest(part.backtest, part.good_years, part.years),
@@ -194,7 +194,9 @@ def _figures(figures: PartFigures) -> LearningFiguresOut:
 
 
 def _side(side: SideFigures) -> LearningSideOut:
-    return LearningSideOut(**asdict(side))
+    return LearningSideOut(
+        cases=side.cases, mean_return_percent=side.mean_return_percent, gain_share=side.gain_share
+    )
 
 
 def _summary(summary: LearningSummary, text: str, settings: Settings) -> LearningSummaryOut:
@@ -247,7 +249,7 @@ def _weight_proposal(
 ) -> WeightProposalOut:
     return WeightProposalOut(
         **_decided(stored, settings),
-        text=weight_proposal_text(proposal),
+        text=weight_proposal_text(proposal, settings.learning),
         strategy=proposal.strategy,
         strategy_name=STRATEGIES[proposal.strategy].name,
         part=proposal.part,

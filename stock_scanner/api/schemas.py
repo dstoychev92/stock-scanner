@@ -2512,9 +2512,11 @@ class LearningPartOut(BaseModel):
     """What a review says about a part of a strategy.
 
     `part` is the id of a component of the strategy, or `quality` for company quality, which has
-    figures but never a proposal: then `weight` and `backtest` are null. `new_weight` is the
-    proposed weight, also that of an earlier proposal that still waits. `text` says all of it in
-    sentences, `verdict_text` only the proposal or why there is none.
+    figures but never a proposal: then `weight` and `backtest` are null. `live_standard_error` is
+    the uncertainty of the live difference in percentage points, `live_is_clear` whether the
+    difference is large enough against it; both are null with fewer than two cases on a side.
+    `new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`
+    says all of it in sentences, `verdict_text` only the proposal or why there is none.
     """
 
     strategy: Strategy
@@ -2524,6 +2526,8 @@ class LearningPartOut(BaseModel):
     horizon: int
     weight: float | None
     live: LearningFiguresOut
+    live_standard_error: float | None
+    live_is_clear: bool | None
     backtest: LearningBacktestOut | None
     verdict: PartVerdict
     verdict_name: str
@@ -2730,6 +2734,7 @@ class LearningResponse(BaseModel):
     """Everything about learning from results.
 
     `review` is null before the first review, and `no_review_text` then says how one comes about.
+    `next_review` is null as long as no review had a live case: only those put off the next.
     The proposals are those of the newest review, and earlier ones that still wait. `notes` must be
     shown with any of it. `message` says what a request that changed something did; else null.
     """

@@ -141,10 +141,14 @@ class LearningStore:
             None if row is None else replace(_REVIEW.validate_json(row["document"]), id=row["id"])
         )
 
-    def newest_review_time(self) -> datetime | None:
-        """Return when the last review was made; None if there is none."""
+    def newest_counted_review_time(self) -> datetime | None:
+        """Return when the last review with a live case was made; None if there is none.
+
+        `first_day` in the stored review is the date of its oldest case.
+        """
         text = self._connection.execute(
-            "SELECT reviewed_at FROM learning_reviews ORDER BY id DESC LIMIT 1"
+            "SELECT reviewed_at FROM learning_reviews"
+            " WHERE json_extract(document, '$.first_day') IS NOT NULL ORDER BY id DESC LIMIT 1"
         ).fetchone()
         return None if text is None else datetime.fromisoformat(text["reviewed_at"])
 
