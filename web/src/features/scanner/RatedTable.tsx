@@ -3,6 +3,8 @@ import { type ReactNode, type RefObject, useCallback, useMemo } from "react"
 
 import type { Meta, Scan, ScanRow, Strategy } from "@/api/types"
 import { RatingChip } from "@/components/RatingChip"
+import { HeldTag } from "@/features/portfolio/HeldTag"
+import { RowBuyButton } from "@/features/portfolio/record/RowBuyButton"
 import { DASH, formatPrice } from "@/lib/format"
 
 import { EarningsTag } from "./EarningsTag"
@@ -156,6 +158,7 @@ function ratedColumns(
         <StockName
           ticker={row.original.ticker}
           name={row.original.name}
+          mark={<HeldTag ticker={row.original.ticker} />}
           flags={
             <>
               <EarningsTag earnings={row.original.earnings} meta={meta} />
@@ -230,11 +233,14 @@ function ratedColumns(
     },
     {
       id: "more",
-      header: () => <span className="sr-only">Details</span>,
+      header: () => <span className="sr-only">Purchase and details</span>,
       cell: ({ row }) => (
-        <MoreButton ticker={row.original.ticker} onOpen={onOpen} />
+        <span className="flex justify-end gap-1">
+          <RowBuyButton ticker={row.original.ticker} />
+          <MoreButton ticker={row.original.ticker} onOpen={onOpen} />
+        </span>
       ),
-      meta: { className: "w-15 text-right" },
+      meta: { className: "w-26" },
     },
   ]
 }

@@ -16,13 +16,20 @@ import type {
   Meta,
   News,
   PlanTests,
+  Portfolio,
+  PortfolioPrefill,
+  PositionDetails,
+  RecordedTransaction,
   Scan,
   ScanStatus,
+  Split,
   StockChance,
   StockHistory,
   StockPlans,
   StoredCheck,
   TrackRecord,
+  TransactionRequest,
+  TransactionValues,
 } from "./types"
 
 /** A request that failed. `status` is null if no answer came at all. */
@@ -163,11 +170,81 @@ export const api = {
 
   companyStatus: (signal?: AbortSignal): Promise<CompanyStatus> =>
     answer(client.GET("/api/company/status", { signal })),
+
+  portfolio: (signal?: AbortSignal): Promise<Portfolio> =>
+    answer(client.GET("/api/portfolio", { signal })),
+
+  position: (id: number, signal?: AbortSignal): Promise<PositionDetails> =>
+    answer(
+      client.GET("/api/portfolio/positions/{position_id}", {
+        params: { path: { position_id: id } },
+        signal,
+      })
+    ),
+
+  portfolioPrefill: (
+    ticker: string,
+    signal?: AbortSignal
+  ): Promise<PortfolioPrefill> =>
+    answer(
+      client.GET("/api/portfolio/prefill/{ticker}", {
+        params: { path: { ticker } },
+        signal,
+      })
+    ),
+
+  addTransaction: (request: TransactionRequest): Promise<RecordedTransaction> =>
+    answer(client.POST("/api/portfolio/transactions", { body: request })),
+
+  changeTransaction: (
+    id: number,
+    values: TransactionValues
+  ): Promise<RecordedTransaction> =>
+    answer(
+      client.PUT("/api/portfolio/transactions/{transaction_id}", {
+        params: { path: { transaction_id: id } },
+        body: values,
+      })
+    ),
+
+  deleteTransaction: async (id: number): Promise<void> => {
+    await send(
+      client.DELETE("/api/portfolio/transactions/{transaction_id}", {
+        params: { path: { transaction_id: id } },
+      })
+    )
+  },
+
+  decideSplit: (
+    ticker: string,
+    date: string,
+    applied: boolean
+  ): Promise<Split> =>
+    answer(
+      client.PUT("/api/portfolio/splits/{ticker}/{day}", {
+        params: { path: { ticker, day: date } },
+        body: { applied },
+      })
+    ),
 }
 
-async function answer<T>(
-  call: Promise<{ data?: T; error?: unknown; response: Response }>
-): Promise<T> {
+/** The files of the portfolio, for links that download them. */
+export const PORTFOLIO_FILES = {
+  transactions: "/api/portfolio/export/transactions.csv",
+  positions: "/api/portfolio/export/positions.csv",
+} satisfies Record<string, keyof paths>
+
+type Call<T> = Promise<{ data?: T; error?: unknown; response: Response }>
+
+/** The body of a good answer. */
+async function answer<T>(call: Call<T>): Promise<T> {
+  const { data, response } = await send(call)
+  if (data === undefined) throw failure(undefined, response)
+  return data
+}
+
+/** A good answer, which can be without a body. */
+async function send<T>(call: Call<T>): Call<T> {
   let result
   try {
     result = await call
@@ -177,14 +254,15 @@ async function answer<T>(
     }
     throw new ApiError("The app's server does not answer.", null)
   }
-  if (result.data === undefined) {
-    const { status } = result.response
-    throw new ApiError(
-      detail(result.error) ?? `The server answered with an error (${status}).`,
-      status
-    )
-  }
-  return result.data
+  if (!result.response.ok) throw failure(result.error, result.response)
+  return result
+}
+
+function failure(error: unknown, { status }: Response): ApiError {
+  return new ApiError(
+    detail(error) ?? `The server answered with an error (${status}).`,
+    status
+  )
 }
 
 /** The API's own explanation; invalid input has a list there instead of a text. */

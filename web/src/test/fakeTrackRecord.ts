@@ -192,7 +192,11 @@ export const SCORED: TrackRecord = {
   },
 }
 
-const FROM_A_RUN: LogSource = { id: "daily_run", name: "A run", mark: null }
+export const FROM_A_RUN: LogSource = {
+  id: "daily_run",
+  name: "A run",
+  mark: null,
+}
 export const FROM_A_CHECK: LogSource = {
   id: "check_on_demand",
   name: "From a check on demand",

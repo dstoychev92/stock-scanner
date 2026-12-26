@@ -4,6 +4,12 @@ import type { ReactNode } from "react"
 import { useRunningCheck } from "@/api/queries"
 import { Button } from "@/components/ui/button"
 import { useStartCheck } from "@/features/check/useStartCheck"
+import { HeldTag } from "@/features/portfolio/HeldTag"
+import { BuyButton } from "@/features/portfolio/record/BuyButton"
+import { SellButton } from "@/features/portfolio/record/SellButton"
+import { useOpenPosition } from "@/features/portfolio/useOpenPosition"
+
+import { CurrentRowContext } from "./currentRow"
 
 interface DetailsLayoutProps {
   ticker: string
@@ -27,18 +33,27 @@ export function DetailsLayout({
 }: DetailsLayoutProps) {
   const startCheck = useStartCheck()
   const isChecking = useRunningCheck() !== null
+  const position = useOpenPosition(ticker)
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-start gap-3 border-b px-3 py-2">
         <div className="min-w-0 flex-1">
           <h2 className="flex items-baseline gap-2">
             <span className="text-base font-semibold">{ticker}</span>
+            {/* In the panel everything is a tab stop, as in the current row of the table. */}
+            <CurrentRowContext value>
+              <HeldTag ticker={ticker} />
+            </CurrentRowContext>
             <span className="truncate" title={name}>
               {name}
             </span>
           </h2>
           <p className="text-muted-foreground">{summary}</p>
         </div>
+        <span className="flex gap-1">
+          <BuyButton ticker={ticker} />
+          {position && <SellButton position={position} />}
+        </span>
         <Button
           size="sm"
           variant="outline"

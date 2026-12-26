@@ -1,4 +1,5 @@
 export const SCANNER = { path: "/scanner", name: "Scanner" }
+export const PORTFOLIO = { path: "/portfolio", name: "Portfolio" }
 export const BACKTEST = { path: "/backtest", name: "Backtest" }
 export const TRACK_RECORD = { path: "/track-record", name: "Track record" }
 
@@ -11,5 +12,12 @@ export function checkPath(ticker: string): string {
   return `/check/${encodeURIComponent(ticker)}`
 }
 
+/** The page about one position, by the id of its first purchase. */
+export const POSITION = { path: "/portfolio/:id" }
+
+export function positionPath(id: number): string {
+  return `${PORTFOLIO.path}/${id}`
+}
+
 /** The sections in the navigation. Only those that exist. */
-export const SECTIONS = [SCANNER, BACKTEST, TRACK_RECORD, CHANCE]
+export const SECTIONS = [SCANNER, PORTFOLIO, BACKTEST, TRACK_RECORD, CHANCE]

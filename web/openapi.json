@@ -5605,6 +5605,9 @@
           "plans": {
             "$ref": "#/components/schemas/PlansInfo"
           },
+          "portfolio": {
+            "$ref": "#/components/schemas/PortfolioInfo"
+          },
           "quality": {
             "$ref": "#/components/schemas/DescribedName"
           },
@@ -5713,6 +5716,7 @@
           "rating",
           "chance",
           "plans",
+          "portfolio",
           "quality",
           "company_figures",
           "figure_scopes",
@@ -6831,6 +6835,35 @@
         "title": "PlansResponse",
         "description": "The tests of the plans that are stored with the newest backtest."
       },
+      "PortfolioInfo": {
+        "properties": {
+          "record_note": {
+            "type": "string",
+            "title": "Record Note"
+          },
+          "strategy_note": {
+            "type": "string",
+            "title": "Strategy Note"
+          },
+          "edit_note": {
+            "type": "string",
+            "title": "Edit Note"
+          },
+          "delete_note": {
+            "type": "string",
+            "title": "Delete Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "record_note",
+          "strategy_note",
+          "edit_note",
+          "delete_note"
+        ],
+        "title": "PortfolioInfo",
+        "description": "What the forms for purchases and sales say.\n\n`record_note` belongs to each of them, `strategy_note` to the choice of a strategy. `edit_note`\nsays what cannot be changed, `delete_note` what is lost."
+      },
       "PortfolioPrefillResponse": {
         "properties": {
           "ticker": {
@@ -6902,7 +6935,7 @@
           "shares_held"
         ],
         "title": "PortfolioPrefillResponse",
-        "description": "What the forms for a purchase and a sale of a stock start with.\n\n`price` is the newest cached close; null without one. `shares_held` is null if the records of\nthe stock do not add up. `best_strategy` is null if none fits."
+        "description": "What the forms for a purchase and a sale of a stock start with.\n\n`price` is the newest cached close; null without one. `shares_held` has as many decimals as can\nbe typed, so that it can be sold as it is; null if the records of the stock do not add up.\n`best_strategy` is null if none fits."
       },
       "PortfolioResponse": {
         "properties": {
@@ -7312,6 +7345,17 @@
           "state": {
             "$ref": "#/components/schemas/SnapshotState"
           },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
           "scan_date": {
             "anyOf": [
               {
@@ -7462,6 +7506,7 @@
         "required": [
           "taken_at",
           "state",
+          "message",
           "scan_date",
           "date_note",
           "close",
@@ -7478,7 +7523,7 @@
           "plan"
         ],
         "title": "PurchaseSnapshotOut",
-        "description": "What the app showed when a purchase was recorded. It never changes.\n\nUnless `state` is `rated`, the ratings, signs, quality and level are empty. `date_note` is set\nif the scan is not from before the purchase, so that it knows more than the buyer did."
+        "description": "What the app showed when a purchase was recorded. It never changes.\n\nUnless `state` is `rated`, the ratings, signs, quality and level are empty, and `message` says\nwhy. `date_note` is set\nif the scan is not from before the purchase, so that it knows more than the buyer did."
       },
       "QualityOut": {
         "properties": {

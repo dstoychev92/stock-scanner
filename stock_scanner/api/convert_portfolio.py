@@ -46,7 +46,13 @@ from stock_scanner.portfolio.plan_status import (
     plan_sentences,
 )
 from stock_scanner.portfolio.positions import Movement, Valuation
-from stock_scanner.portfolio.snapshot import PurchaseSnapshot, ShownOutlook, ShownPlan, ShownRating
+from stock_scanner.portfolio.snapshot import (
+    PurchaseSnapshot,
+    ShownOutlook,
+    ShownPlan,
+    ShownRating,
+    SnapshotState,
+)
 from stock_scanner.portfolio.splits import AdjustedTransaction, Split
 from stock_scanner.portfolio.summary import Totals
 from stock_scanner.portfolio.transactions import TransactionForm
@@ -59,6 +65,12 @@ from stock_scanner.portfolio.view import (
 )
 from stock_scanner.rating import rating_color
 from stock_scanner.strategies import Strategy
+
+_NOT_RATED_THEN = {
+    SnapshotState.EXCLUDED: texts.EXCLUDED_THEN_TEXT,
+    SnapshotState.NOT_IN_SCAN: texts.NOT_IN_SCAN_THEN_TEXT,
+    SnapshotState.NO_SCAN: texts.NO_SCAN_THEN_TEXT,
+}
 
 
 def transaction_form(values: TransactionValues) -> TransactionForm:
@@ -227,6 +239,7 @@ def _snapshot(snapshot: PurchaseSnapshot, bought: date, settings: Settings) -> P
     return PurchaseSnapshotOut(
         taken_at=snapshot.taken_at,
         state=snapshot.state,
+        message=_NOT_RATED_THEN.get(snapshot.state),
         scan_date=snapshot.scan_date,
         date_note=late,
         close=snapshot.close,

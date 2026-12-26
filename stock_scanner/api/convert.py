@@ -54,6 +54,7 @@ from stock_scanner.api.schemas import (
     NewsSourceOut,
     OrderInfo,
     OutlookOut,
+    PortfolioInfo,
     QualityOut,
     RatingCheckOut,
     RatingInfo,
@@ -168,6 +169,7 @@ from stock_scanner.invalidation import invalidation_level
 from stock_scanner.jobs import JobStatus
 from stock_scanner.market_conditions import COMPONENT_NAMES, MarketDay, figure_descriptions
 from stock_scanner.numeric import plain_value
+from stock_scanner.portfolio import texts as portfolio_texts
 from stock_scanner.quality import DatedQuality
 from stock_scanner.rating import rating_color
 from stock_scanner.scan import (
@@ -237,6 +239,12 @@ def meta_response(settings: Settings) -> MetaResponse:
         rating=_rating_info(),
         chance=chance_info(settings),
         plans=plans_info(settings),
+        portfolio=PortfolioInfo(
+            record_note=portfolio_texts.RECORD_NOTE,
+            strategy_note=portfolio_texts.STRATEGY_NOTE,
+            edit_note=portfolio_texts.EDIT_NOTE,
+            delete_note=portfolio_texts.DELETE_NOTE,
+        ),
         quality=DescribedName(name=QUALITY_NAME, description=QUALITY_TEXT),
         company_figures=[CompanyFigureInfo(**asdict(figure)) for figure in FIGURES.values()],
         figure_scopes=_named(SCOPE_NAMES),
