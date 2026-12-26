@@ -18,13 +18,14 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 8 | Stock details panel with the "More" button | Done (2026-12-24) in pull requests 19 and 20, approved by the user. Texts are samples; the real Claude API has not been called |
 | 8c | Chance of gain (added by the user on 2026-12-24): a fitted model, kept as evidence only because its check failed; three strategy ratings in place of the two timing ratings; a plan of how to act per strategy with its test on past prices; the screens | Done on 2026-12-25 (pull requests 22 to 26), waiting for the user's approval |
 | 8h | Warning signs: red badges beside the green ones (asked for by the user on 2026-12-26, before stage 9) | Done on 2026-12-26 (pull request 27), waiting for the user's approval |
-| 9 | Portfolio | Paused before it was started; its answers are recorded below |
+| 9 | Portfolio: recording buys and sells, positions, profit and loss, index comparison | In progress (started 2026-12-26): the engine first, then held stocks in the daily run, then the screens |
 | 10 to 14 | See "Build stages" in the brief | Not started |
 
-Next step: the user's word to start stage 9 (portfolio) with the answers
-recorded for it; then stage 9b (alerts). The three open points of stage 8c (see
-"Stage 8c, the screens") are still unanswered. Ideas of the user for later are
-under "Ideas for later".
+Next step: stage 9 in three pull requests: 9a the engine (records, positions,
+splits, index comparison, export, API), 9b-run held stocks in the daily run,
+9c the screens. Then the user's approval, then the alerts stage (called 9b in
+the stage list of the user's request). The three open points of stage 8c are
+still unanswered. Ideas of the user for later are under "Ideas for later".
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
 spends Claude API credit. The key is in `.env` (the user put it there), but
@@ -439,6 +440,65 @@ Ideas for later (from the user, 2026-12-26; nothing built):
   earnings surprises and estimate revisions (information that prices do not
   contain), then insider buying; first check what history the data source has,
   then fix the rule and test it once.
+
+Design decisions taken by the lead for stage 9 (2026-12-26):
+
+- The user's records live in a database file of their own, `data/portfolio.sqlite`,
+  apart from `data/app.sqlite`: what the user typed in must not depend on the
+  migrations and resets of what the app computes. Transactions can be edited and
+  deleted (the brief asks for it), so this file is not append-only.
+- A transaction is a buy or a sale: date, price per share, shares (fractions
+  allowed; the form can take an amount of money instead, which is divided by the
+  price), fees, note. Stored as typed; splits after its date are applied when it
+  is read.
+- One position per stock by the average cost method. Buy fees are part of the
+  cost; sale fees reduce the proceeds. Realised profit of a sale = proceeds less
+  fees less the shares sold at the average cost. A position ends when its shares
+  reach zero; a later purchase starts a new one. A change that would sell more
+  than is held on a date is refused.
+- The current price is the latest cached close, shown with its date. Dividends
+  are not counted and the view says so. Amounts are in US dollars.
+- The index comparison counts prices only on both sides: each purchase buys
+  units of the benchmark with the same money at its close of that date (the last
+  close on or before it), and each sale sells the same share of those units as
+  of the position.
+- The snapshot of a purchase holds what the app showed then: scan date, the
+  three strategy ratings with base, news adjustment and final value, the best
+  strategy, the active good and warning signs, the outlook of the newest written
+  text if there is one, the invalidation level, market conditions, and the plan
+  of the strategy the user names on the form (optional; the best-fitting one is
+  offered), with its levels set from the price paid by the rules of the plan
+  test. The brief's "which track the user was viewing" has no meaning before the
+  tracks exist and is stored as empty. A position shows whether its stop-loss,
+  sell level or time limit has been reached since, by the same rules.
+- The AI step is told only that a stock is held and since when. A test proves
+  that no share count and no amount of money is in its input.
+
+Stage 9a, the portfolio engine (pull request 28, 2026-12-26):
+
+- `stock_scanner/portfolio/` and `storage/portfolio_store.py`; commands
+  `portfolio show | position | buy | sell | split | export`; the API under
+  `/api/portfolio`. Money and shares are `Decimal` from input to totals and text
+  in the database; rounding only on display. Cached prices are 32-bit and are
+  cleaned to 7 significant digits.
+- The check of the stage is `tests/test_portfolio_calculation.py`, written so
+  that a person can redo it; the lead redid it with a calculator (two purchases,
+  a 4-for-1 split, a further purchase, a partial sale, a second stock sold
+  completely, the index comparison): all figures match.
+- Found: the price source reports some spin-offs as splits (HON 0.9535, CMCSA
+  1.067, FDX 1.241, DD 2.39, CTVA 6.665). Decided by the lead: a split with a
+  plain ratio (smaller number at most 10, larger at most 100) is applied; any
+  other is doubtful and is not applied until the user decides per split, and
+  every split can be switched on or off. Known limits: rounded ratios can land
+  on the wrong side (NEOG 1.333 and TDW 0.031 wait for the user although they
+  may be real splits; CNX 1.2, DEA 0.4 and SAFE 0.16 are applied although they
+  may not be), and splits before the first cached bar are unknown.
+- A ticker that neither the price cache nor the lists know is refused with the
+  advice to check the stock first, which caches its prices.
+- The plan of a purchase is followed in dollars as traded, so a dividend or a
+  spin-off counts as a fall; the plan test uses adjusted prices.
+- Not verified: a snapshot with a real AI text; the stored invalidation level
+  against later closes on real data; the API in a browser (no screens yet).
 
 Design decisions taken by the lead:
 

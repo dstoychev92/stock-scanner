@@ -414,6 +414,7 @@ late_after_sessions = 1
 [storage]
 price_db = "data/prices.sqlite"   # can be rebuilt by downloading again
 app_db = "data/app.sqlite"        # scans, backtests, company data, explanations, checks, history log; cannot be rebuilt, only ever added to
+portfolio_db = "data/portfolio.sqlite"   # what the user bought and sold; typed in by hand, cannot be rebuilt
 lock_dir = "data/locks"           # empty files that keep a scan and a check apart
 
 [logging]
@@ -490,3 +491,16 @@ entry_limit = 0.03
 max_stretch = 0.25           # no plan if the close is further above the long average
 exit_buffer = 0.03           # sold after a close this much below the long average
 compare_sessions = 252       # "just holding" is sold after this many sessions
+
+# What the user bought and sold. The app only records it.
+[portfolio]
+share_decimals = 8           # a number of shares can be typed with up to this many decimals; an
+                             # amount of money is turned into shares with so many. A difference of
+                             # half of the last one is no share left
+price_decimals = 6           # likewise for prices, amounts and fees
+max_number = 1000000000      # anything larger is a typing error
+cached_price_digits = 7      # digits that count in a cached price: Yahoo sends 32-bit numbers, so
+                             # 187.44 arrives as 187.44000244140625
+max_plain_smaller = 10       # a ratio such as 4 for 1 or 3 for 2 is a plain split if, in lowest
+max_plain_larger = 100       # terms, its smaller and larger numbers are at most these. Any other
+                             # can be a spin-off and is not applied before the user says so

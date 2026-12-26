@@ -163,6 +163,21 @@ uv run python -m stock_scanner.cli history show       # what was logged about a 
 uv run python -m stock_scanner.cli history status     # how much is logged, which outcomes are awaited
 uv run python -m stock_scanner.cli track show         # how good the outlooks were, against the base rate
 
+uv run python -m stock_scanner.cli portfolio show     # recorded positions and totals; nothing is ever ordered
+uv run python -m stock_scanner.cli portfolio position # the positions of one stock: transactions, snapshots, plans
+    --ticker AAPL               # required
+uv run python -m stock_scanner.cli portfolio buy      # record a purchase, or a sale with `portfolio sell`
+    --ticker AAPL --price 210.50   # required
+    --shares 10                 # or --amount 2000, the money for the shares without fees
+    --date YYYY-MM-DD           # today if omitted
+    --fees 1 --note "text"      # optional
+    --strategy short_term       # purchase only: follow this plan (or medium_term, long_term)
+uv run python -m stock_scanner.cli portfolio split    # decide whether a split changed the number of shares
+    --ticker HON --date 2026-06-29   # required
+    --apply                     # or --ignore
+uv run python -m stock_scanner.cli portfolio export   # write transactions.csv and positions.csv
+    --out DIR                   # required; a folder outside the repository or under data/
+
 uv run python -m stock_scanner.cli app                # start the app and open the browser
     --port N                    # another port than the configured one (8321)
     --no-browser                # only start the server
@@ -406,11 +421,30 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   `chances.py` compares the logged chances of gain with what happened, beside the normal chance.
   An outlook of an AI model that was logged late (`late_after_sessions`) never counts; the
   base rate alone is not subject to this.
+- `stock_scanner/portfolio/`: what the user bought and sold. It only records. Private: no number of
+  shares and no amount of money may reach the AI step, a log line, a refusal, a URL or a test. Exact
+  numbers (`Decimal`, splits as `Fraction`) from the form to the totals, rounded only when shown.
+  `money.py` rounding, and cached prices without their 32-bit noise, `transactions.py` a transaction
+  and what cannot be right, `splits.py` shares and prices in today's shares, computed when read (a
+  transaction of the split day is already in new shares). Yahoo reports spin-offs as splits: a ratio
+  that is not plain (`max_plain_smaller`, `max_plain_larger`) is not applied until the user decides,
+  and the user can switch off a plain one. Prices compared with a price paid come from
+  `bars_in_own_shares`, never from the raw cache. `positions.py` positions at average cost,
+  `benchmark.py` the same money in the index, `summary.py` the figures of a position and the totals,
+  `snapshot.py` what the app showed at a purchase (never computed again; a change of its form needs
+  a new `SNAPSHOT_VERSION`), `plan_status.py` what became of the plan and the invalidation level
+  since, by the functions of `plans/`, `record.py` records, changes and deletes, stores decisions
+  about splits, and refuses what would sell more than was held on any date, `view.py` reads
+  everything for the screens, `export.py` the CSV files, `texts.py`.
+- `stock_scanner/storage/portfolio_store.py`: transactions, the snapshots of purchases and the
+  decisions about splits, in a file of its own, `data/portfolio.sqlite`, with its own migration
+  list. Unlike the logs it can be changed: the user corrects typing errors. Numbers are stored as
+  text, never as binary numbers.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes (a sample explanation loses its marker in each text there and gets one
   notice instead), `convert_history.py` the same for the track record and the history log,
-  `convert_check.py` for a check on demand, `convert_plans.py` for the plans
+  `convert_check.py` for a check on demand, `convert_portfolio.py` for the portfolio, `convert_plans.py` for the plans
   and their tests, `convert_chance.py` for the chance of gain,
   `convert_figures.py` the figures on forecasts that it shares with the track record, `routes.py` the endpoints (only the POST of a check
   starts one; the GET never does), `app.py` puts the app together

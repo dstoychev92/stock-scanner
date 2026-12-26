@@ -874,6 +874,443 @@
         }
       }
     },
+    "/api/portfolio": {
+      "get": {
+        "summary": "Portfolio",
+        "description": "Return what the user recorded: open and closed positions and the totals.",
+        "operationId": "portfolio",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portfolio/positions/{position_id}": {
+      "get": {
+        "summary": "Portfolio Position",
+        "description": "Return one position with its transactions, by the id of its first purchase.",
+        "operationId": "portfolio_position",
+        "parameters": [
+          {
+            "name": "position_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Position Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PositionResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portfolio/transactions": {
+      "post": {
+        "summary": "Add Transaction",
+        "description": "Record a purchase or a sale that the user made. Nothing is bought or sold here.",
+        "operationId": "add_transaction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedTransactionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portfolio/transactions/{transaction_id}": {
+      "put": {
+        "summary": "Edit Transaction",
+        "description": "Correct a recorded transaction. Its stock, its kind and the snapshot stay.",
+        "operationId": "edit_transaction",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionValues"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedTransactionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove Transaction",
+        "description": "Delete a recorded transaction, with the snapshot of a purchase, for good.",
+        "operationId": "remove_transaction",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portfolio/splits/{ticker}/{day}": {
+      "put": {
+        "summary": "Edit Split",
+        "description": "Store whether a split changed the number of the user's shares.",
+        "operationId": "edit_split",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          },
+          {
+            "name": "day",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portfolio/prefill/{ticker}": {
+      "get": {
+        "summary": "Portfolio Prefill",
+        "description": "Return what the forms for a purchase and a sale of a stock start with.",
+        "operationId": "portfolio_prefill",
+        "parameters": [
+          {
+            "name": "ticker",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Ticker"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioPrefillResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portfolio/export/transactions.csv": {
+      "get": {
+        "summary": "Export Transactions",
+        "description": "Return all transactions, as typed and in today's shares.",
+        "operationId": "export_transactions",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/portfolio/export/positions.csv": {
+      "get": {
+        "summary": "Export Positions",
+        "description": "Return all positions with their figures.",
+        "operationId": "export_positions",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/company/status": {
       "get": {
         "summary": "Company Status",
@@ -1419,6 +1856,41 @@
         ],
         "title": "BestStrategyOut",
         "description": "The strategy that fits a stock best, with its rating; both and `color` null if none does.\n\n`rank` and `position` are those in the order by the best strategy, which every stock has."
+      },
+      "BrokenHistoryOut": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "problem": {
+            "type": "string",
+            "title": "Problem"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionOut"
+            },
+            "type": "array",
+            "title": "Transactions"
+          },
+          "splits": {
+            "items": {
+              "$ref": "#/components/schemas/SplitOut"
+            },
+            "type": "array",
+            "title": "Splits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "problem",
+          "transactions",
+          "splits"
+        ],
+        "title": "BrokenHistoryOut",
+        "description": "A stock whose records give no position, with what to correct: a transaction or a split."
       },
       "CalibrationBandOut": {
         "properties": {
@@ -4463,6 +4935,109 @@
         "title": "HorizonOutcomeOut",
         "description": "What the price did after an entry. `decided_on` is the session at the end.\n\n`price_return` is a fraction. Without it, `text` says that it is not known yet or never\nwill be, and `is_waiting` is true for the first."
       },
+      "IndexComparisonOut": {
+        "properties": {
+          "figures": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IndexFiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plain_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plain Return"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "figures",
+          "plain_return",
+          "until",
+          "difference",
+          "problem"
+        ],
+        "title": "IndexComparisonOut",
+        "description": "A position beside the same money in the index.\n\n`difference` is positive if the stock did better. `plain_return` is that of the index from the\nfirst purchase to `until`. `problem` says why something is null."
+      },
+      "IndexFiguresOut": {
+        "properties": {
+          "paid_in": {
+            "type": "number",
+            "title": "Paid In"
+          },
+          "paid_out": {
+            "type": "number",
+            "title": "Paid Out"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "result": {
+            "type": "number",
+            "title": "Result"
+          },
+          "result_return": {
+            "type": "number",
+            "title": "Result Return"
+          }
+        },
+        "type": "object",
+        "required": [
+          "paid_in",
+          "paid_out",
+          "value",
+          "result",
+          "result_return"
+        ],
+        "title": "IndexFiguresOut",
+        "description": "The same money in the index: what went in, what sales brought and what is left."
+      },
       "InvalidationInfo": {
         "properties": {
           "name": {
@@ -4578,6 +5153,54 @@
         ],
         "title": "LevelId",
         "description": "The prices that a plan can have; the names of the fields of `Plan` that hold them."
+      },
+      "LevelStatusOut": {
+        "properties": {
+          "price": {
+            "type": "number",
+            "title": "Price"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "since": {
+            "type": "string",
+            "format": "date",
+            "title": "Since"
+          },
+          "closes": {
+            "type": "integer",
+            "title": "Closes"
+          },
+          "closed_below_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Below On"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "price",
+          "name",
+          "since",
+          "closes",
+          "closed_below_on",
+          "sentence"
+        ],
+        "title": "LevelStatusOut",
+        "description": "The invalidation level stored at a purchase, in today's shares, and whether it held.\n\nThe closes from `since` on count, that of the scan date itself excepted; `closes` is how many\nthere are so far."
       },
       "LevelsOut": {
         "properties": {
@@ -5178,6 +5801,65 @@
         "title": "ModelRecordOut",
         "description": "The record of one AI model or of all. One comparison for each of the `horizons`."
       },
+      "MovementOut": {
+        "properties": {
+          "transaction": {
+            "$ref": "#/components/schemas/TransactionOut"
+          },
+          "shares_after": {
+            "type": "number",
+            "title": "Shares After"
+          },
+          "cost_after": {
+            "type": "number",
+            "title": "Cost After"
+          },
+          "average_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Cost"
+          },
+          "sold_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sold Cost"
+          },
+          "realised": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realised"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transaction",
+          "shares_after",
+          "cost_after",
+          "average_cost",
+          "sold_cost",
+          "realised"
+        ],
+        "title": "MovementOut",
+        "description": "A transaction and what it did to its position. The numbers of shares are today's.\n\n`realised` is the result of a sale and `sold_cost` what the sold shares cost; null for a\npurchase. `average_cost` is null if no share is left."
+      },
       "MovingAverageOut": {
         "properties": {
           "name": {
@@ -5727,6 +6409,199 @@
         "title": "PlanPeriodOut",
         "description": "The trades entered in one year; `year` is null for all years together.\n\n`chosen` are those after the entry signal, `any_stock` those by the same rules in every stock."
       },
+      "PlanStatusOut": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "session": {
+            "type": "integer",
+            "title": "Session"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop"
+          },
+          "stop_reached_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reached On"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "target_reached_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Reached On"
+          },
+          "max_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Sessions"
+          },
+          "time_limit_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit On"
+          },
+          "exit_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Level"
+          },
+          "closed_below_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Below On"
+          },
+          "ended_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExitReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ended_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended On"
+          },
+          "sentences": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sentences"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "name",
+          "day",
+          "problem",
+          "session",
+          "until",
+          "stop",
+          "stop_reached_on",
+          "target",
+          "target_reached_on",
+          "max_sessions",
+          "time_limit_on",
+          "exit_level",
+          "closed_below_on",
+          "ended_by",
+          "ended_on",
+          "sentences"
+        ],
+        "title": "PlanStatusOut",
+        "description": "Where the plan of a purchase stands, set from the price paid. Prices in today's shares.\n\n`sentences` say all of it. With a `problem` there is no plan. `session` is 1 on the day of the\npurchase. The dates say when something happened first, whatever happened before it; `ended_by`\nand `ended_on` say what ended the plan by the rules of its test."
+      },
       "PlanTestOut": {
         "properties": {
           "strategy": {
@@ -5955,6 +6830,655 @@
         ],
         "title": "PlansResponse",
         "description": "The tests of the plans that are stored with the newest backtest."
+      },
+      "PortfolioPrefillResponse": {
+        "properties": {
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "price_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Date"
+          },
+          "best_strategy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Strategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shares_held": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares Held"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticker",
+          "name",
+          "today",
+          "price",
+          "price_date",
+          "best_strategy",
+          "shares_held"
+        ],
+        "title": "PortfolioPrefillResponse",
+        "description": "What the forms for a purchase and a sale of a stock start with.\n\n`price` is the newest cached close; null without one. `shares_held` is null if the records of\nthe stock do not add up. `best_strategy` is null if none fits."
+      },
+      "PortfolioResponse": {
+        "properties": {
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "benchmark": {
+            "type": "string",
+            "title": "Benchmark"
+          },
+          "open_positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionOut"
+            },
+            "type": "array",
+            "title": "Open Positions"
+          },
+          "closed_positions": {
+            "items": {
+              "$ref": "#/components/schemas/PositionOut"
+            },
+            "type": "array",
+            "title": "Closed Positions"
+          },
+          "broken": {
+            "items": {
+              "$ref": "#/components/schemas/BrokenHistoryOut"
+            },
+            "type": "array",
+            "title": "Broken"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PortfolioTotalsOut"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "today",
+          "currency",
+          "benchmark",
+          "open_positions",
+          "closed_positions",
+          "broken",
+          "totals",
+          "notes"
+        ],
+        "title": "PortfolioResponse",
+        "description": "All positions, the newest first. `notes` belong to every display of any of it."
+      },
+      "PortfolioTotalsOut": {
+        "properties": {
+          "invested": {
+            "type": "number",
+            "title": "Invested"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "unrealised": {
+            "type": "number",
+            "title": "Unrealised"
+          },
+          "unrealised_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrealised Return"
+          },
+          "realised": {
+            "type": "number",
+            "title": "Realised"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IndexFiguresOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "index_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index Difference"
+          },
+          "without_price": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Without Price"
+          },
+          "left_out": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Left Out"
+          },
+          "waiting_splits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Waiting Splits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "invested",
+          "value",
+          "unrealised",
+          "unrealised_return",
+          "realised",
+          "index",
+          "index_difference",
+          "without_price",
+          "left_out",
+          "waiting_splits"
+        ],
+        "title": "PortfolioTotalsOut",
+        "description": "The whole portfolio. `left_out` says which figures leave out which stocks.\n\n`waiting_splits` says which stocks have doubtful splits that the user has not decided on. Both\nmust be shown.\n\n`value` and the unrealised result are those of the shares with a current price."
+      },
+      "PositionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "is_open": {
+            "type": "boolean",
+            "title": "Is Open"
+          },
+          "opened_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Opened On"
+          },
+          "changed_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Changed On"
+          },
+          "closed_on": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed On"
+          },
+          "days_held": {
+            "type": "integer",
+            "title": "Days Held"
+          },
+          "shares": {
+            "type": "number",
+            "title": "Shares"
+          },
+          "average_cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Cost"
+          },
+          "cost_basis": {
+            "type": "number",
+            "title": "Cost Basis"
+          },
+          "valuation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValuationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total_cost": {
+            "type": "number",
+            "title": "Total Cost"
+          },
+          "total_proceeds": {
+            "type": "number",
+            "title": "Total Proceeds"
+          },
+          "realised": {
+            "type": "number",
+            "title": "Realised"
+          },
+          "realised_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Realised Return"
+          },
+          "index": {
+            "$ref": "#/components/schemas/IndexComparisonOut"
+          },
+          "purchases": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseOut"
+            },
+            "type": "array",
+            "title": "Purchases"
+          },
+          "ratings_now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RatingsNowOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "splits": {
+            "items": {
+              "$ref": "#/components/schemas/SplitOut"
+            },
+            "type": "array",
+            "title": "Splits"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notices"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ticker",
+          "name",
+          "is_open",
+          "opened_on",
+          "changed_on",
+          "closed_on",
+          "days_held",
+          "shares",
+          "average_cost",
+          "cost_basis",
+          "valuation",
+          "total_cost",
+          "total_proceeds",
+          "realised",
+          "realised_return",
+          "index",
+          "purchases",
+          "ratings_now",
+          "splits",
+          "notices"
+        ],
+        "title": "PositionOut",
+        "description": "A position: all purchases and sales of a stock until no share is left.\n\n`id` is that of its first purchase. `valuation` is null if it is closed, or if the stock has no\ncached price. `average_cost` and `ratings_now` are null and `cost_basis` is 0 if it is closed.\n`realised` is the result of its sales so far. `splits` are all since its first purchase, applied\nor not. `notices` must be shown."
+      },
+      "PositionResponse": {
+        "properties": {
+          "today": {
+            "type": "string",
+            "format": "date",
+            "title": "Today"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "benchmark": {
+            "type": "string",
+            "title": "Benchmark"
+          },
+          "position": {
+            "$ref": "#/components/schemas/PositionOut"
+          },
+          "movements": {
+            "items": {
+              "$ref": "#/components/schemas/MovementOut"
+            },
+            "type": "array",
+            "title": "Movements"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "today",
+          "currency",
+          "benchmark",
+          "position",
+          "movements",
+          "notes"
+        ],
+        "title": "PositionResponse",
+        "description": "One position in full, with every transaction in the order in which it counts."
+      },
+      "PurchaseOut": {
+        "properties": {
+          "transaction_id": {
+            "type": "integer",
+            "title": "Transaction Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/PurchaseSnapshotOut"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invalidation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LevelStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "date",
+          "snapshot",
+          "plan",
+          "invalidation"
+        ],
+        "title": "PurchaseOut",
+        "description": "A purchase, what the app showed then, and where its levels stand."
+      },
+      "PurchaseSnapshotOut": {
+        "properties": {
+          "taken_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Taken At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SnapshotState"
+          },
+          "scan_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Date"
+          },
+          "date_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Note"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close"
+          },
+          "ratings": {
+            "items": {
+              "$ref": "#/components/schemas/ShownRatingOut"
+            },
+            "type": "array",
+            "title": "Ratings"
+          },
+          "best_strategy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Strategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Signals"
+          },
+          "warnings": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warnings"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "invalidation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvalidationLevelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "market_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Score"
+          },
+          "market_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Text"
+          },
+          "outlook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShownOutlookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Strategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShownPlanOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "taken_at",
+          "state",
+          "scan_date",
+          "date_note",
+          "close",
+          "ratings",
+          "best_strategy",
+          "signals",
+          "warnings",
+          "quality",
+          "invalidation",
+          "market_score",
+          "market_text",
+          "outlook",
+          "strategy",
+          "plan"
+        ],
+        "title": "PurchaseSnapshotOut",
+        "description": "What the app showed when a purchase was recorded. It never changes.\n\nUnless `state` is `rated`, the ratings, signs, quality and level are empty. `date_note` is set\nif the scan is not from before the purchase, so that it knows more than the buyer did."
       },
       "QualityOut": {
         "properties": {
@@ -6284,6 +7808,59 @@
         "title": "RatingOut",
         "description": "The rating of a stock for one strategy.\n\n`rank` is 1 for the highest rating of the scan, and equal ratings share the better rank.\n`position` is the place in the list ordered by this rating, which no two stocks share: it also\ndecides between equal ratings. `signs` is the part from the price signals on its own,\n`signs_only` tells that company quality should be in the rating but is missing. The changes are\nover the scan's `change_sessions`. `components` are by the ids in `StrategyInfo`. Their\npoints and `quality_points` add up to `rating`."
       },
+      "RatingsNowOut": {
+        "properties": {
+          "scan_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scan Date"
+          },
+          "ratings": {
+            "items": {
+              "$ref": "#/components/schemas/ShownRatingOut"
+            },
+            "type": "array",
+            "title": "Ratings"
+          },
+          "best_strategy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Strategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scan_date",
+          "ratings",
+          "best_strategy",
+          "message"
+        ],
+        "title": "RatingsNowOut",
+        "description": "The ratings in the newest scan; `message` says that there are none."
+      },
       "RatingsOut": {
         "properties": {
           "short_term": {
@@ -6448,6 +8025,30 @@
         ],
         "title": "ReactionStatementOut",
         "description": "What is written about the price reaction to the news of some sessions."
+      },
+      "RecordedTransactionResponse": {
+        "properties": {
+          "transaction": {
+            "$ref": "#/components/schemas/TransactionOut"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseSnapshotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "transaction",
+          "snapshot"
+        ],
+        "title": "RecordedTransactionResponse",
+        "description": "What was stored; `snapshot` is null for a sale."
       },
       "Regime": {
         "type": "string",
@@ -7071,6 +8672,192 @@
         "title": "ScanStatusResponse",
         "description": "The running or last pipeline job; see `JobStatus` for the fields."
       },
+      "ShownOutlookOut": {
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "probability_percent": {
+            "type": "integer",
+            "title": "Probability Percent"
+          },
+          "horizon_sessions": {
+            "type": "integer",
+            "title": "Horizon Sessions"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "base_rate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Rate"
+          },
+          "is_sample": {
+            "type": "boolean",
+            "title": "Is Sample"
+          },
+          "source": {
+            "$ref": "#/components/schemas/LogSourceOut"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "written_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Written At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "direction",
+          "probability_percent",
+          "horizon_sessions",
+          "text",
+          "base_rate",
+          "is_sample",
+          "source",
+          "as_of",
+          "written_at"
+        ],
+        "title": "ShownOutlookOut",
+        "description": "The outlook of the text that was the newest then. `base_rate` is in words."
+      },
+      "ShownPlanOut": {
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "reference_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Price"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/PlanLevelOut"
+            },
+            "type": "array",
+            "title": "Levels"
+          },
+          "max_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Sessions"
+          },
+          "time_limit_rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit Rule"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "reference_price",
+          "levels",
+          "max_sessions",
+          "time_limit_rule",
+          "problem"
+        ],
+        "title": "ShownPlanOut",
+        "description": "The plan of the named strategy as it was shown; `problem` says why it has no levels."
+      },
+      "ShownRatingOut": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "base": {
+            "type": "number",
+            "title": "Base"
+          },
+          "adjustment": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment"
+          },
+          "final": {
+            "type": "number",
+            "title": "Final"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "base",
+          "adjustment",
+          "final",
+          "color"
+        ],
+        "title": "ShownRatingOut",
+        "description": "A strategy rating with its parts; `adjustment` is null without a written text."
+      },
       "SignKind": {
         "type": "string",
         "enum": [
@@ -7211,6 +8998,86 @@
         ],
         "title": "SignalInfo",
         "description": "A buy signal, which is a good sign, or a warning sign, which belongs to no group."
+      },
+      "SnapshotState": {
+        "type": "string",
+        "enum": [
+          "rated",
+          "excluded",
+          "not_in_scan",
+          "no_scan"
+        ],
+        "title": "SnapshotState",
+        "description": "What the newest stored scan had about the stock."
+      },
+      "SplitDecision": {
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "title": "Applied"
+          }
+        },
+        "type": "object",
+        "required": [
+          "applied"
+        ],
+        "title": "SplitDecision",
+        "description": "Whether a split changed the number of the user's shares."
+      },
+      "SplitOut": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "new_shares": {
+            "type": "integer",
+            "title": "New Shares"
+          },
+          "old_shares": {
+            "type": "integer",
+            "title": "Old Shares"
+          },
+          "ratio_text": {
+            "type": "string",
+            "title": "Ratio Text"
+          },
+          "is_doubtful": {
+            "type": "boolean",
+            "title": "Is Doubtful"
+          },
+          "applied": {
+            "type": "boolean",
+            "title": "Applied"
+          },
+          "decided_by_user": {
+            "type": "boolean",
+            "title": "Decided By User"
+          },
+          "is_waiting": {
+            "type": "boolean",
+            "title": "Is Waiting"
+          },
+          "sentence": {
+            "type": "string",
+            "title": "Sentence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "new_shares",
+          "old_shares",
+          "ratio_text",
+          "is_doubtful",
+          "applied",
+          "decided_by_user",
+          "is_waiting",
+          "sentence"
+        ],
+        "title": "SplitOut",
+        "description": "A split that the price source reports, and whether the user's transactions count it.\n\n`new_shares` for `old_shares` is its ratio in lowest terms. A split is doubtful if companies do\nnot split by such a ratio; it is not applied unless the user decides so. `is_waiting`: it is\ndoubtful and there is no decision yet. `decided_by_user` is false while the default counts."
       },
       "StatisticOut": {
         "properties": {
@@ -8230,6 +10097,254 @@
         "title": "TradeFiguresOut",
         "description": "More about trades that have ended.\n\n`mean_r` is the mean result as a multiple of the risk, null for a plan without a stop-loss.\n`exit_shares` has the share of the trades by the reason that ended them, without those that\nended none."
       },
+      "TransactionKind": {
+        "type": "string",
+        "enum": [
+          "buy",
+          "sell"
+        ],
+        "title": "TransactionKind",
+        "description": "What the user did. Purchases of a day count before its sales."
+      },
+      "TransactionOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TransactionKind"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "price": {
+            "type": "number",
+            "title": "Price"
+          },
+          "shares": {
+            "type": "number",
+            "title": "Shares"
+          },
+          "fees": {
+            "type": "number",
+            "title": "Fees"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Changed At"
+          },
+          "money": {
+            "type": "number",
+            "title": "Money"
+          },
+          "split_adjusted_shares": {
+            "type": "number",
+            "title": "Split Adjusted Shares"
+          },
+          "split_adjusted_price": {
+            "type": "number",
+            "title": "Split Adjusted Price"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "ticker",
+          "kind",
+          "date",
+          "price",
+          "shares",
+          "fees",
+          "note",
+          "created_at",
+          "changed_at",
+          "money",
+          "split_adjusted_shares",
+          "split_adjusted_price"
+        ],
+        "title": "TransactionOut",
+        "description": "A stored purchase or sale as it was typed, and in today's shares.\n\n`money` is what was paid with the fees, or received after them. `split_adjusted_shares` and\n`split_adjusted_price` count the splits after its date that are applied."
+      },
+      "TransactionRequest": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Price"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Fees",
+            "default": "0"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TransactionKind"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Strategy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "price",
+          "ticker",
+          "kind"
+        ],
+        "title": "TransactionRequest",
+        "description": "A purchase or sale to record. `strategy` is the one that a purchase was made for, if any."
+      },
+      "TransactionValues": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Price"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "fees": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Fees",
+            "default": "0"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "price"
+        ],
+        "title": "TransactionValues",
+        "description": "What the user typed. Exactly one of `shares` and `amount`, which is without the fees."
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -8303,6 +10418,41 @@
         ],
         "title": "ValidationOut",
         "description": "The rank correlation of the rating bands with one measure, from -1 to 1."
+      },
+      "ValuationOut": {
+        "properties": {
+          "price": {
+            "type": "number",
+            "title": "Price"
+          },
+          "price_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Price Date"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "unrealised": {
+            "type": "number",
+            "title": "Unrealised"
+          },
+          "unrealised_return": {
+            "type": "number",
+            "title": "Unrealised Return"
+          }
+        },
+        "type": "object",
+        "required": [
+          "price",
+          "price_date",
+          "value",
+          "unrealised",
+          "unrealised_return"
+        ],
+        "title": "ValuationOut",
+        "description": "What the shares of an open position are worth at the newest cached close."
       },
       "Verdict": {
         "type": "string",

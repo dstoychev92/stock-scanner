@@ -92,12 +92,19 @@ class Simulation:
 
 
 @dataclass(frozen=True)
-class _Exits:
-    """How trades end. Aligned arrays; `reason` is a position in `_REASONS`."""
+class Exits:
+    """How trades end. Aligned arrays; `reason` is a position in `_REASONS`.
+
+    A trade that has not ended has the last bar and its close.
+    """
 
     bar: np.ndarray
     price: np.ndarray
     reason: np.ndarray
+
+    def reason_of(self, trade: int) -> ExitReason:
+        """Return why one of the trades ended."""
+        return _REASONS[self.reason[trade]]
 
 
 @dataclass(frozen=True)
@@ -114,7 +121,7 @@ class _PossibleTrades:
     entry: np.ndarray
     stop: np.ndarray
     target: np.ndarray
-    exits: _Exits
+    exits: Exits
 
 
 def holding_sessions(strategy: Strategy, plans: PlanSettings) -> int:
@@ -204,36 +211,37 @@ def _possible_trades(strategy: Strategy, bars: pd.DataFrame, settings: Settings)
     if rules is None:
         level = exit_level(values, plans.long_term).to_numpy()
         unknown = np.full(len(days), np.nan)
-        exits = _moving_exits(bars, days + 1, level)
+        exits = moving_exits(bars, days + 1, level)
         return _PossibleTrades(outcome, row, entry, unknown, unknown, exits)
     chosen = values.iloc[days]
     levels = fixed_levels(
         entry, stop_candidates(strategy, chosen, plans), chosen[HIGH].to_numpy(), rules
     )
-    exits = _fixed_exits(bars, days + 1, levels.stop, levels.target, rules.max_sessions)
+    exits = fixed_exits(bars, days + 1, levels.stop, levels.target, rules.max_sessions)
     return _PossibleTrades(outcome, row, entry, levels.stop, levels.target, exits)
 
 
-def _never_ending(bars: pd.DataFrame, count: int) -> _Exits:
+def _never_ending(bars: pd.DataFrame, count: int) -> Exits:
     """Return trades that are still open, valued at the last close."""
-    return _Exits(
+    return Exits(
         bar=np.full(count, len(bars) - 1),
         price=np.full(count, bars["close"].iloc[-1], dtype=float),
         reason=np.full(count, _REASONS.index(ExitReason.OPEN)),
     )
 
 
-def _fixed_exits(
+def fixed_exits(
     bars: pd.DataFrame,
     entry_bars: np.ndarray,
     stop: np.ndarray,
     target: np.ndarray,
     max_sessions: int,
-) -> _Exits:
+) -> Exits:
     """Return how trades with a stop-loss, a sell level and a time limit end.
 
     An open at or beyond a level is where the trade is sold. If a session reaches both levels only
-    after its open, the order is unknown and the stop counts.
+    after its open, the order is unknown and the stop counts. The test of the plans and the plan of
+    a recorded purchase both use it.
     """
     opens, highs, lows, closes = (
         bars[column].to_numpy(dtype=float) for column in ("open", "high", "low", "close")
@@ -268,13 +276,25 @@ def _fixed_exits(
     return exits
 
 
-def _moving_exits(bars: pd.DataFrame, entry_bars: np.ndarray, level: np.ndarray) -> _Exits:
+def first_closes_below(
+    bars: pd.DataFrame, start_bars: np.ndarray, level: np.ndarray | float
+) -> np.ndarray:
+    """Return the first bar from each start on that closes below a level; `len(bars)` if none does.
+
+    Args:
+        bars: The bars of one stock.
+        start_bars: Positions of the first bars that count.
+        level: One level, or one per bar.
+    """
+    below = np.flatnonzero(bars["close"].to_numpy(dtype=float) < level)
+    return np.append(below, len(bars))[np.searchsorted(below, start_bars)]
+
+
+def moving_exits(bars: pd.DataFrame, entry_bars: np.ndarray, level: np.ndarray) -> Exits:
     """Return how trades end that are sold at the open after the first close below a level."""
     exits = _never_ending(bars, len(entry_bars))
-    below = np.flatnonzero(bars["close"].to_numpy(dtype=float) < level)
-    following = np.searchsorted(below, entry_bars)
     # A close below the level on the last bar is sold in a session that is still to come.
-    sale = np.append(below, len(bars))[following] + 1
+    sale = first_closes_below(bars, entry_bars, level) + 1
     ended = sale < len(bars)
     exits.bar[ended] = sale[ended]
     exits.price[ended] = bars["open"].to_numpy(dtype=float)[sale[ended]]

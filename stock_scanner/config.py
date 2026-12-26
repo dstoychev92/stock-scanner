@@ -645,6 +645,7 @@ class StorageSettings(_Section):
 
     price_db: RepoPath
     app_db: RepoPath
+    portfolio_db: RepoPath
     lock_dir: RepoPath
 
 
@@ -779,6 +780,17 @@ class PlanSettings(_Section):
     long_term: LongTermPlanSettings
 
 
+class PortfolioSettings(_Section):
+    """What can be typed into the portfolio, and how cached prices and splits are read for it."""
+
+    share_decimals: int = Field(ge=0, le=12)
+    price_decimals: int = Field(ge=2, le=12)
+    max_number: int = Field(gt=0)
+    cached_price_digits: int = Field(ge=6, le=15)
+    max_plain_smaller: int = Field(ge=1)
+    max_plain_larger: int = Field(ge=1)
+
+
 class Settings(_Section):
     """All application settings."""
 
@@ -803,6 +815,7 @@ class Settings(_Section):
     cli: CliSettings
     app: AppSettings
     plans: PlanSettings
+    portfolio: PortfolioSettings
 
     @model_validator(mode="after")
     def _volatility_index_is_downloaded(self) -> "Settings":
