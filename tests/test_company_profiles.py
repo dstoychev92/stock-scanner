@@ -93,7 +93,7 @@ def test_a_database_of_version_10_keeps_its_rows(path: Path) -> None:
         assert store.all_newest() == store.failures() == {}
         store.add(StoredProfile("AAA", NOW, MAKER))
     with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 17
         assert connection.execute("SELECT ticker FROM company_fetch_failures").fetchall() == [
             ("AAA",)
         ]

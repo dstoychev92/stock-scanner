@@ -26,6 +26,7 @@ from stock_scanner.explain.schema import (
     MIN_PROBABILITY,
     MIN_RISKS,
     Answer,
+    NewsKind,
 )
 from stock_scanner.rating import adjusted_rating
 
@@ -101,6 +102,7 @@ def to_explanation(parsed: Answer, stock: StockInput, settings: Settings) -> Exp
             points=adjustment.points,
             reason=adjustment.reason,
             source=None if adjustment.news_id is None else _source(adjustment.news_id, stock),
+            news_kind=adjustment.news_kind,
         ),
         ratings={
             str(strategy): adjusted_rating(
@@ -189,9 +191,16 @@ def _check_adjustment(answer: Answer, stock: StockInput, settings: Settings) -> 
         lowest <= points <= highest,
         f"a news adjustment of {points} points, which is not between {lowest} and {highest}",
     )
+    kind = adjustment.news_kind
     if points == 0:
         check_rule(item_id is None, "a news item for a news adjustment of 0 points")
+        check_rule(
+            kind is NewsKind.NONE, f"the kind of news {kind.value!r} for an adjustment of 0 points"
+        )
         return
+    check_rule(
+        kind is not NewsKind.NONE, f"a news adjustment of {points} points without a kind of news"
+    )
     check_rule(item_id is not None, f"a news adjustment of {points} points without a news item")
     check_news_ids([item_id], stock)
     check_rule(answer.news.relevant, f"a news adjustment of {points} points without relevant news")

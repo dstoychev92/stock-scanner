@@ -92,6 +92,19 @@ class HistoryStore:
         )
         return [_to_entry(row) for row in rows]
 
+    def rated_entries(self, track: Track) -> list[LogEntry]:
+        """Return all entries of a track about a rated stock, in the order of the log.
+
+        Like `chance_entries` without those that only the user's holdings are the reason for: what
+        the user holds must not change what is learned.
+        """
+        rows = self._connection.execute(
+            "SELECT * FROM history_log WHERE track = ? AND exclusion_reasons = '[]'"
+            " AND NOT held_only ORDER BY id",
+            (track,),
+        )
+        return [_to_entry(row) for row in rows]
+
     def newest_entries(
         self, scan_date: date, source: LogSource, track: Track
     ) -> dict[str, LogEntry]:
@@ -170,6 +183,9 @@ def _entry_columns(entry: LogEntry) -> dict[str, object]:
         "top_group": entry.top_group,
         "held": entry.held,
         "held_only": entry.held_only,
+        "weights_version": entry.weights_version,
+        "lessons_version": entry.lessons_version,
+        "own_record_given": entry.own_record_given,
         "name": entry.name,
         "sector": entry.sector,
         "close": entry.close,
@@ -262,6 +278,9 @@ def _to_entry(row: Row) -> LogEntry:
         warnings=None if row["warnings"] is None else tuple(json.loads(row["warnings"])),
         held=bool(row["held"]),
         held_only=bool(row["held_only"]),
+        weights_version=row["weights_version"],
+        lessons_version=row["lessons_version"],
+        own_record_given=bool(row["own_record_given"]),
         id=row["id"],
     )
 

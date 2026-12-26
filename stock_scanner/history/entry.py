@@ -164,6 +164,10 @@ class LogEntry:
             before there were any.
         held: Whether the user held it. Nothing else about the holding is logged.
         held_only: Whether a daily run logged it for no other reason than that.
+        weights_version: Version of the weights in the ratings; 0 for those of the settings files.
+        lessons_version: Version of the approved lessons that the writer of the explanation was
+            given; 0 without any lesson, and without an explanation.
+        own_record_given: Whether that writer was given its own record (`explain/guidance.py`).
         id: Its number in the store; None before it is stored. It is not compared.
     """
 
@@ -193,6 +197,9 @@ class LogEntry:
     warnings: tuple[str, ...] | None = None
     held: bool = False
     held_only: bool = False
+    weights_version: int = 0
+    lessons_version: int = 0
+    own_record_given: bool = False
     id: int | None = field(default=None, compare=False)
 
     def says_the_same(self, other: "LogEntry") -> bool:

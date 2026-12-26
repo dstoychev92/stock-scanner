@@ -48,6 +48,11 @@ from stock_scanner.history.fill import FillReport, awaited_outcomes, fill_outcom
 from stock_scanner.history.outcomes import DueOutcome
 from stock_scanner.history.record import LogReport, log_scan
 from stock_scanner.history.texts import exclusion_text, log_failed_text, outcomes_failed_text
+from stock_scanner.learning.in_effect import guidance_in_effect, settings_in_effect
+from stock_scanner.learning.parts import BacktestParts, backtest_parts
+from stock_scanner.learning.review import Review
+from stock_scanner.learning.run import review_is_due, store_review
+from stock_scanner.learning.texts import review_failed_text
 from stock_scanner.locks import PIPELINE_LOCK, file_lock
 from stock_scanner.market_calendar import MarketCalendar
 from stock_scanner.plans.backtest import PlanBacktest
@@ -99,6 +104,7 @@ class JobPhase(StrEnum):
     FILLING_OUTCOMES = "filling_outcomes"
     EXPLAINING = "explaining"
     RECORDING_HISTORY = "recording_history"
+    REVIEWING = "reviewing"
     CHECKING_ALERTS = "checking_alerts"
     REFRESHING_PROFILES = "refreshing_profiles"
 
@@ -115,6 +121,7 @@ PHASE_NAMES: dict[JobPhase, str] = {
     JobPhase.FILLING_OUTCOMES: "Filling in what happened since",
     JobPhase.EXPLAINING: "Writing explanations",
     JobPhase.RECORDING_HISTORY: "Recording the history",
+    JobPhase.REVIEWING: "Reviewing the results",
     JobPhase.CHECKING_ALERTS: "Checking your stocks for alerts",
     JobPhase.REFRESHING_PROFILES: "Downloading company profiles",
 }
@@ -161,6 +168,7 @@ class PipelineResult:
         explanations: The report on the explanations; None if the run wrote none.
         outcomes: The outcomes of earlier entries that were filled in; None if that failed.
         logged: What was added to the history log; None if that failed.
+        review: The review of the results; None if none was due, or if it failed.
         alerts: What the check of the alerts found; None if it failed, or if no stock is held.
     """
 
@@ -174,6 +182,7 @@ class PipelineResult:
     explanations: ExplainReport | None = None
     outcomes: FillReport | None = None
     logged: LogReport | None = None
+    review: Review | None = None
     alerts: AlertReport | None = None
 
 
@@ -207,7 +216,11 @@ def run_pipeline(
     them, because it records all of this. The company profiles come last: nothing else uses them,
     so nothing has to wait for their first download, which takes long too.
 
-    The alerts for held stocks are checked after the history log, against the final scan. The user
+    Every `[learning] review_days` days a run reviews the results after the history log. It only
+    proposes: the ratings of a run are made with the weights that the user has approved by its
+    start (`settings_in_effect`), and no run changes them.
+
+    The alerts for held stocks are checked after that, against the final scan. The user
     is told about new ones outside the app if there is a notifier.
 
     The run holds `PIPELINE_LOCK` until everything but the profiles is stored. A check on demand is
@@ -220,7 +233,7 @@ def run_pipeline(
     The databases are opened and closed here, so this can run in any thread.
 
     Args:
-        settings: Application settings.
+        settings: Application settings, without the approved weights.
         provider: The price source; None to use the cached prices as they are.
         company: Creates the source of company data; None to download none.
         profiles: Creates the source of company profiles; None to download none.
@@ -234,9 +247,11 @@ def run_pipeline(
     Raises:
         ScanError: If the cache does not hold what a scan needs.
     """
-    run = _PipelineRun(settings, preset, directory, observer or PipelineObserver(), now)
     # Waits for a check on demand that is downloading, which takes seconds.
     with file_lock(settings.storage.lock_dir / PIPELINE_LOCK, shared=True):
+        run = _PipelineRun(
+            settings_in_effect(settings), preset, directory, observer or PipelineObserver(), now
+        )
         result = run.run(provider, company, explain, notifier)
     if profiles is None:
         return result
@@ -299,6 +314,7 @@ class _PipelineRun:
         plan_tests = self._test_plans(analysis, backtest_run_id)
         if chance.is_due and (model := self._fit_chance(analysis)) is not None:
             scan, run_id = self._store(with_chances(scan, chance.of_stocks(model)))
+        parts = self._measure_parts(analysis)
         # Nothing below needs the prices, and they take more than a gigabyte.
         del analysis, chance, others
 
@@ -308,6 +324,7 @@ class _PipelineRun:
         outcomes = self._fill_outcomes()
         explanations = None if explain is None else self._explain(scan, backtest, explain)
         logged = self._log(scan, run_id)
+        review = None if parts is None else self._review(parts, explain)
         alerts = self._check_alerts(notifier)
         return PipelineResult(
             run_id=run_id,
@@ -320,8 +337,36 @@ class _PipelineRun:
             explanations=explanations,
             outcomes=outcomes,
             logged=logged,
+            review=review,
             alerts=alerts,
         )
+
+    def _measure_parts(self, analysis: UniverseAnalysis) -> BacktestParts | None:
+        """Measure the parts of the ratings on past prices if a review is due; else None.
+
+        The review itself comes after the history log, when the prices are no longer in memory.
+        """
+        try:
+            if not review_is_due(self._settings, self._now()):
+                return None
+            return backtest_parts(analysis, self._settings)
+        except Exception as error:
+            self._review_failed(error)
+            return None
+
+    def _review(self, parts: BacktestParts, explain: ModelFactory | None) -> Review | None:
+        """Review the results and store the review with its proposals; None if that failed."""
+        self._observer.phase_started(JobPhase.REVIEWING)
+        try:
+            return store_review(self._settings, parts, explain, self._now())
+        except Exception as error:
+            self._review_failed(error)
+            return None
+
+    def _review_failed(self, error: Exception) -> None:
+        # Everything else of the run is stored, and the next run tries again.
+        logger.exception("The review failed")
+        self._notice(review_failed_text(_reason(error)))
 
     def _check_alerts(self, notifier: NotifierFactory | None) -> AlertReport | None:
         """Check the held stocks for alerts and tell the user; None if there is nothing to check."""
@@ -670,7 +715,11 @@ def explain_scan(
     now: Clock = utc_now,
     on_progress: ProgressCallback | None = None,
 ) -> ExplainReport:
-    """Write and store the explanations of some stocks of a scan; see `explain_stocks`."""
+    """Write and store the explanations of some stocks of a scan; see `explain_stocks`.
+
+    The model is given the approved lessons and its own record as of the scan date.
+    """
+    guidance = guidance_in_effect(settings, model.provider, model.model, scan.scan_date)
     with (
         closing(ExplanationStore(settings.storage.app_db)) as store,
         closing(CompanyStore(settings.storage.app_db)) as companies,
@@ -686,6 +735,7 @@ def explain_scan(
             settings,
             history=history,
             held=held,
+            guidance=guidance,
             now=now,
             on_progress=on_progress,
         )
@@ -705,13 +755,14 @@ def backtest_cached_prices(
     """Backtest a preset and the plans on the cached prices and store both, without a scan.
 
     Args:
-        settings: Application settings.
+        settings: Application settings, without the approved weights.
         preset: Preset name; the configured one if omitted.
         directory: Folder with the member lists.
 
     Raises:
         ScanError: If the cache does not hold what an analysis needs.
     """
+    settings = settings_in_effect(settings)
     analysis = _analyse(settings, preset, directory)
     backtest = run_backtest(analysis, settings)
     with closing(AppStore(settings.storage.app_db)) as store:
@@ -754,7 +805,37 @@ def fit_chance(
         ScanError: If the cache does not hold what an analysis needs.
         ChanceError: If the history is too short.
     """
+    settings = settings_in_effect(settings)
     return store_model(settings, fit_model(_analyse(settings, preset, directory), settings, now()))
+
+
+def review_results(
+    settings: Settings,
+    explain: ModelFactory | None,
+    preset: str | None = None,
+    directory: Path = UNIVERSE_DIR,
+    *,
+    now: Clock = utc_now,
+) -> Review:
+    """Review the results now, whether that is due or not, and store the review.
+
+    It reads the prices and the log, so it holds `PIPELINE_LOCK` alone, as a check on demand does.
+
+    Args:
+        settings: Application settings, without the approved weights.
+        explain: Creates the model that is asked for lessons; None to ask for none.
+        preset: Preset name; the configured one if omitted.
+        directory: Folder with the member lists.
+        now: Returns the current time.
+
+    Raises:
+        LockHeldError: If a run of the pipeline, a check or another review is going on.
+        ScanError: If the cache does not hold what an analysis needs.
+    """
+    with file_lock(settings.storage.lock_dir / PIPELINE_LOCK, wait=False):
+        settings = settings_in_effect(settings)
+        parts = backtest_parts(_analyse(settings, preset, directory), settings)
+        return store_review(settings, parts, explain, now())
 
 
 def score_chances(settings: Settings) -> ChanceScoring:

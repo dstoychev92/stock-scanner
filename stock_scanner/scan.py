@@ -211,6 +211,8 @@ class ScanResult:
     `rows` are in the default order (`DEFAULT_ORDER`), `excluded` by ticker. The rating changes in
     `rows` are against `change_sessions` sessions earlier. `min_rating` is the rating from which
     on a strategy fitted a stock. `unranked` are rated stocks without a rank, in the default order.
+    `weights_version` is the version of the weights in the ratings, 0 for those of the settings
+    files.
     """
 
     scan_date: date
@@ -223,6 +225,7 @@ class ScanResult:
     rows: list[ScanRow]
     excluded: list[ExcludedStock]
     unranked: list[ScanRow] = field(default_factory=list)
+    weights_version: int = 0
 
     @property
     def rated(self) -> list[ScanRow]:
@@ -265,6 +268,7 @@ def run_scan(analysis: UniverseAnalysis, settings: Settings) -> ScanResult:
         min_rating=settings.strategies.min_rating,
         rows=sort_rows(rows, DEFAULT_ORDER),
         excluded=sorted(excluded, key=lambda stock: stock.ticker),
+        weights_version=settings.strategies.weights_version,
     )
 
 

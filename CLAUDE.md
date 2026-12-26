@@ -56,8 +56,11 @@ step; read it at the start of a session and update it at the end of every stage.
 - `web/`: ESLint, Prettier and the type check without warnings; Vitest tests
   replace the network with `src/test/fakeApi.tsx`.
 - No AI model in the scan, enrich or backtest steps. Signals and statistics are
-  computed in code so they are exact and repeatable. The explanation step, which comes
-  last in a run, and the check on demand are the only ones with a model.
+  computed in code so they are exact and repeatable. The explanation step near the end of a
+  run, the check on demand and the lessons of the monthly review are the only ones with a model.
+- Nothing learned is applied by itself. A changed weight or a lesson takes effect only with the
+  user's recorded approval, and nothing from fewer than 20 cases can be approved. The rules and
+  settings under `[learning]` were fixed before the first review: do not tune them on the results.
 - Tests do not call the network. External services are faked behind their
   interfaces.
 
@@ -105,7 +108,7 @@ uv run python -m stock_scanner.cli universe refresh   # update the index member 
     --index NAME                # only this index
 uv run python -m stock_scanner.cli signals show       # current signals, warning signs and values
     --tickers "AAPL,JPM"        # required; computes the whole preset, about 30 seconds
-uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log, alerts for held stocks, company profiles; rates, explains and logs the stocks you hold in any case
+uv run python -m stock_scanner.cli scan run           # the daily pipeline: prices, ratings, earnings and news, backtest, company figures, explanations, history log, a review of the results when one is due, alerts for held stocks, company profiles; rates, explains and logs the stocks you hold in any case
     --preset NAME               # another preset than the configured one
     --no-update                 # use the cached prices as they are
     --no-company                # download no company figures, profiles, earnings dates or news
@@ -149,7 +152,7 @@ uv run python -m stock_scanner.cli explain run        # write the missing explan
     --tickers "AAPL,JPM"        # instead of the top stocks
 uv run python -m stock_scanner.cli explain show       # stored explanations of the latest scan
     --tickers "AAPL,JPM"        # required
-uv run python -m stock_scanner.cli explain status     # provider, model, prices, cost of explanations and checks today and per day
+uv run python -m stock_scanner.cli explain status     # provider, model, prices, cost of explanations, checks and lessons today and per day
 
 uv run python -m stock_scanner.cli check run          # check any stock: prices, news, price reaction, assessment; needs a stored scan
     --tickers "AAPL,JPM"        # required; a check younger than [check] cache_hours is shown again
@@ -162,6 +165,17 @@ uv run python -m stock_scanner.cli history show       # what was logged about a 
     --tickers "AAPL,JPM"        # required
 uv run python -m stock_scanner.cli history status     # how much is logged, which outcomes are awaited
 uv run python -m stock_scanner.cli track show         # how good the outlooks were, against the base rate
+
+uv run python -m stock_scanner.cli learn review       # review the results now, from the cached prices, about a minute; applies nothing
+    --preset NAME               # another preset than the configured one
+uv run python -m stock_scanner.cli learn show         # the newest review: figures per part of a strategy, the proposal or why there is none, lessons
+uv run python -m stock_scanner.cli learn status       # versions in effect, next review, what waits for you, what the AI model is told about its record
+uv run python -m stock_scanner.cli learn approve      # put a proposal into effect, or decide against it with `learn reject`
+    --id N                      # required
+uv run python -m stock_scanner.cli learn undo         # take back an approved change of a weight
+    --id N                      # required: the version of the weights that it made
+uv run python -m stock_scanner.cli learn lessons      # the lessons that the AI model is given
+    --remove N                  # remove this one
 
 uv run python -m stock_scanner.cli portfolio show     # recorded positions and totals; nothing is ever ordered
 uv run python -m stock_scanner.cli portfolio position # the positions of one stock: transactions, snapshots, plans
@@ -309,11 +323,12 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   names of its components and figures.
 - `stock_scanner/invalidation.py`: the invalidation level, the nearest support below the close.
   It uses the lowest low since the swing low, not the swing low, which can be broken already.
-- `stock_scanner/explain/`: the written explanations. They and the check on demand are the only
-  steps with an AI model, and both call it through this package. `provider.py` the model interface and its errors, `schema.py` the answer of a model,
+- `stock_scanner/explain/`: the written explanations. They, the check on demand and the
+  lessons of a review (`learning/run.py`) are the only steps with an AI model, and all call it through this package. `provider.py` the model interface and its errors, `schema.py` the answer of a model,
   `explanation.py` the checked explanation as stored, `base_rate.py`, `ask.py` asks a model
   and again after an unusable answer, `inputs.py` the input
-  document and its fingerprint, `prompt.py` the instructions (raise `PROMPT_VERSION` with every
+  document and its fingerprint, `guidance.py` its parts about the approved lessons and the model's
+  own record, `prompt.py` the instructions (raise `PROMPT_VERSION` with every
   change; a test pins the text), `checks.py` refuses answers that break a rule, `sample.py` the
   stand-in without AI, `anthropic_model.py` the only user of the `anthropic` SDK,
   `selection.py` the model that the settings choose, `cost.py`, `run.py` writes, reuses and
@@ -377,7 +392,8 @@ pnpm gen:api      # write openapi.json and generate the API types from it
 - `stock_scanner/pipeline.py`: the daily pipeline and the names of its phases, used by
   `scan run` and by the background job. Outcomes are filled in before the explanations,
   which are given them; the history log follows, then the alerts for held stocks, and the company
-  profiles, which nothing else waits for, are last. After the backtest the chance of gain is fitted again if it is due, which
+  profiles, which nothing else waits for, are last. Between the log and the alerts comes the review
+  of the results if one is due. `review_results` makes one at any time. After the backtest the chance of gain is fitted again if it is due, which
   gives another scan; else the stored model is applied. `score_chances` compares the logged chances
   with what happened. The scan is stored before the long download of
   company figures; new figures give a second scan. Problems with company data become
@@ -407,7 +423,7 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   with the same migration list. Append-only, the database refuses changes.
 - `stock_scanner/storage/check_store.py`: checks and failed tries with their cost, in the same
   file and with the same migration list. Append-only, the database refuses changes.
-- `stock_scanner/storage/model_costs.py`: cost per day of explanations and checks. Each has
+- `stock_scanner/storage/model_costs.py`: cost per day of explanations, checks and requests for lessons. Each has
   its own limit.
 - `stock_scanner/storage/profile_store.py`: company profiles, in the same file and with the same
   migration list. Append-only; the newest download counts.
@@ -478,12 +494,36 @@ pnpm gen:api      # write openapi.json and generate the API types from it
   decisions about splits, in a file of its own, `data/portfolio.sqlite`, with its own migration
   list. Unlike the logs it can be changed: the user corrects typing errors. Numbers are stored as
   text, never as binary numbers.
+- `stock_scanner/learning/`: learning from results. `parts.py` what followed where a part of a
+  strategy was on and where it was off, on logged stocks and in the backtest (by its cases),
+  `weights.py` when a changed weight is proposed (the live difference must also be clear: it
+  and its standard error are measured over the scan dates, because the stocks of one date share the
+  move of the market) and the versions of the weights, `summary.py` the
+  scored outlooks of AI models by category, `lessons.py` a lesson, its checks (its number of cases
+  comes from the summary, never from the model), its versions and its flag, `lesson_schema.py`,
+  `lesson_prompt.py` (raise `LESSON_PROMPT_VERSION` with every change), `lesson_sample.py` the
+  stand-in without AI, `calibration.py` the record of one model, `proposals.py` the one rule for
+  what can be approved, `review.py` a review as pure functions (one change per strategy at most,
+  because weights count relative to each other, and none for `review_days` after a change of that
+  strategy, `pausing_change`, which `decide.py` enforces too) and when one is due (a review without a live case does
+  not put off the next), `run.py` makes
+  and stores one and asks for lessons, `decide.py` the only code that puts something into effect,
+  `in_effect.py`, `view.py` reads everything for the screens, `texts.py` names and the notes that
+  every display must show. Stocks logged only because the user holds them are never in it.
+- `settings_in_effect` in `learning/in_effect.py` is the only way to the approved weights: whatever
+  rates something calls it once at its start and passes the result on. The settings from the files
+  stay the untouched defaults. `strategies.weights_version` travels with them into every stored
+  scan, backtest, check and log entry (`tests/test_learning_in_effect.py`).
+- `stock_scanner/storage/learning_store.py`: reviews, proposals, decisions, versions of weights and
+  lessons, requests for lessons, in `data/app.sqlite` with the same migration list. Append-only; the
+  database also refuses to approve what is not actionable. `data/lessons.md` is a copy of the
+  lessons to read; editing it changes nothing.
 - `stock_scanner/about.py`: application name, version and the disclaimer.
 - `stock_scanner/api/`: the web API. `schemas.py` the JSON shapes, `convert.py`
   results to shapes (a sample explanation loses its marker in each text there and gets one
   notice instead), `convert_history.py` the same for the track record and the history log,
   `convert_check.py` for a check on demand, `convert_portfolio.py` for the portfolio, `convert_alerts.py` for the alerts, `convert_plans.py` for the plans
-  and their tests, `convert_chance.py` for the chance of gain,
+  and their tests, `convert_chance.py` for the chance of gain, `convert_learning.py` for the reviews and what was learned,
   `convert_figures.py` the figures on forecasts that it shares with the track record, `routes.py` the endpoints (only the POST of a check
   starts one; the GET never does), `app.py` puts the app together
   and serves `web/dist`, `server.py` runs it.

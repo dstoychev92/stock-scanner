@@ -485,7 +485,7 @@ def test_a_database_of_version_15_keeps_its_rows(house: House, tmp_path: Path) -
         assert store.entries("AAA") == house.entries("AAA")
         assert not store.entries("AAA")[0].held
     with closing(sqlite3.connect(old)) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 17
 
 
 # The web API

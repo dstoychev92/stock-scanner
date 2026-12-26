@@ -529,3 +529,27 @@ event_sessions = 5           # an event is current for this many sessions after 
 repeat_after_sessions = 10   # the same alert is not logged again for a position within this many sessions; large falls always are
 after_sessions = [5, 20]     # sessions after an alert at which its log shows what the price did
 min_alerts = 30              # figures from fewer alerts are shown, but marked as too few to judge by
+
+# Learning from results: a review every month of how the parts of the ratings and the outlooks of the
+# AI model did. It only proposes; nothing changes before you approve it. All of this was fixed before
+# the first review of real data. Do not tune it on the results.
+[learning]
+review_days = 30             # a scan run makes a review when the last one is this old; also how long
+                             # a strategy gets no other change after a weight of it was changed
+min_cases = 20               # nothing is proposed from fewer cases; it cannot be set lower
+min_dates = 10               # nor from fewer scan dates with cases on both sides
+min_clear = 2.0              # the live difference has to be this many times its own standard error,
+                             # both measured over the scan dates
+part_on_score = 50.0         # a part of a strategy counts as on from this score on (0 to 100)
+min_good_years = 0.66        # the backtest agrees if this share of its years has the same sign ...
+min_years = 5                # ... out of at least this many years with cases on both sides
+weight_step = 0.25           # how far one approved proposal moves a weight ...
+min_weight = 0.5             # ... which never goes below this
+max_weight = 3.0             # ... or above this
+market_bands = [40.0, 60.0]  # limits between weak, middling and strong market conditions
+largest_misses = 10          # the wrong outlooks with the highest probabilities, listed in a review
+max_lessons = 3              # that an AI model may propose per review
+max_lesson_characters = 400  # of one lesson, and of the reason for it
+max_cost_per_day_usd = 1.0   # no lessons are asked for on a day (UTC) that has cost this much
+min_scored = 30              # an AI model is told its own record from this many scored outlooks on
+lessons_file = "data/lessons.md"   # the approved lessons, for you to read; the database counts

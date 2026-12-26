@@ -23,6 +23,22 @@ class Direction(StrEnum):
     BELOW = "below"
 
 
+class NewsKind(StrEnum):
+    """What the news behind a news adjustment is about."""
+
+    EARNINGS_REPORT = "earnings_report"
+    GUIDANCE = "guidance"
+    ANALYST_RATING = "analyst_rating"
+    FINANCING = "offering_or_financing"
+    MERGER = "merger_or_acquisition"
+    PRODUCT = "product_or_contract"
+    LEGAL = "legal_or_regulatory"
+    MANAGEMENT = "management_change"
+    ECONOMY = "sector_or_economy"
+    OTHER = "other"
+    NONE = "none"
+
+
 class AnswerPart(BaseModel):
     """Base of all parts: every value is required, unknown ones are errors, types are strict."""
 
@@ -63,6 +79,9 @@ class NewsAdjustmentAnswer(AnswerPart):
     reason: str = Field(description="One sentence.")
     news_id: str | None = Field(
         description="The id of the news item relied on; null when points is 0."
+    )
+    news_kind: NewsKind = Field(
+        description="What that news item is about; none when points is 0, and only then."
     )
 
 

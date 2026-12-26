@@ -36,7 +36,7 @@ def test_only_pending_steps_run(tmp_path: Path) -> None:
     second.close()
 
 
-@pytest.mark.parametrize(("store", "newest"), [(PriceStore, 1), (AppStore, 16)])
+@pytest.mark.parametrize(("store", "newest"), [(PriceStore, 1), (AppStore, 17)])
 def test_both_stores_migrate_and_refuse_a_newer_file(
     tmp_path: Path, store: type[PriceStore] | type[AppStore], newest: int
 ) -> None:

@@ -678,6 +678,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/learning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Learning
+         * @description Return the newest review of the results and what was approved so far.
+         */
+        get: operations["learning"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Waiting Proposals
+         * @description Return how many proposals wait for the user. Cheap enough for every page.
+         */
+        get: operations["waiting_proposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review
+         * @description Review the results now. It takes some seconds and applies nothing.
+         */
+        post: operations["review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/proposals/{proposal_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Proposal
+         * @description Approve a proposal, which puts it into effect.
+         */
+        post: operations["approve_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/proposals/{proposal_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Proposal
+         * @description Reject a proposal. Nothing else changes.
+         */
+        post: operations["reject_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/lessons/{lesson_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Lesson
+         * @description Remove an approved lesson, so that the AI model is no longer given it.
+         */
+        delete: operations["delete_lesson"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/learning/weights/{version}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Change
+         * @description Take back an approved change of a weight.
+         */
+        post: operations["undo_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/company/status": {
         parameters: {
             query?: never;
@@ -1051,6 +1191,27 @@ export interface components {
             notes: string[];
         };
         /**
+         * ApprovedLessonOut
+         * @description A lesson in use. `flag_text` says how its category did at the newest review.
+         *
+         *     `needs_review` is true if its pattern no longer holds. It is never removed by itself.
+         *     `flag_text` is null if there was no review since it was approved.
+         */
+        ApprovedLessonOut: {
+            /** Id */
+            id: number;
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
+            content: components["schemas"]["LessonOut"];
+            /** Needs Review */
+            needs_review: boolean;
+            /** Flag Text */
+            flag_text: string | null;
+        };
+        /**
          * BacktestDefinitionOut
          * @description What a backtest was made with. Horizons are in sessions, `band_width` in points.
          *
@@ -1241,6 +1402,12 @@ export interface components {
             /** Enough Cases */
             enough_cases: boolean;
         };
+        /**
+         * CategoryKind
+         * @description What outlooks are put into groups by.
+         * @enum {string}
+         */
+        CategoryKind: "strategy" | "signal_group" | "news_kind" | "sector" | "market_conditions" | "direction";
         /**
          * ChanceBandOut
          * @description The cases with a stated chance from `lower` to under `upper`, both in percent.
@@ -1990,6 +2157,12 @@ export interface components {
          */
         DayGroup: "all" | "breakouts" | "base_breakouts";
         /**
+         * DecisionKind
+         * @description What became of a proposal. `outdated`: a later review found that it no longer holds.
+         * @enum {string}
+         */
+        DecisionKind: "approved" | "rejected" | "outdated";
+        /**
          * DescribedName
          * @description Something with a name and an explanation.
          */
@@ -2572,7 +2745,7 @@ export interface components {
          * @description What a running pipeline is doing, in this order.
          * @enum {string}
          */
-        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "testing_plans" | "fitting_chance" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "checking_alerts" | "refreshing_profiles";
+        JobPhase: "updating_prices" | "scanning" | "enriching" | "backtesting" | "testing_plans" | "fitting_chance" | "refreshing_figures" | "rating_again" | "filling_outcomes" | "explaining" | "recording_history" | "reviewing" | "checking_alerts" | "refreshing_profiles";
         /**
          * JobState
          * @description Where a job stands.
@@ -2596,6 +2769,362 @@ export interface components {
             time: string;
             /** Change */
             change: number | null;
+        };
+        /**
+         * LearningBacktestOut
+         * @description What the backtest says about a part.
+         *
+         *     `good_years` of `counted_years`, the years with cases on both sides, have the same sign as the
+         *     difference over everything.
+         */
+        LearningBacktestOut: {
+            overall: components["schemas"]["LearningFiguresOut"];
+            /** Years */
+            years: components["schemas"]["LearningYearOut"][];
+            /** Good Years */
+            good_years: number;
+            /** Counted Years */
+            counted_years: number;
+        };
+        /**
+         * LearningCategoryOut
+         * @description How the scored outlooks of a category did; shares are fractions.
+         *
+         *     `news_helped` lists the strategies whose rating ranked the returns better after the news
+         *     adjustment, `news_did_not_help` those for which it did not. A strategy with too few cases for
+         *     the comparison is in neither.
+         */
+        LearningCategoryOut: {
+            kind: components["schemas"]["CategoryKind"];
+            /** Kind Name */
+            kind_name: string;
+            /** Value */
+            value: string;
+            /** Name */
+            name: string;
+            /** Cases */
+            cases: number;
+            /** True Share */
+            true_share: number;
+            /** Mean Probability */
+            mean_probability: number;
+            /** Enough Cases */
+            enough_cases: boolean;
+            /** News Helped */
+            news_helped: components["schemas"]["Strategy"][];
+            /** News Did Not Help */
+            news_did_not_help: components["schemas"]["Strategy"][];
+        };
+        /**
+         * LearningCountResponse
+         * @description How many proposals wait for the user.
+         */
+        LearningCountResponse: {
+            /** Waiting */
+            waiting: number;
+        };
+        /**
+         * LearningFiguresOut
+         * @description What followed where a part was on and where it was off.
+         *
+         *     `difference_points` is the mean return where it was on less that where it was off, in
+         *     percentage points; null if a side has no case.
+         */
+        LearningFiguresOut: {
+            on: components["schemas"]["LearningSideOut"];
+            off: components["schemas"]["LearningSideOut"];
+            /** Difference Points */
+            difference_points: number | null;
+        };
+        /**
+         * LearningMissOut
+         * @description A wrong outlook with a high probability. The reasons are in the words of the model.
+         */
+        LearningMissOut: {
+            /**
+             * Scan Date
+             * Format: date
+             */
+            scan_date: string;
+            /** Ticker */
+            ticker: string;
+            direction: components["schemas"]["Direction"];
+            /** Probability Percent */
+            probability_percent: number;
+            /** Horizon Sessions */
+            horizon_sessions: number;
+            /** Return Percent */
+            return_percent: number;
+            /** Outlook Reason */
+            outlook_reason: string;
+            /** News Adjustment */
+            news_adjustment: number;
+            /** News Reason */
+            news_reason: string;
+        };
+        /**
+         * LearningPartOut
+         * @description What a review says about a part of a strategy.
+         *
+         *     `part` is the id of a component of the strategy, or `quality` for company quality, which has
+         *     figures but never a proposal: then `weight` and `backtest` are null.
+         *
+         *     `live` has the figures of all cases together. The rule goes by `live_judged_difference`: the
+         *     mean, over the `live_dates` scan dates with cases on both sides, of the difference of each date,
+         *     in percentage points; null without such a date. `live_standard_error` is its uncertainty, null
+         *     with fewer than two dates, and `live_is_clear` whether it is large enough against that, null
+         *     with too few dates to say so.
+         *
+         *     `new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`
+         *     says all of it in sentences, `verdict_text` only the proposal or why there is none.
+         */
+        LearningPartOut: {
+            strategy: components["schemas"]["Strategy"];
+            /** Strategy Name */
+            strategy_name: string;
+            /** Part */
+            part: string;
+            /** Name */
+            name: string;
+            /** Horizon */
+            horizon: number;
+            /** Weight */
+            weight: number | null;
+            live: components["schemas"]["LearningFiguresOut"];
+            /** Live Dates */
+            live_dates: number;
+            /** Live Judged Difference */
+            live_judged_difference: number | null;
+            /** Live Standard Error */
+            live_standard_error: number | null;
+            /** Live Is Clear */
+            live_is_clear: boolean | null;
+            backtest: components["schemas"]["LearningBacktestOut"] | null;
+            verdict: components["schemas"]["PartVerdict"];
+            /** Verdict Name */
+            verdict_name: string;
+            /** Verdict Text */
+            verdict_text: string;
+            /** New Weight */
+            new_weight: number | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * LearningRequest
+         * @description The empty body of a request that changes something.
+         *
+         *     It is required, because a page of another origin cannot send JSON without asking first.
+         */
+        LearningRequest: Record<string, never>;
+        /**
+         * LearningResponse
+         * @description Everything about learning from results.
+         *
+         *     `review` is null before the first review, and `no_review_text` then says how one comes about.
+         *     `next_review` is null as long as no review had a live case: only those put off the next.
+         *     The proposals are those of the newest review, and earlier ones that still wait. `notes` must be
+         *     shown with any of it. `message` says what a request that changed something did; else null.
+         */
+        LearningResponse: {
+            /** Title */
+            title: string;
+            review: components["schemas"]["LearningReviewOut"] | null;
+            /** No Review Text */
+            no_review_text: string | null;
+            /** Weight Proposals */
+            weight_proposals: components["schemas"]["WeightProposalOut"][];
+            /** Lesson Proposals */
+            lesson_proposals: components["schemas"]["LessonProposalOut"][];
+            /** Waiting */
+            waiting: number;
+            /** Weights */
+            weights: components["schemas"]["WeightInEffectOut"][];
+            /** Weights Version */
+            weights_version: number;
+            /** Weights Versions */
+            weights_versions: components["schemas"]["WeightsVersionOut"][];
+            /** Lessons */
+            lessons: components["schemas"]["ApprovedLessonOut"][];
+            /** No Lessons Text */
+            no_lessons_text: string | null;
+            /** Lessons Version */
+            lessons_version: number;
+            /** Lessons Versions */
+            lessons_versions: components["schemas"]["LessonsVersionOut"][];
+            own_record: components["schemas"]["OwnRecordOut"];
+            /** Next Review */
+            next_review: string | null;
+            /** Next Review Text */
+            next_review_text: string;
+            /** Min Cases */
+            min_cases: number;
+            /** Notes */
+            notes: string[];
+            /** Message */
+            message: string | null;
+        };
+        /**
+         * LearningReviewOut
+         * @description A review. Its text says which cases it is about; `lessons_text` where lessons come from.
+         *
+         *     `first_day` is the scan date of the oldest logged stock with a known outcome; null if there is
+         *     none.
+         */
+        LearningReviewOut: {
+            /** Id */
+            id: number;
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
+            /** First Day */
+            first_day: string | null;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /**
+             * Backtest As Of
+             * Format: date
+             */
+            backtest_as_of: string;
+            /** Weights Version */
+            weights_version: number;
+            /** Lessons Version */
+            lessons_version: number;
+            /** Text */
+            text: string;
+            /** Parts */
+            parts: components["schemas"]["LearningPartOut"][];
+            adjustment: components["schemas"]["AdjustmentRecordOut"];
+            summary: components["schemas"]["LearningSummaryOut"];
+            /** Lessons Text */
+            lessons_text: string;
+        };
+        /**
+         * LearningSideOut
+         * @description What followed on one side of a part, on or off.
+         *
+         *     The mean return is in percent, the share of gains a fraction; both are null without a case.
+         */
+        LearningSideOut: {
+            /** Cases */
+            cases: number;
+            /** Mean Return Percent */
+            mean_return_percent: number | null;
+            /** Gain Share */
+            gain_share: number | null;
+        };
+        /**
+         * LearningSummaryOut
+         * @description The scored outlooks of AI models by category, and the largest misses.
+         */
+        LearningSummaryOut: {
+            /** Cases */
+            cases: number;
+            /** True Share */
+            true_share: number | null;
+            /** Mean Probability */
+            mean_probability: number | null;
+            /** Text */
+            text: string;
+            /** Categories */
+            categories: components["schemas"]["LearningCategoryOut"][];
+            /** Largest Misses */
+            largest_misses: components["schemas"]["LearningMissOut"][];
+        };
+        /**
+         * LearningYearOut
+         * @description The figures of a part in the backtest for one calendar year.
+         */
+        LearningYearOut: {
+            /** Year */
+            year: number;
+            figures: components["schemas"]["LearningFiguresOut"];
+        };
+        /**
+         * LessonAction
+         * @description What made a new version of the lessons.
+         * @enum {string}
+         */
+        LessonAction: "approved" | "removed";
+        /**
+         * LessonOut
+         * @description A lesson and the category of outlooks that it rests on.
+         *
+         *     `cases` is the number of scored outlooks in the category, `true_share` how many of them came
+         *     true and `mean_probability` what was stated on average, as fractions; both are null without a
+         *     case. `basis` says that as a sentence.
+         */
+        LessonOut: {
+            category: components["schemas"]["CategoryKind"];
+            /** Category Name */
+            category_name: string;
+            /** Value */
+            value: string;
+            /** Value Name */
+            value_name: string;
+            /** Lesson */
+            lesson: string;
+            /** Why */
+            why: string;
+            /** Cases */
+            cases: number;
+            /** True Share */
+            true_share: number | null;
+            /** Mean Probability */
+            mean_probability: number | null;
+            /** Basis */
+            basis: string;
+        };
+        /**
+         * LessonProposalOut
+         * @description A proposed lesson. A sample was written by code and can never be approved.
+         */
+        LessonProposalOut: {
+            /** Id */
+            id: number;
+            /** Review Id */
+            review_id: number;
+            /** Actionable */
+            actionable: boolean;
+            /** Not Actionable Text */
+            not_actionable_text: string | null;
+            /** Is Waiting */
+            is_waiting: boolean;
+            /** Cases */
+            cases: number;
+            decision: components["schemas"]["DecisionKind"] | null;
+            /** Decision Text */
+            decision_text: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Text */
+            text: string;
+            /** Is Sample */
+            is_sample: boolean;
+            content: components["schemas"]["LessonOut"];
+        };
+        /**
+         * LessonsVersionOut
+         * @description A version of the lessons.
+         */
+        LessonsVersionOut: {
+            /** Version */
+            version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Proposal Id */
+            proposal_id: number;
+            /** Text */
+            text: string;
+            action: components["schemas"]["LessonAction"];
         };
         /**
          * LevelId
@@ -3064,6 +3593,48 @@ export interface components {
          * @enum {string}
          */
         OutlookState: "waiting" | "came_true" | "not_true" | "unavailable";
+        /**
+         * OwnRecordBandOut
+         * @description The scored outlooks of a horizon whose stated probability was in a band, in percent.
+         */
+        OwnRecordBandOut: {
+            /** Horizon Sessions */
+            horizon_sessions: number;
+            /** Lower */
+            lower: number;
+            /** Upper */
+            upper: number;
+            /** Cases */
+            cases: number;
+            /** Came True */
+            came_true: number;
+        };
+        /**
+         * OwnRecordOut
+         * @description What the AI model is told about its own record in a text written now.
+         *
+         *     `text` says it over all, or why the model is told nothing; then `bands` is empty and `given`
+         *     false.
+         */
+        OwnRecordOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Given */
+            given: boolean;
+            /** Text */
+            text: string;
+            /** Bands */
+            bands: components["schemas"]["OwnRecordBandOut"][];
+        };
+        /**
+         * PartVerdict
+         * @description What a review says about the weight of a part.
+         * @enum {string}
+         */
+        PartVerdict: "proposed" | "too_few_cases" | "too_few_dates" | "no_difference" | "not_clear" | "disagree" | "too_few_years" | "years_disagree" | "at_limit" | "other_part_first" | "waiting" | "changed_recently" | "live_only";
         /**
          * PlanFiguresOut
          * @description The figures of simulated trades. `open` are those that have not ended, at the last close.
@@ -4593,6 +5164,85 @@ export interface components {
          */
         Verdict: "better" | "worse" | "unclear" | "unknown";
         /**
+         * WeightAction
+         * @description What made a new version of the weights.
+         * @enum {string}
+         */
+        WeightAction: "approved" | "taken_back";
+        /**
+         * WeightInEffectOut
+         * @description The weight of a part of a strategy, and the one of the settings file.
+         */
+        WeightInEffectOut: {
+            strategy: components["schemas"]["Strategy"];
+            /** Strategy Name */
+            strategy_name: string;
+            /** Part */
+            part: string;
+            /** Name */
+            name: string;
+            /** Weight */
+            weight: number;
+            /** Default */
+            default: number;
+        };
+        /**
+         * WeightProposalOut
+         * @description A proposed change of a weight. `cases` is the number of live cases on the smaller side.
+         */
+        WeightProposalOut: {
+            /** Id */
+            id: number;
+            /** Review Id */
+            review_id: number;
+            /** Actionable */
+            actionable: boolean;
+            /** Not Actionable Text */
+            not_actionable_text: string | null;
+            /** Is Waiting */
+            is_waiting: boolean;
+            /** Cases */
+            cases: number;
+            decision: components["schemas"]["DecisionKind"] | null;
+            /** Decision Text */
+            decision_text: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Text */
+            text: string;
+            strategy: components["schemas"]["Strategy"];
+            /** Strategy Name */
+            strategy_name: string;
+            /** Part */
+            part: string;
+            /** Name */
+            name: string;
+            /** Old Weight */
+            old_weight: number;
+            /** New Weight */
+            new_weight: number;
+        };
+        /**
+         * WeightsVersionOut
+         * @description A version of the weights. Its number is the id for taking the change back.
+         */
+        WeightsVersionOut: {
+            /** Version */
+            version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Proposal Id */
+            proposal_id: number;
+            /** Text */
+            text: string;
+            action: components["schemas"]["WeightAction"];
+            /** Can Be Undone */
+            can_be_undone: boolean;
+        };
+        /**
          * WrittenCheckOut
          * @description The written part of a check: an explanation and three more parts.
          *
@@ -5835,6 +6485,296 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    learning: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningResponse"];
+                };
+            };
+        };
+    };
+    waiting_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningCountResponse"];
+                };
+            };
+        };
+    };
+    review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_lesson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lesson_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LearningRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearningResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

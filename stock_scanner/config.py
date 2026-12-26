@@ -295,12 +295,18 @@ class StrategySettings(_Section):
 
 
 class StrategiesSettings(_Section):
-    """The strategy ratings, and from which rating on a strategy fits a stock."""
+    """The strategy ratings, and from which rating on a strategy fits a stock.
+
+    `weights_version` is no setting: it is 0 for the weights of the settings files, and
+    `learning/in_effect.py` sets it together with the weights that the user approved. So every
+    result can say which weights it was made with.
+    """
 
     min_rating: float = Field(ge=0, le=100)
     short_term: StrategySettings
     medium_term: StrategySettings
     long_term: StrategySettings
+    weights_version: int = Field(default=0, ge=0)
 
     def of(self, strategy: Strategy) -> StrategySettings:
         """Return the settings of one strategy."""
@@ -640,6 +646,44 @@ class TrackRecordSettings(_Section):
         return self
 
 
+class LearningSettings(_Section):
+    """The monthly review: when it proposes something, and what an AI model is told about itself.
+
+    `min_cases` cannot be set below 20: that nothing is proposed from fewer cases is a rule of the
+    application and no matter of taste.
+    """
+
+    review_days: int = Field(ge=1)
+    min_cases: int = Field(ge=20)
+    min_dates: int = Field(ge=2)
+    min_clear: float = Field(gt=0)
+    part_on_score: float = Field(gt=0, le=100)
+    min_good_years: float = Field(gt=0, le=1)
+    min_years: int = Field(ge=1)
+    weight_step: float = Field(gt=0)
+    min_weight: float = Field(gt=0)
+    max_weight: float = Field(gt=0)
+    market_bands: list[Annotated[float, Field(gt=0, lt=100)]] = Field(min_length=1)
+    largest_misses: int = Field(ge=0)
+    max_lessons: int = Field(ge=1)
+    max_lesson_characters: int = Field(ge=1)
+    max_cost_per_day_usd: float = Field(ge=0)
+    min_scored: int = Field(ge=1)
+    lessons_file: RepoPath
+
+    @model_validator(mode="after")
+    def _weights_in_order(self) -> "LearningSettings":
+        if self.min_weight >= self.max_weight:
+            raise ValueError("min_weight must be below max_weight")
+        return self
+
+    @model_validator(mode="after")
+    def _bands_increase(self) -> "LearningSettings":
+        if self.market_bands != sorted(set(self.market_bands)):
+            raise ValueError("market_bands must be increasing")
+        return self
+
+
 class StorageSettings(_Section):
     """Database files, and the folder of the lock files."""
 
@@ -851,12 +895,22 @@ class Settings(_Section):
     plans: PlanSettings
     portfolio: PortfolioSettings
     alerts: AlertSettings
+    learning: LearningSettings
 
     @model_validator(mode="after")
     def _volatility_index_is_downloaded(self) -> "Settings":
         index = self.market_conditions.volatility_index
         if index not in self.universe.reference_tickers:
             raise ValueError(f"volatility_index {index!r} is not one of the reference_tickers")
+        return self
+
+    @model_validator(mode="after")
+    def _weights_are_judged_on_logged_outcomes(self) -> "Settings":
+        # A part of a strategy is judged at the first horizon of the strategy, and the history log
+        # finds out what happened only for the horizons of the backtest.
+        for strategy, (first, *_) in self.strategies.check_horizons.items():
+            if first not in self.backtest.horizons:
+                raise ValueError(f"the first of check_horizons of {strategy} must be in horizons")
         return self
 
     @model_validator(mode="after")
@@ -888,12 +942,14 @@ def load_settings(
         root: Folder that relative paths in the settings start from.
 
     Raises:
-        pydantic.ValidationError: If a value is missing, unknown or invalid.
+        ValueError: If a value is missing, unknown or invalid (`pydantic.ValidationError` is one).
     """
     values = _read_toml(defaults_path or root / DEFAULTS_FILE)
     local = local_path or root / LOCAL_FILE
     if local.exists():
         values = _merge(values, _read_toml(local))
+    if "weights_version" in values.get("strategies", {}):
+        raise ValueError("[strategies] weights_version cannot be set in a settings file")
     return Settings.model_validate(values, context={"root": root})
 
 

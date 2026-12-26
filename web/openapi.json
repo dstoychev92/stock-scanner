@@ -1485,6 +1485,363 @@
         }
       }
     },
+    "/api/learning": {
+      "get": {
+        "summary": "Learning",
+        "description": "Return the newest review of the results and what was approved so far.",
+        "operationId": "learning",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/count": {
+      "get": {
+        "summary": "Waiting Proposals",
+        "description": "Return how many proposals wait for the user. Cheap enough for every page.",
+        "operationId": "waiting_proposals",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningCountResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/review": {
+      "post": {
+        "summary": "Review",
+        "description": "Review the results now. It takes some seconds and applies nothing.",
+        "operationId": "review",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/proposals/{proposal_id}/approve": {
+      "post": {
+        "summary": "Approve Proposal",
+        "description": "Approve a proposal, which puts it into effect.",
+        "operationId": "approve_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/proposals/{proposal_id}/reject": {
+      "post": {
+        "summary": "Reject Proposal",
+        "description": "Reject a proposal. Nothing else changes.",
+        "operationId": "reject_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/lessons/{lesson_id}": {
+      "delete": {
+        "summary": "Delete Lesson",
+        "description": "Remove an approved lesson, so that the AI model is no longer given it.",
+        "operationId": "delete_lesson",
+        "parameters": [
+          {
+            "name": "lesson_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Lesson Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/learning/weights/{version}/undo": {
+      "post": {
+        "summary": "Undo Change",
+        "description": "Take back an approved change of a weight.",
+        "operationId": "undo_change",
+        "parameters": [
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Version"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LearningRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearningResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/company/status": {
       "get": {
         "summary": "Company Status",
@@ -2427,6 +2784,47 @@
         "title": "AlertsResponse",
         "description": "The current alerts, all levels in order, also those without an alert.\n\n`market` is the alert about the market, which is in no group. `scan_date` is that of the\nnewest scan and null without one, `checked_on` that of the scan the alerts are as of and null\nif no position was checked. `notice` says that the two differ, `empty_text` why there is no\nalert at all; both are null otherwise. `has_positions` says whether a position is open.\n`not_checked_for_all` holds for every held stock and is not repeated in `not_checked`. `notes`\nmust be shown with every display of alerts."
       },
+      "ApprovedLessonOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "approved_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Approved At"
+          },
+          "content": {
+            "$ref": "#/components/schemas/LessonOut"
+          },
+          "needs_review": {
+            "type": "boolean",
+            "title": "Needs Review"
+          },
+          "flag_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "approved_at",
+          "content",
+          "needs_review",
+          "flag_text"
+        ],
+        "title": "ApprovedLessonOut",
+        "description": "A lesson in use. `flag_text` says how its category did at the newest review.\n\n`needs_review` is true if its pattern no longer holds. It is never removed by itself.\n`flag_text` is null if there was no review since it was approved."
+      },
       "BacktestDefinitionOut": {
         "properties": {
           "horizons": {
@@ -2905,6 +3303,19 @@
         ],
         "title": "CalibrationBandOut",
         "description": "The forecasts whose stated probability is in a band.\n\n`lower` and `upper` are in percent; `true_share` is a fraction, null without a case."
+      },
+      "CategoryKind": {
+        "type": "string",
+        "enum": [
+          "strategy",
+          "signal_group",
+          "news_kind",
+          "sector",
+          "market_conditions",
+          "direction"
+        ],
+        "title": "CategoryKind",
+        "description": "What outlooks are put into groups by."
       },
       "ChanceBandOut": {
         "properties": {
@@ -4665,6 +5076,16 @@
         "title": "DayGroup",
         "description": "Which stock-days are counted."
       },
+      "DecisionKind": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "rejected",
+          "outdated"
+        ],
+        "title": "DecisionKind",
+        "description": "What became of a proposal. `outdated`: a later review found that it no longer holds."
+      },
       "DescribedName": {
         "properties": {
           "name": {
@@ -6140,6 +6561,7 @@
           "filling_outcomes",
           "explaining",
           "recording_history",
+          "reviewing",
           "checking_alerts",
           "refreshing_profiles"
         ],
@@ -6188,6 +6610,902 @@
         ],
         "title": "LatestPriceOut",
         "description": "The latest price, for display only.\n\n`change` is the move since the close of the check as a fraction; null if the price is not\nfrom a later session."
+      },
+      "LearningBacktestOut": {
+        "properties": {
+          "overall": {
+            "$ref": "#/components/schemas/LearningFiguresOut"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/LearningYearOut"
+            },
+            "type": "array",
+            "title": "Years"
+          },
+          "good_years": {
+            "type": "integer",
+            "title": "Good Years"
+          },
+          "counted_years": {
+            "type": "integer",
+            "title": "Counted Years"
+          }
+        },
+        "type": "object",
+        "required": [
+          "overall",
+          "years",
+          "good_years",
+          "counted_years"
+        ],
+        "title": "LearningBacktestOut",
+        "description": "What the backtest says about a part.\n\n`good_years` of `counted_years`, the years with cases on both sides, have the same sign as the\ndifference over everything."
+      },
+      "LearningCategoryOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CategoryKind"
+          },
+          "kind_name": {
+            "type": "string",
+            "title": "Kind Name"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "true_share": {
+            "type": "number",
+            "title": "True Share"
+          },
+          "mean_probability": {
+            "type": "number",
+            "title": "Mean Probability"
+          },
+          "enough_cases": {
+            "type": "boolean",
+            "title": "Enough Cases"
+          },
+          "news_helped": {
+            "items": {
+              "$ref": "#/components/schemas/Strategy"
+            },
+            "type": "array",
+            "title": "News Helped"
+          },
+          "news_did_not_help": {
+            "items": {
+              "$ref": "#/components/schemas/Strategy"
+            },
+            "type": "array",
+            "title": "News Did Not Help"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "kind_name",
+          "value",
+          "name",
+          "cases",
+          "true_share",
+          "mean_probability",
+          "enough_cases",
+          "news_helped",
+          "news_did_not_help"
+        ],
+        "title": "LearningCategoryOut",
+        "description": "How the scored outlooks of a category did; shares are fractions.\n\n`news_helped` lists the strategies whose rating ranked the returns better after the news\nadjustment, `news_did_not_help` those for which it did not. A strategy with too few cases for\nthe comparison is in neither."
+      },
+      "LearningCountResponse": {
+        "properties": {
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          }
+        },
+        "type": "object",
+        "required": [
+          "waiting"
+        ],
+        "title": "LearningCountResponse",
+        "description": "How many proposals wait for the user."
+      },
+      "LearningFiguresOut": {
+        "properties": {
+          "on": {
+            "$ref": "#/components/schemas/LearningSideOut"
+          },
+          "off": {
+            "$ref": "#/components/schemas/LearningSideOut"
+          },
+          "difference_points": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on",
+          "off",
+          "difference_points"
+        ],
+        "title": "LearningFiguresOut",
+        "description": "What followed where a part was on and where it was off.\n\n`difference_points` is the mean return where it was on less that where it was off, in\npercentage points; null if a side has no case."
+      },
+      "LearningMissOut": {
+        "properties": {
+          "scan_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Scan Date"
+          },
+          "ticker": {
+            "type": "string",
+            "title": "Ticker"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "probability_percent": {
+            "type": "integer",
+            "title": "Probability Percent"
+          },
+          "horizon_sessions": {
+            "type": "integer",
+            "title": "Horizon Sessions"
+          },
+          "return_percent": {
+            "type": "number",
+            "title": "Return Percent"
+          },
+          "outlook_reason": {
+            "type": "string",
+            "title": "Outlook Reason"
+          },
+          "news_adjustment": {
+            "type": "integer",
+            "title": "News Adjustment"
+          },
+          "news_reason": {
+            "type": "string",
+            "title": "News Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "scan_date",
+          "ticker",
+          "direction",
+          "probability_percent",
+          "horizon_sessions",
+          "return_percent",
+          "outlook_reason",
+          "news_adjustment",
+          "news_reason"
+        ],
+        "title": "LearningMissOut",
+        "description": "A wrong outlook with a high probability. The reasons are in the words of the model."
+      },
+      "LearningPartOut": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "strategy_name": {
+            "type": "string",
+            "title": "Strategy Name"
+          },
+          "part": {
+            "type": "string",
+            "title": "Part"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "horizon": {
+            "type": "integer",
+            "title": "Horizon"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
+          "live": {
+            "$ref": "#/components/schemas/LearningFiguresOut"
+          },
+          "live_dates": {
+            "type": "integer",
+            "title": "Live Dates"
+          },
+          "live_judged_difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Judged Difference"
+          },
+          "live_standard_error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Standard Error"
+          },
+          "live_is_clear": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Is Clear"
+          },
+          "backtest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LearningBacktestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/PartVerdict"
+          },
+          "verdict_name": {
+            "type": "string",
+            "title": "Verdict Name"
+          },
+          "verdict_text": {
+            "type": "string",
+            "title": "Verdict Text"
+          },
+          "new_weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Weight"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "strategy_name",
+          "part",
+          "name",
+          "horizon",
+          "weight",
+          "live",
+          "live_dates",
+          "live_judged_difference",
+          "live_standard_error",
+          "live_is_clear",
+          "backtest",
+          "verdict",
+          "verdict_name",
+          "verdict_text",
+          "new_weight",
+          "text"
+        ],
+        "title": "LearningPartOut",
+        "description": "What a review says about a part of a strategy.\n\n`part` is the id of a component of the strategy, or `quality` for company quality, which has\nfigures but never a proposal: then `weight` and `backtest` are null.\n\n`live` has the figures of all cases together. The rule goes by `live_judged_difference`: the\nmean, over the `live_dates` scan dates with cases on both sides, of the difference of each date,\nin percentage points; null without such a date. `live_standard_error` is its uncertainty, null\nwith fewer than two dates, and `live_is_clear` whether it is large enough against that, null\nwith too few dates to say so.\n\n`new_weight` is the proposed weight, also that of an earlier proposal that still waits. `text`\nsays all of it in sentences, `verdict_text` only the proposal or why there is none."
+      },
+      "LearningRequest": {
+        "properties": {},
+        "type": "object",
+        "title": "LearningRequest",
+        "description": "The empty body of a request that changes something.\n\nIt is required, because a page of another origin cannot send JSON without asking first."
+      },
+      "LearningResponse": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LearningReviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_review_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Review Text"
+          },
+          "weight_proposals": {
+            "items": {
+              "$ref": "#/components/schemas/WeightProposalOut"
+            },
+            "type": "array",
+            "title": "Weight Proposals"
+          },
+          "lesson_proposals": {
+            "items": {
+              "$ref": "#/components/schemas/LessonProposalOut"
+            },
+            "type": "array",
+            "title": "Lesson Proposals"
+          },
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "weights": {
+            "items": {
+              "$ref": "#/components/schemas/WeightInEffectOut"
+            },
+            "type": "array",
+            "title": "Weights"
+          },
+          "weights_version": {
+            "type": "integer",
+            "title": "Weights Version"
+          },
+          "weights_versions": {
+            "items": {
+              "$ref": "#/components/schemas/WeightsVersionOut"
+            },
+            "type": "array",
+            "title": "Weights Versions"
+          },
+          "lessons": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovedLessonOut"
+            },
+            "type": "array",
+            "title": "Lessons"
+          },
+          "no_lessons_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "No Lessons Text"
+          },
+          "lessons_version": {
+            "type": "integer",
+            "title": "Lessons Version"
+          },
+          "lessons_versions": {
+            "items": {
+              "$ref": "#/components/schemas/LessonsVersionOut"
+            },
+            "type": "array",
+            "title": "Lessons Versions"
+          },
+          "own_record": {
+            "$ref": "#/components/schemas/OwnRecordOut"
+          },
+          "next_review": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Review"
+          },
+          "next_review_text": {
+            "type": "string",
+            "title": "Next Review Text"
+          },
+          "min_cases": {
+            "type": "integer",
+            "title": "Min Cases"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "review",
+          "no_review_text",
+          "weight_proposals",
+          "lesson_proposals",
+          "waiting",
+          "weights",
+          "weights_version",
+          "weights_versions",
+          "lessons",
+          "no_lessons_text",
+          "lessons_version",
+          "lessons_versions",
+          "own_record",
+          "next_review",
+          "next_review_text",
+          "min_cases",
+          "notes",
+          "message"
+        ],
+        "title": "LearningResponse",
+        "description": "Everything about learning from results.\n\n`review` is null before the first review, and `no_review_text` then says how one comes about.\n`next_review` is null as long as no review had a live case: only those put off the next.\nThe proposals are those of the newest review, and earlier ones that still wait. `notes` must be\nshown with any of it. `message` says what a request that changed something did; else null."
+      },
+      "LearningReviewOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Reviewed At"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "last_day": {
+            "type": "string",
+            "format": "date",
+            "title": "Last Day"
+          },
+          "backtest_as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "Backtest As Of"
+          },
+          "weights_version": {
+            "type": "integer",
+            "title": "Weights Version"
+          },
+          "lessons_version": {
+            "type": "integer",
+            "title": "Lessons Version"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/LearningPartOut"
+            },
+            "type": "array",
+            "title": "Parts"
+          },
+          "adjustment": {
+            "$ref": "#/components/schemas/AdjustmentRecordOut"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/LearningSummaryOut"
+          },
+          "lessons_text": {
+            "type": "string",
+            "title": "Lessons Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reviewed_at",
+          "first_day",
+          "last_day",
+          "backtest_as_of",
+          "weights_version",
+          "lessons_version",
+          "text",
+          "parts",
+          "adjustment",
+          "summary",
+          "lessons_text"
+        ],
+        "title": "LearningReviewOut",
+        "description": "A review. Its text says which cases it is about; `lessons_text` where lessons come from.\n\n`first_day` is the scan date of the oldest logged stock with a known outcome; null if there is\nnone."
+      },
+      "LearningSideOut": {
+        "properties": {
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "mean_return_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Return Percent"
+          },
+          "gain_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain Share"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cases",
+          "mean_return_percent",
+          "gain_share"
+        ],
+        "title": "LearningSideOut",
+        "description": "What followed on one side of a part, on or off.\n\nThe mean return is in percent, the share of gains a fraction; both are null without a case."
+      },
+      "LearningSummaryOut": {
+        "properties": {
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "true_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "True Share"
+          },
+          "mean_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Probability"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/LearningCategoryOut"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "largest_misses": {
+            "items": {
+              "$ref": "#/components/schemas/LearningMissOut"
+            },
+            "type": "array",
+            "title": "Largest Misses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cases",
+          "true_share",
+          "mean_probability",
+          "text",
+          "categories",
+          "largest_misses"
+        ],
+        "title": "LearningSummaryOut",
+        "description": "The scored outlooks of AI models by category, and the largest misses."
+      },
+      "LearningYearOut": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/LearningFiguresOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "figures"
+        ],
+        "title": "LearningYearOut",
+        "description": "The figures of a part in the backtest for one calendar year."
+      },
+      "LessonAction": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "removed"
+        ],
+        "title": "LessonAction",
+        "description": "What made a new version of the lessons."
+      },
+      "LessonOut": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/CategoryKind"
+          },
+          "category_name": {
+            "type": "string",
+            "title": "Category Name"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "value_name": {
+            "type": "string",
+            "title": "Value Name"
+          },
+          "lesson": {
+            "type": "string",
+            "title": "Lesson"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "true_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "True Share"
+          },
+          "mean_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Probability"
+          },
+          "basis": {
+            "type": "string",
+            "title": "Basis"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "category_name",
+          "value",
+          "value_name",
+          "lesson",
+          "why",
+          "cases",
+          "true_share",
+          "mean_probability",
+          "basis"
+        ],
+        "title": "LessonOut",
+        "description": "A lesson and the category of outlooks that it rests on.\n\n`cases` is the number of scored outlooks in the category, `true_share` how many of them came\ntrue and `mean_probability` what was stated on average, as fractions; both are null without a\ncase. `basis` says that as a sentence."
+      },
+      "LessonProposalOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "review_id": {
+            "type": "integer",
+            "title": "Review Id"
+          },
+          "actionable": {
+            "type": "boolean",
+            "title": "Actionable"
+          },
+          "not_actionable_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Actionable Text"
+          },
+          "is_waiting": {
+            "type": "boolean",
+            "title": "Is Waiting"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Text"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "is_sample": {
+            "type": "boolean",
+            "title": "Is Sample"
+          },
+          "content": {
+            "$ref": "#/components/schemas/LessonOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "review_id",
+          "actionable",
+          "not_actionable_text",
+          "is_waiting",
+          "cases",
+          "decision",
+          "decision_text",
+          "decided_at",
+          "text",
+          "is_sample",
+          "content"
+        ],
+        "title": "LessonProposalOut",
+        "description": "A proposed lesson. A sample was written by code and can never be approved."
+      },
+      "LessonsVersionOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "proposal_id": {
+            "type": "integer",
+            "title": "Proposal Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "action": {
+            "$ref": "#/components/schemas/LessonAction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "created_at",
+          "proposal_id",
+          "text",
+          "action"
+        ],
+        "title": "LessonsVersionOut",
+        "description": "A version of the lessons."
       },
       "LevelId": {
         "type": "string",
@@ -7377,6 +8695,93 @@
         ],
         "title": "OutlookState",
         "description": "How an outlook ended."
+      },
+      "OwnRecordBandOut": {
+        "properties": {
+          "horizon_sessions": {
+            "type": "integer",
+            "title": "Horizon Sessions"
+          },
+          "lower": {
+            "type": "integer",
+            "title": "Lower"
+          },
+          "upper": {
+            "type": "integer",
+            "title": "Upper"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "came_true": {
+            "type": "integer",
+            "title": "Came True"
+          }
+        },
+        "type": "object",
+        "required": [
+          "horizon_sessions",
+          "lower",
+          "upper",
+          "cases",
+          "came_true"
+        ],
+        "title": "OwnRecordBandOut",
+        "description": "The scored outlooks of a horizon whose stated probability was in a band, in percent."
+      },
+      "OwnRecordOut": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "given": {
+            "type": "boolean",
+            "title": "Given"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/OwnRecordBandOut"
+            },
+            "type": "array",
+            "title": "Bands"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "given",
+          "text",
+          "bands"
+        ],
+        "title": "OwnRecordOut",
+        "description": "What the AI model is told about its own record in a text written now.\n\n`text` says it over all, or why the model is told nothing; then `bands` is empty and `given`\nfalse."
+      },
+      "PartVerdict": {
+        "type": "string",
+        "enum": [
+          "proposed",
+          "too_few_cases",
+          "too_few_dates",
+          "no_difference",
+          "not_clear",
+          "disagree",
+          "too_few_years",
+          "years_disagree",
+          "at_limit",
+          "other_part_first",
+          "waiting",
+          "changed_recently",
+          "live_only"
+        ],
+        "title": "PartVerdict",
+        "description": "What a review says about the weight of a part."
       },
       "PlanFiguresOut": {
         "properties": {
@@ -11681,6 +13086,208 @@
         ],
         "title": "Verdict",
         "description": "What the rank correlation of the rating bands with one measure says."
+      },
+      "WeightAction": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "taken_back"
+        ],
+        "title": "WeightAction",
+        "description": "What made a new version of the weights."
+      },
+      "WeightInEffectOut": {
+        "properties": {
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "strategy_name": {
+            "type": "string",
+            "title": "Strategy Name"
+          },
+          "part": {
+            "type": "string",
+            "title": "Part"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "weight": {
+            "type": "number",
+            "title": "Weight"
+          },
+          "default": {
+            "type": "number",
+            "title": "Default"
+          }
+        },
+        "type": "object",
+        "required": [
+          "strategy",
+          "strategy_name",
+          "part",
+          "name",
+          "weight",
+          "default"
+        ],
+        "title": "WeightInEffectOut",
+        "description": "The weight of a part of a strategy, and the one of the settings file."
+      },
+      "WeightProposalOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "review_id": {
+            "type": "integer",
+            "title": "Review Id"
+          },
+          "actionable": {
+            "type": "boolean",
+            "title": "Actionable"
+          },
+          "not_actionable_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Actionable Text"
+          },
+          "is_waiting": {
+            "type": "boolean",
+            "title": "Is Waiting"
+          },
+          "cases": {
+            "type": "integer",
+            "title": "Cases"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Text"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          },
+          "strategy_name": {
+            "type": "string",
+            "title": "Strategy Name"
+          },
+          "part": {
+            "type": "string",
+            "title": "Part"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "old_weight": {
+            "type": "number",
+            "title": "Old Weight"
+          },
+          "new_weight": {
+            "type": "number",
+            "title": "New Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "review_id",
+          "actionable",
+          "not_actionable_text",
+          "is_waiting",
+          "cases",
+          "decision",
+          "decision_text",
+          "decided_at",
+          "text",
+          "strategy",
+          "strategy_name",
+          "part",
+          "name",
+          "old_weight",
+          "new_weight"
+        ],
+        "title": "WeightProposalOut",
+        "description": "A proposed change of a weight. `cases` is the number of live cases on the smaller side."
+      },
+      "WeightsVersionOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "proposal_id": {
+            "type": "integer",
+            "title": "Proposal Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "action": {
+            "$ref": "#/components/schemas/WeightAction"
+          },
+          "can_be_undone": {
+            "type": "boolean",
+            "title": "Can Be Undone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "created_at",
+          "proposal_id",
+          "text",
+          "action",
+          "can_be_undone"
+        ],
+        "title": "WeightsVersionOut",
+        "description": "A version of the weights. Its number is the id for taking the change back."
       },
       "WrittenCheckOut": {
         "properties": {

@@ -79,6 +79,7 @@ def case_source(analysis: UniverseAnalysis, settings: Settings) -> CaseSource:
             min_cases=config.min_cases,
             market_threshold=config.market_threshold,
             benchmark=settings.universe.benchmark,
+            weights_version=settings.strategies.weights_version,
         ),
         dates=dates,
         counted=eligible.to_numpy()[: len(dates)],

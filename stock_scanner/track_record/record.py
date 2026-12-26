@@ -175,7 +175,7 @@ def track_record(
             )
             for horizon in (None, *horizons)
         ),
-        adjustment=_adjustments(outlooks, stored, returns, settings, calendar),
+        adjustment=adjustment_record(outlooks, stored.values(), settings, calendar),
         base_rate_counts=tuple(count_outlooks(list(rates), stored, horizons, calendar)),
         min_cases=settings.track_record.min_cases,
     )
@@ -213,13 +213,22 @@ def _comparisons(
     return tuple(comparisons)
 
 
-def _adjustments(
+def adjustment_record(
     outlooks: Sequence[LogEntry],
-    stored: dict[OutcomeKey, Outcome],
-    returns: dict[OutcomeKey, float],
+    outcomes: Iterable[Outcome],
     settings: Settings,
     calendar: MarketCalendar,
 ) -> AdjustmentRecord:
+    """Return what the news adjustments of some outlooks were worth.
+
+    Args:
+        outlooks: The outlooks that count (`model_outlooks`).
+        outcomes: The outcomes that may be used.
+        settings: Application settings.
+        calendar: The sessions of the exchange.
+    """
+    stored = {(entry.ticker, entry.scan_date, entry.horizon): entry for entry in outcomes}
+    returns = known_returns(stored.values())
     horizon = settings.backtest.default_horizon
     _, counts = count_outlooks(
         [_key(entry, horizon) for entry in outlooks], stored, [horizon], calendar
