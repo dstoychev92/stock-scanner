@@ -104,9 +104,11 @@ function Details({ details, meta }: { details: PositionDetails; meta: Meta }) {
             <span className="shrink-0 text-base font-semibold">
               Position in {ticker}
             </span>
-            <span className="truncate" title={name}>
-              {name}
-            </span>
+            {name !== ticker && (
+              <span className="truncate" title={name}>
+                {name}
+              </span>
+            )}
             <span className="shrink-0 text-muted-foreground">
               {isOpen ? "held since " : "closed, held from "}
               <DateText date={position.opened_on} />
