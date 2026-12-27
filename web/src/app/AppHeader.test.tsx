@@ -76,6 +76,28 @@ it("leaves the title and the sections to the sidebar", async () => {
   expect(header().queryByRole("link")).toBeNull()
 })
 
+it.each([
+  { state: "idle", status: IDLE, widths: [1000, 750, null] },
+  { state: "running", status: RUNNING, widths: [1410, 1200, 1010] },
+])(
+  "gives way in its order while the pipeline is $state",
+  async ({ status, widths }) => {
+    fakeApi({ [STATUS]: ok(status) })
+    renderApp()
+    const sentence = await screen.findByText(SCAN.market.text)
+    if (status === RUNNING) await screen.findByText("Updating prices")
+    const time = header().getByTitle("In your time zone")
+    const dates = time.closest("p")
+    const hiddenBelow = [sentence, time, dates].map((part) => {
+      const width = /@max-\[(\d+)px\]\/header:hidden/.exec(
+        part?.className ?? ""
+      )
+      return width && Number(width[1])
+    })
+    expect(hiddenBelow).toEqual(widths)
+  }
+)
+
 it("opens the figures behind the market conditions with the keyboard", async () => {
   fakeApi()
   renderApp()

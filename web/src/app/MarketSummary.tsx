@@ -1,5 +1,5 @@
 import type { Market } from "@/api/types"
-import { useMeta } from "@/api/queries"
+import { useMeta, useScanStatus } from "@/api/queries"
 import { DefinitionRows } from "@/components/DefinitionRows"
 import { RatingChip } from "@/components/RatingChip"
 import {
@@ -9,10 +9,15 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { formatFigure, formatScore } from "@/lib/format"
+import { cn } from "@/lib/utils"
+
+import { HIDDEN_WITHOUT_ROOM } from "./headerRoom"
 
 /** The market conditions: a chip that opens the figures behind it, and one line of text. */
 export function MarketSummary({ market }: { market: Market }) {
   const meta = useMeta()
+  const isRunning = useScanStatus().data?.state === "running"
+  const hidden = HIDDEN_WITHOUT_ROOM[isRunning ? "running" : "idle"]
   return (
     // At least as wide as the chip: only the sentence is cut off, and left out where little of it
     // would be left. The chip opens the figures.
@@ -59,7 +64,10 @@ export function MarketSummary({ market }: { market: Market }) {
         </PopoverContent>
       </Popover>
       <p
-        className="truncate text-muted-foreground max-[1700px]:hidden"
+        className={cn(
+          "truncate text-xs tracking-tight text-muted-foreground",
+          hidden.sentence
+        )}
         title={market.text}
       >
         {market.text}

@@ -38,7 +38,7 @@ export function CheckBox() {
         placeholder="Ticker"
         autoComplete="off"
         spellCheck={false}
-        className="h-7 w-20 px-2 text-[13px] uppercase placeholder:normal-case md:text-[13px]"
+        className="h-7 w-16 px-2 text-[13px] uppercase placeholder:normal-case md:text-[13px]"
         value={text}
         onFocus={(event) => {
           event.target.select()
