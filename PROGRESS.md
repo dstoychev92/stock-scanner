@@ -1625,6 +1625,22 @@ the left side (a list, one item under another)".
   names in the Scanner table are almost cut off (the sidebar is collapsed by
   default at that width); the placeholder "Ticker or name" is slightly cut.
 
+Asked for by the user on 2026-12-27, after the sidebar: "when the sidebar is
+expanded and the labels show, each nav item should also have an info icon that
+shows a tooltip on hover with more info about it" (pull request 38).
+
+- Each section has a description in `sections.ts`, written by the lead. In the
+  expanded sidebar an info icon at the end of each entry shows it on hover and
+  on keyboard focus; the icon is a button beside the link, not inside it, and a
+  click on it does not navigate. Collapsed, there is no icon and the tooltip of
+  an entry shows the description under the name (decided by the lead).
+- Verified: web type check, lint, 423 tests, build; 1,847 Python tests. The
+  lead looked at the real app at 1600 px dark: the collapsed tooltip of "Chance
+  model", the seven icons in one column, the tooltip of "Scanner", the header
+  unchanged (whole sentence, one row), console clean.
+- Not verified: a real mouse or touch (the pointer was simulated); the
+  Learning entry with a count beside the icon was seen in tests only.
+
 The lead's recommendation on the open points of stage 8c (2026-12-27), not yet
 answered by the user: change nothing now. (1) The medium-term stop: the entry
 has no edge yet (the same purchases just held returned +2.68% over 60 sessions,

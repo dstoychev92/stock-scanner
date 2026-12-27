@@ -535,8 +535,10 @@ In `web/src/`:
 - `api/`: `schema.d.ts` (generated), `types.ts` (short names for it),
   `client.ts` (the only code that calls the API), `queries.ts` (hooks).
 - `app/`: routes, navigation, header, footer. `sections.ts` is the one list of the sections: path,
-  name and icon. `AppSidebar.tsx` shows them at the left edge, one under another, with the title of
-  the app above them, and a button that collapses it to a strip of icons with tooltips.
+  name, icon and a description of what the section is for. `AppSidebar.tsx` shows them at the left
+  edge, one under another, with the title of the app above them, and a button that collapses it to a
+  strip of icons. Expanded, the description is the tooltip of an info icon beside each link, never
+  inside it; collapsed, it stands under the name in the tooltip of the link.
   `useSidebar.ts` decides whether it is collapsed: by the user's choice, kept in the browser's
   `localStorage`, and without one it is expanded from a window width of 1600 px on. The header has
   neither title nor navigation and stays on one row in windows from 1280 px on. Its parts give way
