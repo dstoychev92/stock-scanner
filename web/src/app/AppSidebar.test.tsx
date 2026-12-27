@@ -6,7 +6,7 @@ import type { ScanStatus } from "@/api/types"
 import { NONE_UNSEEN } from "@/test/fakeAlerts"
 import { fakeApi, IDLE, ok, renderApp, SCAN } from "@/test/fakeApi"
 
-import { SECTIONS } from "./sections"
+import { SCANNER, SECTIONS } from "./sections"
 import { ROOM_FOR_NAMES, SIDEBAR_KEY } from "./useSidebar"
 
 const STATUS = "GET /api/scan/status"
@@ -135,6 +135,69 @@ it("names a section beside its icon only when collapsed", async () => {
     link("Backtest").focus()
   })
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Backtest")
+})
+
+it("says about every section what it is for", async () => {
+  fakeWindow(true)
+  fakeApi()
+  renderApp("/backtest")
+  await screen.findByText(SCAN.market.text)
+  for (const { name, description } of SECTIONS) {
+    const about = button(`About ${name}`)
+    expect(about.closest("a")).toBeNull()
+    act(() => {
+      about.focus()
+    })
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(description)
+    expect(about).toHaveAccessibleDescription(description)
+  }
+  expect(navigation().getAllByRole("button")).toHaveLength(SECTIONS.length)
+})
+
+it("shows on hover what a section is for, and a click does not open it", async () => {
+  fakeWindow(true)
+  fakeApi()
+  renderApp("/backtest")
+  await screen.findByText(SCAN.market.text)
+  await userEvent.hover(button("About Scanner"))
+  const { description } = SCANNER
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(description)
+  await userEvent.click(button("About Scanner"))
+  expect(screen.getByRole("tooltip")).toHaveTextContent(description)
+  expect(link("Backtest")).toHaveAttribute("aria-current", "page")
+  expect(link("Scanner")).not.toHaveAttribute("aria-current")
+})
+
+it("has the information of a section directly after its link", async () => {
+  fakeWindow(true)
+  fakeApi()
+  renderApp("/backtest")
+  await screen.findByText(SCAN.market.text)
+  const stops = SECTIONS.flatMap(({ name }) => [
+    link(name),
+    button(`About ${name}`),
+  ])
+  for (const stop of [...stops, button(COLLAPSE)]) {
+    await userEvent.tab()
+    expect(stop).toHaveFocus()
+  }
+})
+
+it("tells it in the tooltip of the name when collapsed", async () => {
+  fakeWindow(false)
+  fakeApi()
+  renderApp("/backtest")
+  await screen.findByText(SCAN.market.text)
+  expect(navigation().queryByRole("button")).toBeNull()
+  for (const { name, description } of SECTIONS) {
+    act(() => {
+      link(name).focus()
+    })
+    const tooltip = await screen.findByRole("tooltip")
+    expect(within(tooltip).getByText(name)).toBeInTheDocument()
+    expect(within(tooltip).getByText(description)).toBeInTheDocument()
+    expect(link(name)).toHaveAccessibleName(name)
+  }
 })
 
 it("comes before the controls of the header", async () => {
