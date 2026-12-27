@@ -23,11 +23,14 @@ Read this at the start of a session. It is updated at the end of every stage.
 | 11 to 14 | See "Build stages" in the brief | Not started |
 
 Next step: wait for the user's approval of stage 10, then stage 11 (trained and
-untrained tracks with the Compare view). Stage 10 left open points for the user
-(under "Stage 10", "The engine"): the uncertainty of a live difference with
-daily scans, and the market sentence in the header, which now needs 1700 px.
+untrained tracks with the Compare view). The user answered the open points of
+stage 10 on 2026-12-27: the navigation moved into a sidebar on the left (see
+"After stage 10"), the uncertainty of a live difference with daily scans and
+the backtest result per part are accepted as they are. The lead recommended to
+change nothing about the three open points of stage 8c (see "After stage 10");
+the user has not answered that yet.
 The first review is made by the first scan run after 2026-12-29, when the first
-outcomes are known. The three open points of stage 8c are still unanswered.
+outcomes are known.
 Ideas of the user for later are under "Ideas for later".
 
 Rule from the user (2026-12-23), in force until the user lifts it: no call that
@@ -1589,6 +1592,49 @@ Notes: a decision changes no stored rating; ratings change with the next scan
 run, but a check on demand uses an approved weight at once, so its rating can
 differ from the list until then (the questions say so). A review works with
 the weights read at its start.
+
+## After stage 10: navigation in a sidebar (done on 2026-12-27)
+
+Asked for by the user on 2026-12-27, as the answer to the market sentence that
+no longer fitted into the header: "the header navigation can go in a sidebar on
+the left side (a list, one item under another)".
+
+- Decided by the lead: icons with names; a button collapses the sidebar to a
+  strip of icons; the choice is kept in the browser; without a choice it is
+  expanded from 1600 px and collapsed below. The title of the app moved into
+  the sidebar.
+- The header gives way by its own width (container queries, `headerRoom.ts`),
+  so the state of the sidebar needs no rule. To fit the whole market sentence
+  and both dates at 1600 px with the sidebar expanded, the sentence and the
+  dates are 12 px instead of 13 px, the gaps 8 px, the ticker box 4 rem, and
+  "(your time)" shows from a header width of 1480 px.
+- The wide layout of the Backtest table starts at a container width of 1152 px
+  (1024 before), because signal names ran into "Cases" at 1280 px with the
+  sidebar expanded.
+- Verified: web type check, lint, 419 tests, build without warnings; 1,847
+  Python tests. The lead looked at the real app: 1600 px dark, expanded (whole
+  sentence, 642 px, header on one row) and collapsed; 1280 px light, collapsed,
+  Learning page (sentence cut to 495 px, one row); 1600 px light, Backtest; no
+  horizontal scrollbar, console clean. The subagent measured all seven pages at
+  1600 expanded and 1280 in both states.
+- Not verified: the header during a real scan (faked status only); the widths
+  1010 px and 850 px were raised after the last measurement and matter only
+  below 1280 px; the pages of a position and of a check, and Learning with a
+  stored review, were not looked at with the sidebar.
+- Known: at 1280 px with the sidebar expanded and the details open, company
+  names in the Scanner table are almost cut off (the sidebar is collapsed by
+  default at that width); the placeholder "Ticker or name" is slightly cut.
+
+The lead's recommendation on the open points of stage 8c (2026-12-27), not yet
+answered by the user: change nothing now. (1) The medium-term stop: the entry
+has no edge yet (the same purchases just held returned +2.68% over 60 sessions,
+purchases by the same rules in any stock +6.11%), so a wider stop would polish
+a plan built on it, and a new number after the result would be tuning; it
+belongs to the user's idea of searching for a winning pattern. (2) 39 to 42
+explained stocks: leave until a real model is on; then a separate setting for
+how many stocks get an explanation, starting at about 20, while the log keeps
+its stocks. (3) Many short-term ratings of 100: leave; a finer rating would
+look more precise without being more true.
 
 ## Known issues and notes for later stages
 

@@ -17,16 +17,16 @@ const ROW_HEIGHT = 29
 
 /** Widths in a narrow table, in a wider one, and with room for bars beside the numbers. */
 const WIDTHS: Record<ColumnId, string> = {
-  cases: "w-18 @4xl:w-22 @5xl:w-24",
-  stocks: "w-13 @4xl:w-16 @5xl:w-18",
-  mean_return: "w-14 @4xl:w-16 @5xl:w-20",
-  mean_over_baseline: "w-16 @4xl:w-22 @5xl:w-42",
-  mean_excess_return: "w-16 @4xl:w-22 @5xl:w-42",
-  median_return: "w-14 @4xl:w-16 @5xl:w-20",
-  positive_share: "w-15 @4xl:w-16 @5xl:w-20",
-  beat_benchmark_share: "w-13 @4xl:w-14 @5xl:w-20",
-  mean_drop: "w-16 @4xl:w-19 @5xl:w-24",
-  benchmark_mean_return: "w-14 @4xl:w-17 @5xl:w-24",
+  cases: "w-18 @4xl:w-22 @6xl:w-24",
+  stocks: "w-13 @4xl:w-16 @6xl:w-18",
+  mean_return: "w-14 @4xl:w-16 @6xl:w-20",
+  mean_over_baseline: "w-16 @4xl:w-22 @6xl:w-42",
+  mean_excess_return: "w-16 @4xl:w-22 @6xl:w-42",
+  median_return: "w-14 @4xl:w-16 @6xl:w-20",
+  positive_share: "w-15 @4xl:w-16 @6xl:w-20",
+  beat_benchmark_share: "w-13 @4xl:w-14 @6xl:w-20",
+  mean_drop: "w-16 @4xl:w-19 @6xl:w-24",
+  benchmark_mean_return: "w-14 @4xl:w-17 @6xl:w-24",
 }
 
 interface StatisticsTableProps {
@@ -93,7 +93,7 @@ export function StatisticsTable({
                       : "ascending"
                 }
                 className={cn(
-                  "sticky top-0 z-10 border-b bg-background px-1 text-right leading-4 font-medium @5xl:px-1.5",
+                  "sticky top-0 z-10 border-b bg-background px-1 text-right leading-4 font-medium @6xl:px-1.5",
                   WIDTHS[id]
                 )}
               >
@@ -174,7 +174,7 @@ function Row({
   isLast = false,
 }: RowProps) {
   const cell = cn(
-    "border-b px-1 py-0 @5xl:px-1.5",
+    "border-b px-1 py-0 @6xl:px-1.5",
     top !== undefined && "sticky z-10 bg-muted",
     isLast && "border-b-2 border-b-muted-foreground"
   )
@@ -188,7 +188,7 @@ function Row({
         style={{ top }}
         className={cn(
           cell,
-          "pl-2 text-left font-normal @5xl:pl-2",
+          "pl-2 text-left font-normal @6xl:pl-2",
           top !== undefined && "truncate font-medium"
         )}
       >
@@ -206,14 +206,14 @@ function Row({
             {value === null ? (
               DASH
             ) : hasBar && scale ? (
-              <span className="flex flex-col @5xl:flex-row @5xl:items-center @5xl:gap-2">
-                <span className="leading-4 @5xl:w-14 @5xl:shrink-0">
+              <span className="flex flex-col @6xl:flex-row @6xl:items-center @6xl:gap-2">
+                <span className="leading-4 @6xl:w-14 @6xl:shrink-0">
                   {format(value)}
                 </span>
                 <DifferenceBar
                   value={value}
                   scale={scale}
-                  className="h-2 @5xl:h-3.5 @5xl:flex-1"
+                  className="h-2 @6xl:h-3.5 @6xl:flex-1"
                 />
               </span>
             ) : (
@@ -226,7 +226,7 @@ function Row({
         <td
           colSpan={columns.length - shown.length}
           style={{ top }}
-          className={cn(cell, "pl-4 text-muted-foreground @5xl:pl-4")}
+          className={cn(cell, "pl-4 text-muted-foreground @6xl:pl-4")}
         >
           {tooFewCases}
         </td>

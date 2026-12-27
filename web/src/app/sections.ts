@@ -1,10 +1,36 @@
-export const SCANNER = { path: "/scanner", name: "Scanner" }
-export const PORTFOLIO = { path: "/portfolio", name: "Portfolio" }
-export const ALERTS = { path: "/alerts", name: "Alerts" }
-export const BACKTEST = { path: "/backtest", name: "Backtest" }
-export const TRACK_RECORD = { path: "/track-record", name: "Track record" }
-export const LEARNING = { path: "/learning", name: "Learning" }
-export const CHANCE = { path: "/chance", name: "Chance model" }
+import {
+  Bell,
+  BriefcaseBusiness,
+  ChartSpline,
+  GraduationCap,
+  History,
+  ListChecks,
+  ScanSearch,
+} from "lucide-react"
+
+export const SCANNER = { path: "/scanner", name: "Scanner", icon: ScanSearch }
+export const PORTFOLIO = {
+  path: "/portfolio",
+  name: "Portfolio",
+  icon: BriefcaseBusiness,
+}
+export const ALERTS = { path: "/alerts", name: "Alerts", icon: Bell }
+export const BACKTEST = { path: "/backtest", name: "Backtest", icon: History }
+export const TRACK_RECORD = {
+  path: "/track-record",
+  name: "Track record",
+  icon: ListChecks,
+}
+export const LEARNING = {
+  path: "/learning",
+  name: "Learning",
+  icon: GraduationCap,
+}
+export const CHANCE = {
+  path: "/chance",
+  name: "Chance model",
+  icon: ChartSpline,
+}
 
 /** The page about the check of one stock. It is reached from the search box in the header. */
 export const CHECK = { path: "/check/:ticker" }
@@ -25,7 +51,7 @@ export function alertsPath(ticker: string): string {
   return `${ALERTS.path}?${new URLSearchParams({ stock: ticker }).toString()}`
 }
 
-/** The sections in the navigation. Only those that exist. */
+/** The sections in the navigation, in its order. Only those that exist. */
 export const SECTIONS = [
   SCANNER,
   PORTFOLIO,

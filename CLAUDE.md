@@ -534,14 +534,21 @@ In `web/src/`:
 
 - `api/`: `schema.d.ts` (generated), `types.ts` (short names for it),
   `client.ts` (the only code that calls the API), `queries.ts` (hooks).
-- `app/`: routes, navigation (`sections.ts`), header, footer. The header stays on one row from
-  1280 px on: the market sentence gives way first (below 1700 px), then the scan time (below 1450 px,
-  during a run below 1950 px), then during a run the date of the prices (below 1750 px), last the
-  name of the phase, which is cut off. Below 1600 px everything stands closer together.
+- `app/`: routes, navigation, header, footer. `sections.ts` is the one list of the sections: path,
+  name and icon. `AppSidebar.tsx` shows them at the left edge, one under another, with the title of
+  the app above them, and a button that collapses it to a strip of icons with tooltips.
+  `useSidebar.ts` decides whether it is collapsed: by the user's choice, kept in the browser's
+  `localStorage`, and without one it is expanded from a window width of 1600 px on. The header has
+  neither title nor navigation and stays on one row in windows from 1280 px on. Its parts give way
+  by the width of the header itself (container queries), so the state of the sidebar needs no rule;
+  all widths are in `headerRoom.ts`: the market sentence first (below 1000 px, during a run below
+  1410 px), then the scan time (750 px, during a run 1200 px), then during a run the date of the
+  prices (1010 px) and the progress bar (850 px), last the name of the phase, which is cut off. The
+  market sentence is cut off before it is left out.
   `AlertCount.tsx` is the number of alerts not marked as seen, `LearningCount.tsx` that of the
   proposals waiting for a decision, both as the server counts them.
   `AppShell.tsx` holds the forms of the portfolio, `RecordProvider.tsx`, for every page.
-  `CheckBox.tsx` is its box for any ticker.
+  `CheckBox.tsx` is the header's box for any ticker.
 - `features/scanner/`: the Scanner page. `view.ts` is its state (filters, order,
   selection, chosen plan, expanded rows) and the form of it in the URL, `filterStocks.ts` applies the filters and knows the
   rank and the position of a stock in each order. `StockBrowser.tsx` puts the page

@@ -1,5 +1,8 @@
 import { useScanStatus } from "@/api/queries"
 import { formatCount } from "@/lib/format"
+import { cn } from "@/lib/utils"
+
+import { BAR_WITHOUT_ROOM } from "./headerRoom"
 
 /** What the daily pipeline is doing, while it runs. */
 export function ScanProgress() {
@@ -19,8 +22,10 @@ export function ScanProgress() {
         {count}
       </span>
       <progress
-        // Below this width the header has room for the words only.
-        className="h-1.5 w-24 shrink-0 accent-foreground max-[1600px]:sr-only"
+        className={cn(
+          "h-1.5 w-24 shrink-0 accent-foreground",
+          BAR_WITHOUT_ROOM
+        )}
         {...(counted ? { value: done, max: total } : {})}
       />
     </label>
