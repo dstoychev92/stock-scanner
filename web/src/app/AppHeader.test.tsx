@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
 
 import type { CompanyStatus, Scan, ScanStatus } from "@/api/types"
-import { NONE_UNSEEN } from "@/test/fakeAlerts"
 import {
   type Answer,
   apiDown,
@@ -54,19 +53,6 @@ it("shows the market conditions, the dates and the footer note", async () => {
     /Scanned .* 2026.*\(your time\)/
   )
   expect(await screen.findByText(META.disclaimer)).toBeVisible()
-  expect(
-    header()
-      .getAllByRole("link")
-      .map((link) => link.textContent)
-  ).toEqual([
-    "Scanner",
-    "Portfolio",
-    "Alerts",
-    "Backtest",
-    "Track record",
-    "Learning",
-    "Chance model",
-  ])
   expect(runButton()).toBeEnabled()
   expect(screen.queryByRole("alert")).toBeNull()
 })
@@ -78,8 +64,16 @@ it("has everything in one row", async () => {
   expect(text).toHaveAttribute("title", SCAN.market.text)
   const row = runButton().closest("header > div")
   expect(row).toContainElement(text)
-  expect(row).toContainElement(screen.getByRole("navigation"))
   expect(row).toContainElement(header().getByText("Mon, 21 Dec 2026"))
+})
+
+it("leaves the title and the sections to the sidebar", async () => {
+  fakeApi()
+  renderApp()
+  await screen.findByText(SCAN.market.text)
+  expect(header().queryByRole("heading")).toBeNull()
+  expect(header().queryByRole("navigation")).toBeNull()
+  expect(header().queryByRole("link")).toBeNull()
 })
 
 it("opens the figures behind the market conditions with the keyboard", async () => {
@@ -231,30 +225,6 @@ it("loads the scan when it is stored, and again after the company figures", asyn
   await waitFor(() => {
     expect(screen.queryByText("Figures are due.")).toBeNull()
   })
-})
-
-it("counts the alerts again after a run", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true })
-  let status: ScanStatus = RUNNING
-  let counts = NONE_UNSEEN
-  fakeApi({
-    [STATUS]: () => ok(status),
-    "GET /api/alerts/count": () => ok(counts),
-  })
-  renderApp()
-  await screen.findByText("Updating prices")
-  const link = () => header().getByRole("link", { name: /^Alerts/ })
-  expect(link()).toHaveTextContent(/^Alerts$/)
-  counts = {
-    unseen: 3,
-    by_level: { serious: 1, warning: 2, notice: 0, plan: 0 },
-  }
-  status = { ...IDLE, state: "succeeded", run_id: 2 }
-  await waitFor(() => {
-    expect(link()).toHaveTextContent(/^Alerts3 not marked as seen, serious/)
-  })
-  expect(within(link()).getByTestId("warning-mark")).toBeInTheDocument()
-  expect(within(link()).getByTitle(/Serious: 1\sWarning: 2$/)).toBeVisible()
 })
 
 it("tells what a scan will do about missing company figures", async () => {

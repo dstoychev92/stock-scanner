@@ -6,7 +6,7 @@ import { formatCount } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
 /** How many alerts are not marked as seen; with a triangle if a serious one is among them. */
-export function AlertCount() {
+export function AlertCount({ className }: { className?: string }) {
   const { data: counts } = useAlertCounts()
   const { data: meta } = useMeta()
   if (!counts || counts.unseen === 0) return null
@@ -20,8 +20,9 @@ export function AlertCount() {
     <span
       title={title}
       className={cn(
-        "ml-1 inline-flex items-center gap-0.5 rounded-xs px-1 text-[11px] leading-4 font-medium tabular-nums",
-        hasSerious ? WARNING_COLORS : "bg-foreground text-background"
+        "inline-flex items-center gap-0.5 rounded-xs px-1 text-[11px] leading-4 font-medium tabular-nums",
+        hasSerious ? WARNING_COLORS : "bg-foreground text-background",
+        className
       )}
     >
       {hasSerious && <WarningMark />}
